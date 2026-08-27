@@ -1,7 +1,7 @@
 var style = document.createElement('link');
 style.rel = 'stylesheet';
 style.type = 'text/css';
-style.href = await fs.getFileURL('C:/Winbows/SystemApps/Microhard.Winbows.FileExplorer/chooseViewerWindow.css');
+style.href = URL.createObjectURL(new Blob([await fs.readFile('C:/Winbows/SystemApps/Microhard.Winbows.FileExplorer/chooseViewerWindow.css')]));
 document.head.appendChild(style);
 
 function getCategoryString() {
@@ -105,7 +105,7 @@ Object.keys(viewers).forEach(viewer => {
     itemIcon.className = 'viewer-icon';
     itemName.className = 'viewer-name';
     itemName.innerHTML = viewers[viewer].name;
-    fs.getFileURL(app.icon).then(url => {
+    fs.readFile(app.icon).then(bytes => URL.createObjectURL(new Blob([bytes]))).then(url => {
         itemIcon.style.backgroundImage = `url(${url})`;
     })
     item.addEventListener('click', () => {

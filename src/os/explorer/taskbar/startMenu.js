@@ -1,5 +1,5 @@
 import { getMountedSystemFS } from "../../fs/systemFs.ts";
-import { getFileURL } from "../../fs/fileUrl.ts";
+import { createFileURL } from "../../fs/fileUrl.ts";
 import WinUI from "../../../lib/winui/winui.js";
 import * as utils from "../../../shared/utils.ts";
 import ModuleManager from "../../moduleManager.js";
@@ -82,7 +82,7 @@ export default function StartMenu(icon) {
     footerProfileUsername.className = 'start-menu-footer-profile-username';
     footerPowerButton.className = 'start-menu-footer-power-button';
 
-    getFileURL(fs, 'C:/Winbows/icons/user.png').then(url => {
+    createFileURL(fs, 'C:/Winbows/icons/user.png').then(url => {
         footerProfileAvatar.style.backgroundImage = `url(${url})`;
     })
     footerProfileUsername.innerHTML = utils.replaceHTMLTags('Admin');
@@ -257,7 +257,7 @@ export default function StartMenu(icon) {
             itemName.className = 'start-menu-pinned-app-name';
 
             itemName.innerHTML = utils.replaceHTMLTags(pinned.name);
-            getFileURL(fs, info.icon).then(url => {
+            createFileURL(fs, info.icon).then(url => {
                 itemIcon.style.backgroundImage = `url(${url})`;
             })
             item.addEventListener('click', (e) => {

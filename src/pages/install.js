@@ -34,7 +34,7 @@ installWindow.appendChild(installInfo);
 installWindow.appendChild(installDetails);
 installDetails.appendChild(installDetailInstalleds);
 
-async function downloadFile(path) {
+async function provisionFile(path) {
     function removeStringInRange(str, start, end) {
         return str.substring(0, start) + str.substring(end);
     }
@@ -158,7 +158,7 @@ try {
                 name = files[i]
             }
             updateItem();
-            await downloadFile(files[i]).then(() => {
+            await provisionFile(files[i]).then(() => {
                 var file = document.createElement('div');
                 file.className = 'install-detail-installed';
                 file.innerHTML = `<span>${files[i].replaceAll("<", "&lt;").replaceAll(">", "&gt;")}</span>`;

@@ -1,5 +1,5 @@
 import { getMountedSystemFS } from "../../fs/systemFs.ts";
-import { getFileURL } from "../../fs/fileUrl.ts";
+import { createFileURL } from "../../fs/fileUrl.ts";
 import ModuleManager from "../../moduleManager.js";
 import { viewport } from "../../core/viewport.js";
 import { getImageTheme } from "../../../shared/utils.ts";
@@ -69,7 +69,7 @@ async function set(image = '') {
     }
     currentBackgroundImage = image;
     localStorage.setItem('WINBOWS_BACKGROUND_IMAGE', currentBackgroundImage);
-    const url = await getFileURL(fs, currentBackgroundImage);
+    const url = await createFileURL(fs, currentBackgroundImage);
 
     return new Promise((resolve, reject) => {
         const img = new Image();

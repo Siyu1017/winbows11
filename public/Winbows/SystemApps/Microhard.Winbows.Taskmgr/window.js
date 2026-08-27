@@ -18,7 +18,7 @@ System.theme.onChange(theme => {
 const style = document.createElement('link');
 style.rel = 'stylesheet';
 style.type = 'text/css';
-style.href = await fs.getFileURL(path.resolve('./window.css'));
+style.href = URL.createObjectURL(new Blob([await fs.readFile(path.resolve('./window.css'))]));
 document.head.appendChild(style);
 
 process.title = 'Task Manager';
@@ -163,7 +163,7 @@ function createTaskItem(task) {
     if (task.icon) {
         taskIcon.style.backgroundImage = `url(${task.icon})`;
     } else {
-        fs.getFileURL(info.icon || 'C:/Winbows/icons/files/program.ico').then(url => {
+        fs.readFile(info.icon || 'C:/Winbows/icons/files/program.ico').then(bytes => URL.createObjectURL(new Blob([bytes]))).then(url => {
             taskIcon.style.backgroundImage = `url(${url})`;
         })
     }
@@ -254,7 +254,7 @@ System.tasklist.on('update', (e) => {
         if (e.key == 'title') {
             item.changeName(e.value);
         } else if (e.key == 'icon') {
-            fs.getFileURL(e.value || 'C:/Winbows/icons/files/program.ico').then(url => {
+            fs.readFile(e.value || 'C:/Winbows/icons/files/program.ico').then(bytes => URL.createObjectURL(new Blob([bytes]))).then(url => {
                 item.changeIcon(url);
             })
         }

@@ -1,12 +1,12 @@
 var style = document.createElement('link');
 style.rel = 'stylesheet';
 style.type = 'text/css';
-style.href = await fs.getFileURL(path.resolve('./window.css'));
+style.href = URL.createObjectURL(new Blob([await fs.readFile(path.resolve('./window.css'))]));
 document.head.appendChild(style);
 
 ; (async () => {
     var filePath = process.args.path || 'C:/build.json';
-    var fileURL = await fs.getFileURL(filePath);
+    var fileURL = URL.createObjectURL(new Blob([await fs.readFile(filePath)]));
     var fileContent = '';
     await fetch(fileURL).then(res => {
         return res.json();

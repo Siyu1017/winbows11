@@ -16,7 +16,7 @@ System.theme.onChange(theme => {
 })
 
 process.title = 'File Picker';
-fs.getFileURL('./app.ico').then(url => browserWindow.changeIcon(url));
+fs.readFile('./app.ico').then(bytes => URL.createObjectURL(new Blob([bytes]))).then(url => browserWindow.changeIcon(url));
 
 document.body.classList.add('winui');
 document.body.classList.add('winui-no-background');
@@ -30,7 +30,7 @@ for (let i in styles) {
                 let style = document.createElement('link');
                 style.rel = 'stylesheet';
                 style.type = 'text/css';
-                style.href = await fs.getFileURL(styles[i]);
+                style.href = URL.createObjectURL(new Blob([await fs.readFile(styles[i])]));
                 document.head.appendChild(style);
                 resolve();
             } catch (e) {
@@ -174,7 +174,7 @@ async function getImageURL(image) {
     if (urlCaches[image]) {
         return urlCaches[image]
     } else {
-        var url = await fs.getFileURL(image);
+        var url = URL.createObjectURL(new Blob([await fs.readFile(image)]));
         urlCaches[image] = url;
         return url;
     }
@@ -358,7 +358,7 @@ async function updatePage(e) {
         if (path == 'pages://this_pc') {
             const itemViewer = document.createElement('div');
             itemViewer.className = 'explorer-item-viewer';
-            const volumes = await fs.enumerateVolumes();
+            const volumes = await System.storage.enumerateVolumes();
             footerPageItems.innerHTML = `${volumes.length} Items`;
             for (const volume of volumes) {
                 const stat = await fs.stat(volume.mountPath);
@@ -939,7 +939,7 @@ async function createFileItem(parent, details, path) {
                 action: async () => {
                     try {
                         const fontName = 'WINBOWS_FONT_' + [...Array(12)].map(() => Math.floor(Math.random() * 16).toString(16)).join('');
-                        const fontURL = await fs.getFileURL(path);
+                        const fontURL = URL.createObjectURL(new Blob([await fs.readFile(path)]));
                         const myFont = new FontFace(fontName, `url(${fontURL})`);
                         await myFont.load();
 

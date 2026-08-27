@@ -2,7 +2,7 @@ import { desktopEl, desktopItemsEl } from "./init.js";
 import * as utils from "../../../shared/utils.ts";
 import { fallbackImage } from "../../core/fallback.js";
 import { getMountedSystemFS } from "../../fs/systemFs.ts";
-import { getFileURL } from "../../fs/fileUrl.ts";
+import { createFileURL } from "../../fs/fileUrl.ts";
 import fsUtils from "../../fs/path.ts";
 import WinUI from "../../../lib/winui/winui.js";
 import ModuleManager from "../../moduleManager.js";
@@ -295,20 +295,20 @@ async function init(wrt) {
             var sameFile = setFile(updateFile);
 
             if (type == 'shortcut') {
-                getFileURL(fs, 'C:/Winbows/icons/emblems/shortcut.ico').then(url => {
+                createFileURL(fs, 'C:/Winbows/icons/emblems/shortcut.ico').then(url => {
                     itemIcon.style.setProperty('--item-icon', `url(${url})`);
                 })
             } else if (type == 'directory') {
-                getFileURL(fs, 'C:/Winbows/icons/folders/folder.ico').then(url => {
+                createFileURL(fs, 'C:/Winbows/icons/folders/folder.ico').then(url => {
                     setIcon(url);
                 })
             } else {
                 const isImage = imageExtnames.includes(fsUtils.extname(path));
-                getFileURL(fs, System.fileIcons.getIcon(path)).then(url => {
+                createFileURL(fs, System.fileIcons.getIcon(path)).then(url => {
                     setIcon(url);
                     if (isImage) {
                         try {
-                            getFileURL(fs, path).then(url => {
+                            createFileURL(fs, path).then(url => {
                                 setIcon(url);
                             })
                         } catch (e) { console.log('Failed to load image.'); }
@@ -503,7 +503,7 @@ async function init(wrt) {
                         action: async () => {
                             try {
                                 const fontName = 'WINBOWS_FONT_' + [...Array(12)].map(() => Math.floor(Math.random() * 16).toString(16)).join('');
-                                const fontURL = await getFileURL(fs, path);
+                                const fontURL = await createFileURL(fs, path);
                                 const myFont = new FontFace(fontName, `url(${fontURL})`);
                                 await myFont.load();
 
@@ -953,7 +953,7 @@ async function init(wrt) {
     for (let i = 0; i < defaultShortcuts.length; i++) {
         let content = defaultShortcuts[i].content;
         try {
-            content.icon = await getFileURL(fs, content.icon);
+            content.icon = await createFileURL(fs, content.icon);
         } catch (e) {
             content.icon = fallbackImage;
             console.error(e);

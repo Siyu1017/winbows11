@@ -1,14 +1,6 @@
-import { getJsonFromURL } from "../../../shared/utils";
 import { Driver, DriverState, RawData } from "../drivers/driver";
 import { DirTable, GenericInode, IError, InodeType } from "./types";
 import { formatVolumePath, resolveVolumePath } from "../volume";
-
-/** Mirrors the legacy runtime's `window.modes.dev` URL flags. */
-function isDevelopmentModeFromURL(): boolean {
-    if (typeof location === 'undefined') return false;
-    const params = getJsonFromURL();
-    return !!(params['dev'] || params['develop'] || params['embed']) || (window as any).needsUpdate || (window as any).modes?.dev == true;
-}
 
 const INVALID_PATH_SEGMENT_CHARACTERS = /[<>:"|?*\u0000-\u001F]/;
 
@@ -57,14 +49,6 @@ function encodeUint64(n: number): Uint8Array {
 
 function decodeUint64(arr: Uint8Array): number {
     return Number(new DataView(arr.buffer).getBigUint64(0, true));
-}
-
-async function normalizeData(data: unknown): Promise<RawData> {
-    if (typeof data === 'string') return new TextEncoder().encode(data);
-    if (data instanceof Uint8Array) return data;
-    if (data instanceof ArrayBuffer) return new Uint8Array(data);
-    if (data instanceof Blob) return new Uint8Array(await data.arrayBuffer());
-    throw new Error(`Invalid data type: ${typeof data}`);
 }
 
 function createInode(
@@ -167,16 +151,11 @@ export class VFS {
     options: {
         noatime?: boolean;
         readonly?: boolean;
-        cacheFileURLs?: boolean;
-        developmentReadThrough?: boolean;
     } = {
             noatime: false,
-            readonly: false,
-            cacheFileURLs: !isDevelopmentModeFromURL(),
-            developmentReadThrough: isDevelopmentModeFromURL()
+            readonly: false
         }
     private listeners = new Map<string, Set<(event: any) => void>>();
-    private fileURLCache = new Map<string, string>();
     private mutationQueue: Promise<void> = Promise.resolve();
 
     constructor(driver: Driver) {
@@ -301,41 +280,8 @@ export class VFS {
     private emit(type: string, path: any) {
         const event = { type, path };
         for (const listener of this.listeners.get(type) ?? []) listener(event);
-        for (const listener of this.listeners.get('change') ?? []) listener(event);
-    }
-
-    private invalidateFileURLs(path: string, recursive = false) {
-        const normalized = '/' + normalizePath(path).join('/');
-        const prefix = normalized === '/' ? '/' : `${normalized}/`;
-        for (const [cachedPath, url] of this.fileURLCache) {
-            if (cachedPath === normalized || (recursive && cachedPath.startsWith(prefix))) {
-                URL.revokeObjectURL(url);
-                this.fileURLCache.delete(cachedPath);
-            }
-        }
-    }
-
-    /** Development reads are always server-first; local data is a fallback. */
-    private async readDevelopmentSource(path: string): Promise<Uint8Array | null> {
-        if (!this.options.developmentReadThrough || typeof fetch === 'undefined') return null;
-        if (path === '/') return null;
-
-        if (path.startsWith('/User/Desktop')) {
-            return null;
-        }
-
-        try {
-            const response = await fetch(`./${path.slice(1)}`, { cache: 'no-store' });
-            if (!response.ok) return null;
-            const bytes = new Uint8Array(await response.arrayBuffer());
-            // Match the old downloadFile contract: a successful development
-            // fetch becomes a real VFS file, including every missing parent.
-            const parent = path.slice(0, path.lastIndexOf('/')) || '/';
-            await this.ensureDirectory(parent);
-            await this.write(path, bytes);
-            return bytes;
-        } catch {
-            return null;
+        if (type !== 'change') {
+            for (const listener of this.listeners.get('change') ?? []) listener(event);
         }
     }
 
@@ -472,18 +418,6 @@ export class VFS {
         return inode;
     }
 
-    private writeData(path: string, data: Uint8Array) {
-
-    }
-
-    private deleteData(path: string) {
-
-    }
-
-    private readData(path: string) {
-
-    }
-
     async init() {
         if (this.initialized) return;
 
@@ -569,7 +503,7 @@ export class VFS {
 
     private async writeUnlocked(path: string, data: Uint8Array) {
         this.assertWritable('write', path);
-        data = await normalizeData(data);
+        if (!(data instanceof Uint8Array)) throw new TypeError('VFS.write data must be a Uint8Array');
         path = '/' + normalizePath(path).join("/");
 
         const { parentId, name } = await this.resolveParent(path, 'write');
@@ -603,7 +537,6 @@ export class VFS {
 
         inode.size = data.length;
         await this.saveInode(inode);
-        this.invalidateFileURLs(path);
         this.emit(inodeExists ? 'change' : 'create', path);
     }
 
@@ -612,9 +545,6 @@ export class VFS {
      */
     async read(path: string): Promise<Uint8Array> {
         path = '/' + normalizePath(path).join("/");
-
-        const developmentSource = await this.readDevelopmentSource(path);
-        if (developmentSource) return developmentSource.slice();
 
         const { inodeId } = await this.resolveExisting(path, 'read');
         const inode = await this.loadInode(inodeId);
@@ -626,39 +556,6 @@ export class VFS {
             await this.saveInode(inode);
         }
         return data.slice();
-    }
-
-    async readBlob(path: string, type = ''): Promise<Blob> {
-        const data = await this.read(path);
-        const copy = new Uint8Array(data.byteLength);
-        copy.set(data);
-        return new Blob([copy], { type });
-    }
-
-    async readText(path: string): Promise<string> {
-        return new TextDecoder().decode(await this.read(path));
-    }
-
-    async writeBlob(path: string, data: Blob | ArrayBuffer | Uint8Array | string) {
-        const bytes = await normalizeData(data);
-        return this.write(path, bytes);
-    }
-
-    async getFileURL(path: string, type = ''): Promise<string> {
-        const normalized = '/' + normalizePath(path).join('/');
-        if (this.options.cacheFileURLs) {
-            const cached = this.fileURLCache.get(normalized);
-            if (cached) return cached;
-        }
-        const url = URL.createObjectURL(await this.readBlob(normalized, type));
-        if (this.options.cacheFileURLs) this.fileURLCache.set(normalized, url);
-        return url;
-    }
-
-    /** Explicitly revoke cached Blob URLs; useful during shutdown or remount. */
-    clearFileURLCache() {
-        for (const url of this.fileURLCache.values()) URL.revokeObjectURL(url);
-        this.fileURLCache.clear();
     }
 
     async ensureDirectory(path: string) {
@@ -693,7 +590,6 @@ export class VFS {
         await this.unlink(parentId, name);
         await this.driver.delete(`data:${inodeId}`);
         await this.driver.delete(`inode:${inodeId}`);
-        this.invalidateFileURLs(path);
         this.emit('delete', path);
     }
 
@@ -878,7 +774,6 @@ export class VFS {
         parentInode.mtime = now;
         parentInode.ctime = now;
         await this.saveInode(parentInode);
-        this.invalidateFileURLs(path, true);
         this.emit('delete', path);
     }
 
@@ -1036,32 +931,12 @@ export class FS {
         return this.withVolumePath(() => this.vfs.write(absolutePath, data));
     }
 
-    async writeBlob(path: string, data: Blob | ArrayBuffer | Uint8Array | string) {
-        const absolutePath = this.resolveInternal(path);
-        return this.withVolumePath(() => this.vfs.writeBlob(absolutePath, data));
-    }
-
     /**
      * Read data from a file (supports relative paths)
      */
     async read(path: string): Promise<Uint8Array> {
         const absolutePath = this.resolveInternal(path);
         return this.withVolumePath(() => this.vfs.read(absolutePath));
-    }
-
-    async readBlob(path: string, type = ''): Promise<Blob> {
-        const absolutePath = this.resolveInternal(path);
-        return this.withVolumePath(() => this.vfs.readBlob(absolutePath, type));
-    }
-
-    async readText(path: string): Promise<string> {
-        const absolutePath = this.resolveInternal(path);
-        return this.withVolumePath(() => this.vfs.readText(absolutePath));
-    }
-
-    async getFileURL(path: string, type = ''): Promise<string> {
-        const absolutePath = this.resolveInternal(path);
-        return this.withVolumePath(() => this.vfs.getFileURL(absolutePath, type));
     }
 
     resolvePath(path: string, cwd: string = this.getcwd()): string {

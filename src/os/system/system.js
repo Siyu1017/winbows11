@@ -4,6 +4,7 @@ import appRegistry from "./appRegistry.js";
 import { commandRegistry } from "./shell/commandRegistry.js";
 import { ShellInstance } from "./shell/shell.js";
 import { getMountedSystemFS } from "../fs/systemFs.ts";
+import { enumerateVolumes } from "../fs/systemVFS.ts";
 import ThemeManager from "./themeManager.js";
 import rom from "../core/rom.js";
 import { tasklist } from "../kernel/wrt/core.js";
@@ -50,6 +51,7 @@ async function init() {
     System.information = SystemInformation;
     System.fileViewers = fileViewers;
     System.fileIcons = fileIcons;
+    System.storage = Object.freeze({ enumerateVolumes });
 
     const _WRT = ModuleManager.get('WRT');
     ModuleManager.update('WRT', class extends _WRT {

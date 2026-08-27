@@ -1,7 +1,7 @@
 import backgroundImage from "./desktop/backgroundImage.js";
 import ModuleManager from "../moduleManager.js";
 import { getMountedSystemFS } from "../fs/systemFs.ts";
-import { getFileURL } from "../fs/fileUrl.ts";
+import { createFileURL } from "../fs/fileUrl.ts";
 import Taskbar from "./taskbar/taskbar.js";
 import { loading, viewport, winbowsIcon } from "../core/viewport.js";
 import lockScreen from "../core/lockScreen.js";
@@ -143,7 +143,7 @@ export default async function init() {
         await (async () => {
             try {
                 const fontName = 'WINBOWS_FONT_' + [...Array(12)].map(() => Math.floor(Math.random() * 16).toString(16)).join('');
-                const fontURL = await getFileURL(fs, 'C:/Winbows/fonts/Segoe Fluent Icons.ttf');
+                const fontURL = await createFileURL(fs, 'C:/Winbows/fonts/Segoe Fluent Icons.ttf');
                 const myFont = new FontFace(fontName, `url(${fontURL})`);
                 await myFont.load();
 
@@ -180,10 +180,10 @@ export default async function init() {
         loading.textWithProgress('Almost done!', 88);
 
         try {
-            await getFileURL(fs, 'C:/Winbows/icons/user.png').then(url => {
+            await createFileURL(fs, 'C:/Winbows/icons/user.png').then(url => {
                 lockScreen.avatar.style.backgroundImage = `url(${url})`;
             })
-            await getFileURL(fs, 'C:/Winbows/bg/img100.jpg').then(url => {
+            await createFileURL(fs, 'C:/Winbows/bg/img100.jpg').then(url => {
                 if (!url) {
                     lockScreen.background.style.backgroundImage = 'linear-gradient(to right, #000)';
                 } else {
@@ -275,7 +275,6 @@ export default async function init() {
             // shell.execCommand('"C:/User/Documents/sdk-v1/examples/bad-apple/script.wrt"');
             //shell.execCommand('debuglog-parser');
 
-            //fs.downloadFile('C:/User/Documents/sdk-v1/examples/calculator.wrt');
 
             // WinbowsDebugLog.export();
         })

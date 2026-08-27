@@ -46,13 +46,13 @@ module.exports = function main() {
     updateTitle.innerHTML = 'Winbows Update';
     updateTime.innerHTML = 'Last checked: Just now';
 
-    fs.getFileURL(Explorer.backgroundImage.get()).then(url => {
+    fs.readFile(Explorer.backgroundImage.get()).then(bytes => URL.createObjectURL(new Blob([bytes]))).then(url => {
         deviceImage.style.backgroundImage = `url(${url})`;
     })
-    fs.getFileURL(path.join(__dirname, '../icons/network.ico')).then(url => {
+    fs.readFile(path.join(__dirname, '../icons/network.ico')).then(bytes => URL.createObjectURL(new Blob([bytes]))).then(url => {
         networkIcon.style.backgroundImage = `url(${url})`;
     })
-    fs.getFileURL(path.join(__dirname, '../icons/update.ico')).then(url => {
+    fs.readFile(path.join(__dirname, '../icons/update.ico')).then(bytes => URL.createObjectURL(new Blob([bytes]))).then(url => {
         updateIcon.style.backgroundImage = `url(${url})`;
     })
 

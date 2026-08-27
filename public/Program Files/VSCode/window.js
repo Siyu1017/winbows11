@@ -1,11 +1,11 @@
 var style = document.createElement('link');
 style.rel = 'stylesheet';
 style.type = 'text/css';
-style.href = await fs.getFileURL(path.resolve('./window.css'));
+style.href = URL.createObjectURL(new Blob([await fs.readFile(path.resolve('./window.css'))]));
 document.head.appendChild(style);
 
 ; (async () => {
-    const editor = await fs.getFileURL(path.resolve('./editor.html'));
+    const editor = URL.createObjectURL(new Blob([await fs.readFile(path.resolve('./editor.html'))]));
     const filePath = process.args.path || 'C:/Program Files/VSCode/window.js';
     const fileBlob = await fs.readFile(filePath);
     const fileType = fileBlob.type;

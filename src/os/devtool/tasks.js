@@ -1,6 +1,6 @@
 import fsUtils from "../fs/path.ts";
 import { getMountedSystemFS } from "../fs/systemFs.ts";
-import { getFileURL } from "../fs/fileUrl.ts";
+import { createFileURL } from "../fs/fileUrl.ts";
 import { tasklist } from "../kernel/wrt/core.js";
 import ModuleManager from "../moduleManager.js";
 //import { tasklist } from "../WRT/kernel.js";
@@ -65,7 +65,7 @@ function createRow(task) {
     if (task.icon) {
         iconImage.style.backgroundImage = `url(${task.icon})`
     } else {
-        getFileURL(fs, (task.__filename ? System?.appRegistry.getInfoByPath(task.__filename).icon : '') || 'C:/Winbows/icons/files/program.ico').then(url => {
+        createFileURL(fs, (task.__filename ? System?.appRegistry.getInfoByPath(task.__filename).icon : '') || 'C:/Winbows/icons/files/program.ico').then(url => {
             iconImage.style.backgroundImage = `url(${url})`;
         })
     }
@@ -78,7 +78,7 @@ function createRow(task) {
 
     function updateIcon(icon) {
         if (icon.startsWith('C:/')) {
-            getFileURL(fs, icon || 'C:/Winbows/icons/files/program.ico').then(url => {
+            createFileURL(fs, icon || 'C:/Winbows/icons/files/program.ico').then(url => {
                 iconImage.style.backgroundImage = `url(${url})`;
             })
         } else {

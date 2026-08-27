@@ -22,6 +22,24 @@ export async function hasLegacyFilesystem(): Promise<boolean> {
     }
 }
 
+/** Converts legacy IDBFS values at the migration boundary; VFS only receives bytes. */
+export async function legacyDataToBytes(data: unknown): Promise<Uint8Array> {
+    if (data instanceof Uint8Array) return data.slice();
+    if (typeof data === 'string') return new TextEncoder().encode(data);
+    if (data instanceof ArrayBuffer) return new Uint8Array(data);
+    if (ArrayBuffer.isView(data)) {
+        return new Uint8Array(data.buffer, data.byteOffset, data.byteLength).slice();
+    }
+    if (typeof Blob !== 'undefined' && data instanceof Blob) {
+        return new Uint8Array(await data.arrayBuffer());
+    }
+    throw new TypeError(`Unsupported legacy file data: ${Object.prototype.toString.call(data)}`);
+}
+
+export async function writeLegacyFile(target: Pick<VFS, 'write'>, path: string, data: unknown): Promise<void> {
+    await target.write(path, await legacyDataToBytes(data));
+}
+
 export async function migrateLegacyFilesystem(target: VFS, update: (text: string) => void): Promise<void> {
     update('Opening previous filesystem…');
     const { IDBFS } = await import('../../shared/fs.js');
@@ -58,7 +76,7 @@ export async function migrateLegacyFilesystem(target: VFS, update: (text: string
                         try {
                             const path = record.path;
                             await target.ensureDirectory(path.slice(0, path.lastIndexOf('/')) || '/');
-                            await target.writeBlob(path, await legacy.readFile(record.source));
+                            await writeLegacyFile(target, path, await legacy.readFile(record.source));
                         } catch (e) {
                             console.warn(e);
                             skippedConflicts++;

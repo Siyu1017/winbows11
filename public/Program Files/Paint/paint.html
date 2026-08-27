@@ -136,9 +136,7 @@
 
     <script>
         (async function (params) {
-            var url = await window.parent.fs.getFileURL('C:/Program Files/Paint/lib.js') 
-            
-            import(url);
+            throw new Error('This legacy Paint HTML entry is unsupported; launch Paint through app.wrt.');
 
             function canvasClarifier(canvas, ctx, width, height) {
                 const originalSize = {

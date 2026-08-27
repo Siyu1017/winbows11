@@ -3,7 +3,7 @@ const fsUtils = await requireAsync('node:path');
 async function isLocalFile(page) {
     const drive = /^([A-Za-z]):\//.exec(page);
     if (!drive) return false;
-    return (await fs.enumerateVolumes()).some(volume => volume.id === drive[1].toUpperCase());
+    return (await System.storage.enumerateVolumes()).some(volume => volume.id === drive[1].toUpperCase());
 }
 
 const caches = {};
@@ -11,7 +11,7 @@ async function getImageURL(image) {
     if (caches[image]) {
         return caches[image]
     } else {
-        var url = await fs.getFileURL(image);
+        var url = URL.createObjectURL(new Blob([await fs.readFile(image)]));
         caches[image] = url;
         return url;
     }
@@ -75,7 +75,7 @@ async function setupTab(browserWindow, tab, page) {
         page = 'edge://home';
     }
 
-    fs.getFileURL('C:/Winbows/icons/applications/tools/edge.ico').then(icon => {
+    fs.readFile('C:/Winbows/icons/applications/tools/edge.ico').then(bytes => URL.createObjectURL(new Blob([bytes]))).then(icon => {
         tab.changeIcon(icon);
     })
 
@@ -281,7 +281,7 @@ async function setupTab(browserWindow, tab, page) {
                     itemIcon.className = 'edge-file-item-icon';
                     itemName.className = 'edge-file-item-name';
 
-                    fs.getFileURL(stats[item].isDirectory() ? 'C:/Winbows/icons/folders/folder.ico' : 'C:/Winbows/icons/files/generic.ico').then(url => {
+                    fs.readFile(stats[item].isDirectory() ? 'C:/Winbows/icons/folders/folder.ico' : 'C:/Winbows/icons/files/generic.ico').then(bytes => URL.createObjectURL(new Blob([bytes]))).then(url => {
                         itemIcon.style.backgroundImage = `url(${url})`;
                     })
                     itemName.innerHTML = fsUtils.basename(item);
@@ -299,7 +299,7 @@ async function setupTab(browserWindow, tab, page) {
 
                 showViewer();
             } else {
-                const url = await fs.getFileURL(page);
+                const url = URL.createObjectURL(new Blob([await fs.readFile(page)]));
                 getHeader(url).then(header => {
                     if (header == url) return;
                     changeTitle(header);

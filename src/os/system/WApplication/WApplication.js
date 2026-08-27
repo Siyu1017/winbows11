@@ -2,7 +2,7 @@ import ModuleManager from "../../moduleManager.js";
 import { BrowserWindow } from "./browserWindow.js";
 import { EventEmitter } from "../../../shared/utils.ts";
 import pathUtils from "../../fs/path.ts";
-import { getFileURL } from "../../fs/fileUrl.ts";
+import { createFileURL } from "../../fs/fileUrl.ts";
 import { createSystemFS } from "../../fs/systemFs.ts";
 import appRegistry from "../appRegistry.js";
 
@@ -147,7 +147,7 @@ function register(ctx) {
                         let replacement = match[0];
                         if (resource && !/^(?:data:|#)/i.test(resource) && !isExternalURL(resource)) {
                             const resourcePath = resolveResourcePath(resource);
-                            try { replacement = `url("${await getFileURL(fs, resourcePath)}")`; } catch { }
+                            try { replacement = `url("${await createFileURL(fs, resourcePath)}")`; } catch { }
                         }
                         rewritten += css.slice(cursor, match.index) + replacement;
                         cursor = match.index + match[0].length;
@@ -208,7 +208,7 @@ function register(ctx) {
                     if (!resource || isExternalURL(resource) || resource.startsWith('#')) continue;
 
                     const resourcePath = resolveResourcePath(resource);
-                    try { element.setAttribute(attribute, await getFileURL(fs, resourcePath)); } catch { }
+                    try { element.setAttribute(attribute, await createFileURL(fs, resourcePath)); } catch { }
                 }
 
                 code = scriptSources.join('\n');
@@ -291,7 +291,7 @@ function register(ctx) {
             })
 
             if (processData?.icon) {
-                getFileURL(fs, processData.icon).then(url => {
+                createFileURL(fs, processData.icon).then(url => {
                     this.browserWindow.changeIcon(url);
                 })
             }

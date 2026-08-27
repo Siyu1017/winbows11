@@ -1,6 +1,6 @@
 (async () => {
     // load taskview
-    // var taskview = await import(await fs.getFileURL('C:/Winbows/SystemApps/Microhard.Winbows.Taskbar/taskview.js'));
+    // Task View is loaded by the application runtime when enabled.
 
     var items = {
         start: {
@@ -164,7 +164,7 @@
     footerProfileUsername.className = 'start-menu-footer-profile-username';
     footerPowerButton.className = 'start-menu-footer-power-button';
 
-    footerProfileAvatar.style.backgroundImage = `url(${await fs.getFileURL('C:/Winbows/icons/user.png')})`;
+    footerProfileAvatar.style.backgroundImage = `url(${URL.createObjectURL(new Blob([await fs.readFile('C:/Winbows/icons/user.png')]))})`;
     footerProfileUsername.innerHTML = window.utils.replaceHTMLTags('Admin');
 
     startMenuFooter.appendChild(footerProfile);
@@ -623,7 +623,7 @@
             itemName.className = 'start-menu-pinned-app-name';
 
             itemName.innerHTML = window.utils.replaceHTMLTags(pinned.name);
-            fs.getFileURL(info.icon).then(url => {
+            fs.readFile(info.icon).then(bytes => URL.createObjectURL(new Blob([bytes]))).then(url => {
                 itemIcon.style.backgroundImage = `url(${url})`;
             })
 
@@ -1465,12 +1465,12 @@
                         const item = itemsArray[i];
                         const icon = item.icon;
                         if (typeof icon === 'string') {
-                            var url = await fs.getFileURL(icon);
+                            var url = URL.createObjectURL(new Blob([await fs.readFile(icon)]));
                             item.icon = { light: url, dark: url };
                         } else {
                             item.icon = {};
                             for (let j in Object.keys(icon)) {
-                                item.icon[Object.keys(icon)[j]] = await fs.getFileURL(Object.values(icon)[j]);
+                                item.icon[Object.keys(icon)[j]] = URL.createObjectURL(new Blob([await fs.readFile(Object.values(icon)[j])]));
                             }
                         }
                     }
@@ -1479,7 +1479,7 @@
 
                 await (async () => {
                     for (let i in window.Taskbar.pinnedApps) {
-                        var url = await fs.getFileURL(window.appRegistry.getApp(window.Taskbar.pinnedApps[i]).icon);
+                        var url = URL.createObjectURL(new Blob([await fs.readFile(window.appRegistry.getApp(window.Taskbar.pinnedApps[i]).icon)]));
                         window.appRegistry.getApp(window.Taskbar.pinnedApps[i]).cachedIcon = url;
                     }
                     return;
@@ -1531,7 +1531,7 @@
                         await window.Taskbar.createIcon({
                             title: name[0].toUpperCase() + name.slice(1),
                             name: app.script,
-                            icon: app.cachedIcon, //await fs.getFileURL(app.icon),
+                            icon: app.cachedIcon,
                             openable: true,
                             category: 'app'
                         }, (e) => {

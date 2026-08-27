@@ -42,7 +42,7 @@ function sidebar() {
     accountName.innerHTML = 'Admin';
     accountEmail.innerHTML = 'admin@outlook.com';
     searchButton.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="search-icon"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>';
-    fs.getFileURL('C:/Winbows/icons/user.png').then((url) => {
+    fs.readFile('C:/Winbows/icons/user.png').then(bytes => URL.createObjectURL(new Blob([bytes]))).then((url) => {
         accountAvatar.style.backgroundImage = `url(${url})`;
     })
 
@@ -66,7 +66,7 @@ function sidebar() {
         pageItem.className = 'page-item';
         pageIcon.className = 'page-icon';
         pageTitle.className = 'page-title';
-        fs.getFileURL(item.icon).then((url) => {
+        fs.readFile(item.icon).then(bytes => URL.createObjectURL(new Blob([bytes]))).then((url) => {
             pageIcon.style.backgroundImage = `url(${url})`;
         })
         pageTitle.innerHTML = item.title;

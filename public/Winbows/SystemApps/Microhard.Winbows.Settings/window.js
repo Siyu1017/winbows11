@@ -34,7 +34,7 @@ for (let i in styles) {
         let style = document.createElement('link');
         style.rel = 'stylesheet';
         style.type = 'text/css';
-        style.href = await fs.getFileURL(styles[i]);
+        style.href = URL.createObjectURL(new Blob([await fs.readFile(styles[i])]));
         document.head.appendChild(style);
         resolve();
     }))
@@ -42,7 +42,7 @@ for (let i in styles) {
 for (let i in Object.keys(fonts)) {
     promises.push(new Promise(async (resolve, reject) => {
         var key = Object.keys(fonts)[i];
-        var font = new FontFace(key, `url(${await fs.getFileURL(fonts[key])})`);
+        var font = new FontFace(key, `url(${URL.createObjectURL(new Blob([await fs.readFile(fonts[key])]))})`);
         await font.load();
         window.document.fonts.add(font);
         resolve();
@@ -152,7 +152,7 @@ if (process.args['path']) {
 const sidebarElement = sidebar();
 appSidebar.appendChild(sidebarElement);
 
-// const sidebar = await import(await fs.getFileURL(path.resolve('./components/sidebar.js'))).then(module => module.sidebar());
+// const sidebarBytes = await fs.readFile(path.resolve('./components/sidebar.js'));
 
 // const app = browserWindow.useFrameWork('pages@latest');
 // const router = app.useRouter(path.resolve('./pages'));

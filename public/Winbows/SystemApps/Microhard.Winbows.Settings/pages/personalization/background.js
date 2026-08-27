@@ -33,7 +33,7 @@ module.exports = function main() {
         text.innerText = label;
         button.title = `Use ${label} as the desktop background`;
         if (currentBackground === imagePath) button.classList.add('selected');
-        fs.downloadFile(imagePath).then(async buffer => { 
+        fs.readFile(imagePath).then(async buffer => {
             const t = await createThumbnail(new Blob([buffer]));
             const url = URL.createObjectURL(t.blob);
             preview.style.backgroundImage = `url(${url})`; 

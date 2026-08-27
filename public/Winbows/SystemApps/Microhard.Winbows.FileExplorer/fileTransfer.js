@@ -6,7 +6,7 @@ const style = document.createElement('link');
 style.rel = 'stylesheet';
 style.type = 'text/css';
 document.head.appendChild(style);
-fs.getFileURL('./fileTransfer.css').then(url => {
+fs.readFile('./fileTransfer.css').then(bytes => URL.createObjectURL(new Blob([bytes]))).then(url => {
     style.href = url;
 });
 

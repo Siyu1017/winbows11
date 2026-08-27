@@ -1,7 +1,7 @@
 import WinUI from "../../../lib/winui/winui.js";
 import * as utils from "../../../shared/utils.ts";
 import { getMountedSystemFS } from "../../fs/systemFs.ts";
-import { getFileURL } from "../../fs/fileUrl.ts";
+import { createFileURL } from "../../fs/fileUrl.ts";
 import { EventEmitter } from "../../../shared/utils.ts";
 import { cubicBezier } from "../../../shared/animationEngine.js";
 import { viewport } from "../../core/viewport.js";
@@ -20,7 +20,7 @@ function setVFSBackgroundImage(element, source) {
         element.style.backgroundImage = `url(${source})`;
         return;
     }
-    getFileURL(getFs(), source)
+    createFileURL(getFs(), source)
         .then(url => { element.style.backgroundImage = `url(${url})`; })
         .catch(error => {
             console.error(error);
@@ -106,7 +106,7 @@ const icons = {
 
 // This module is imported before boot. Do not touch IndexedDB here: resource
 // URLs are resolved after the system volume has passed the migration gate.
-const defaultStyle = await getFileURL(getFs(),'C:/Winbows/System/styles/app.css');
+const defaultStyle = await createFileURL(getFs(),'C:/Winbows/System/styles/app.css');
 
 const resizerConfig = {
     'browser-window-resizer-top': 'vertical',
@@ -651,7 +651,7 @@ export class BrowserWindow extends EventEmitter {
         this.closeImage.className = 'window-toolbar-button-icon';
 
         // Load icon image
-        if (this.icon) getFileURL(getFs(), this.icon)
+        if (this.icon) createFileURL(getFs(), this.icon)
             .then(url => {
                 this.icon = url;
                 this.toolbarIcon.style.backgroundImage = `url(${url})`;
@@ -1507,7 +1507,7 @@ ${this.animationData.stat.scaleY}
             if (icon?.startsWith?.('blob:')) {
                 this.changeIcon(icon);
             } else {
-                getFileURL(getFs(), icon).then(url => {
+                createFileURL(getFs(), icon).then(url => {
                     this.changeIcon(url);
                 })
             }

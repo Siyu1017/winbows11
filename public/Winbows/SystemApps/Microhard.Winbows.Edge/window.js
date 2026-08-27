@@ -30,7 +30,7 @@ for (let i in styles) {
         let style = document.createElement('link');
         style.rel = 'stylesheet';
         style.type = 'text/css';
-        style.href = await fs.getFileURL(styles[i]);
+        style.href = URL.createObjectURL(new Blob([await fs.readFile(styles[i])]));
         document.head.appendChild(style);
         resolve();
     }))

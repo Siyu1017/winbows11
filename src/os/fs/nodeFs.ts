@@ -1,5 +1,4 @@
 import { FS } from './core/vfs';
-import { enumerateVolumes, type VolumeInfo } from './systemVFS';
 
 type PathLike = string;
 type Encoding = string | null | undefined;
@@ -96,13 +95,11 @@ export class NodeFS {
         this.promises = Object.freeze({
             access: this.access.bind(this), appendFile: this.appendFile.bind(this), copyFile: this.copyFile.bind(this),
             cp: this.cp.bind(this), mkdir: this.mkdir.bind(this), mkdtemp: this.mkdtemp.bind(this), open: this.open.bind(this),
-            downloadFile: this.downloadFile.bind(this), readFile: this.readFile.bind(this), readdir: this.readdir.bind(this), realpath: this.realpath.bind(this),
+            readFile: this.readFile.bind(this), readdir: this.readdir.bind(this), realpath: this.realpath.bind(this),
             rename: this.rename.bind(this), rm: this.rm.bind(this), rmdir: this.rmdir.bind(this), stat: this.stat.bind(this),
             unlink: this.unlink.bind(this), writeFile: this.writeFile.bind(this)
         });
     }
-
-    enumerateVolumes(): Promise<VolumeInfo[]> { return enumerateVolumes(); }
 
     access(path: PathLike, _mode?: number, callback?: Callback<void>) {
         if (typeof _mode === 'function') callback = _mode as any;
@@ -116,14 +113,6 @@ export class NodeFS {
     readFile(path: PathLike, options?: Encoding | { encoding?: Encoding } | Callback<string | Uint8Array> | null, callback?: Callback<string | Uint8Array>) {
         if (typeof options === 'function') { callback = options; options = undefined; }
         return callbackify(async () => decode(await this.view.read(path), options as any), callback);
-    }
-    /**
-     * Compatibility alias for system tools that explicitly request a download.
-     * Development read-through is owned by the storage layer, so this has the
-     * same arguments and result as readFile without creating a second path.
-     */
-    downloadFile(path: PathLike, options?: Encoding | { encoding?: Encoding } | Callback<string | Uint8Array> | null, callback?: Callback<string | Uint8Array>) {
-        return this.readFile(path, options as any, callback);
     }
     writeFile(path: PathLike, data: string | Uint8Array | ArrayBuffer | Blob, options?: Encoding | { encoding?: Encoding } | Callback<void>, callback?: Callback<void>) {
         if (typeof options === 'function') { callback = options; options = undefined; }
@@ -207,12 +196,13 @@ export class NodeFS {
     watch(path: PathLike, options?: any, listener?: (event: string, filename: string) => void) {
         if (typeof options === 'function') listener = options;
         const root = this.view.resolveInternal(path);
-        const handler = (event: any) => { if (event.path === root || event.path.startsWith(`${root}/`)) listener?.(event.type === 'change' ? 'change' : 'rename', event.path.slice(event.path.lastIndexOf('/') + 1)); };
+        const handler = (event: any) => {
+            const isWithinRoot = root === '/' ? event.path.startsWith('/') : event.path === root || event.path.startsWith(`${root}/`);
+            if (isWithinRoot) listener?.(event.type === 'change' ? 'change' : 'rename', event.path.slice(event.path.lastIndexOf('/') + 1));
+        };
         const vfs = this.view.getVFS(); vfs.addEventListener('change', handler);
         return { close: () => vfs.removeEventListener('change', handler), ref() { return this; }, unref() { return this; } };
     }
-    /** Browser-specific file URL support retained for system renderers. */
-    getFileURL(path: PathLike, type = '') { return this.view.getFileURL(path, type); }
 }
 
 /** Internal process integration; not part of the Node-style fs API. */

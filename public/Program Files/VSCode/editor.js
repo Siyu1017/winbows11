@@ -17,7 +17,7 @@ const setiLanguageByExtension = {
 
 const setiThemePromise = Promise.all([
     fs.readFile(path.resolve('./icons/vs-seti-icon-theme.json'), 'utf-8'),
-    fs.getFileURL(path.resolve('./icons/seti.woff'))
+    fs.readFile(path.resolve('./icons/seti.woff')).then(bytes => URL.createObjectURL(new Blob([bytes])))
 ])
     .then(async ([themeSource, fontURL]) => {
         const font = new FontFace('seti', `url("${fontURL}")`);

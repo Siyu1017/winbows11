@@ -1,5 +1,5 @@
 import { getMountedSystemFS } from "../../fs/systemFs.ts";
-import { getFileURL } from "../../fs/fileUrl.ts";
+import { createFileURL } from "../../fs/fileUrl.ts";
 import { AnimationEngine } from "../../../shared/animationEngine.js";
 import { EventEmitter, getPosition, safeEscape } from "../../../shared/utils.ts";
 import { fallbackImage } from "../../core/fallback.js";
@@ -95,7 +95,7 @@ export default async function IconManager({ taskbarIconsApps, taskbarIconsItems,
         if (app.icon.startsWith('blob:')) {
             thumbnailIcon.style.backgroundImage = `url(${app.icon})`;
         } else {
-            getFileURL(fs, app.icon).then(url => {
+            createFileURL(fs, app.icon).then(url => {
                 thumbnailIcon.style.backgroundImage = `url(${url})`;
             }).catch(e => {
                 thumbnailIcon.style.backgroundImage = `url(${fallbackImage})`;
@@ -630,10 +630,10 @@ export default async function IconManager({ taskbarIconsApps, taskbarIconsItems,
         try {
             const icon = systemItemOptions[key].icon;
             if (typeof icon === 'string') {
-                systemItemOptions[key].icon = await getFileURL(fs, icon);
+                systemItemOptions[key].icon = await createFileURL(fs, icon);
             } else {
                 for (const theme of Object.keys(icon)) {
-                    systemItemOptions[key].icon[theme] = await getFileURL(fs, icon[theme]);
+                    systemItemOptions[key].icon[theme] = await createFileURL(fs, icon[theme]);
                 }
             }
         } catch (e) {
@@ -645,7 +645,7 @@ export default async function IconManager({ taskbarIconsApps, taskbarIconsItems,
         const appData = appRegistry.getInfoByName(pinnedIcons[i]);
         pinnedIcons[i] = appRegistry.generateProfile(appData.appName, appData.basePath, appData.entryScript);
         try {
-            pinnedIcons[i].preloadedIcon = await getFileURL(fs, pinnedIcons[i].icon);
+            pinnedIcons[i].preloadedIcon = await createFileURL(fs, pinnedIcons[i].icon);
         } catch (e) {
             pinnedIcons[i].preloadedIcon = fallbackImage;
         }
@@ -707,7 +707,7 @@ export default async function IconManager({ taskbarIconsApps, taskbarIconsItems,
 
         try {
             if (icon.toUpperCase().startsWith('C:/')) {
-                icon = await getFileURL(fs, icon);
+                icon = await createFileURL(fs, icon);
             }
         } catch (e) {
             eventEmitter._emit('error', e);

@@ -1,6 +1,7 @@
 // "null" refers to the group separator
 const path = await requireAsync('node:path');
 const caches = {};
+
 const appRoot = 'C:/Winbows/SystemApps/Microhard.Winbows.FileExplorer';
 const iconRoot = 'C:/Winbows/icons';
 
@@ -92,7 +93,7 @@ async function chooseViewer(__path) {
     const style = document.createElement('link');
     style.rel = 'stylesheet';
     style.type = 'text/css';
-    style.href = await fs.getFileURL(appPath('./chooseViewerWindow.css'));
+    style.href = URL.createObjectURL(new Blob([await fs.readFile(appPath('./chooseViewerWindow.css'))]));
     document.head.appendChild(style);
 
     function getCategoryString() {
@@ -196,7 +197,7 @@ async function chooseViewer(__path) {
         itemIcon.className = 'viewer-icon';
         itemName.className = 'viewer-name';
         itemName.innerHTML = viewers[viewer].name;
-        fs.getFileURL(app.icon).then(url => {
+        fs.readFile(app.icon).then(bytes => URL.createObjectURL(new Blob([bytes]))).then(url => {
             itemIcon.style.backgroundImage = `url(${url})`;
         })
         item.addEventListener('click', () => {
@@ -295,7 +296,7 @@ async function getImageURL(image) {
     if (caches[image]) {
         return caches[image]
     } else {
-        var url = await fs.getFileURL(image);
+        var url = URL.createObjectURL(new Blob([await fs.readFile(image)]));
         caches[image] = url;
         return url;
     }
@@ -506,7 +507,7 @@ async function setupTab(browserWindow, tab, page = 'pages://home') {
             if (pagePath == 'pages://this_pc') {
                 const itemViewer = document.createElement('div');
                 itemViewer.className = 'explorer-item-viewer';
-                const volumes = await fs.enumerateVolumes();
+                const volumes = await System.storage.enumerateVolumes();
                 footerPageItems.innerHTML = `${volumes.length} Items`;
                 for (const volume of volumes) {
                     const stat = await fs.stat(volume.mountPath);
@@ -1097,7 +1098,7 @@ async function setupTab(browserWindow, tab, page = 'pages://home') {
                     action: async () => {
                         try {
                             const fontName = 'WINBOWS_FONT_' + [...Array(12)].map(() => Math.floor(Math.random() * 16).toString(16)).join('');
-                            const fontURL = await fs.getFileURL(filePath);
+                            const fontURL = URL.createObjectURL(new Blob([await fs.readFile(filePath)]));
                             const myFont = new FontFace(fontName, `url(${fontURL})`);
                             await myFont.load();
 

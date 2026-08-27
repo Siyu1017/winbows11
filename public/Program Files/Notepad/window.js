@@ -21,7 +21,7 @@ document.body.classList.add('winui-no-background');
 var style = document.createElement('link');
 style.rel = 'stylesheet';
 style.type = 'text/css';
-fs.getFileURL(path.resolve('./window.css')).then(url => {
+fs.readFile(path.resolve('./window.css')).then(bytes => URL.createObjectURL(new Blob([bytes]))).then(url => {
     style.href = url;
 });
 document.head.appendChild(style);

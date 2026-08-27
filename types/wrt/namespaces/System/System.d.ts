@@ -15,6 +15,14 @@ interface CommandConfig {
 }
 
 declare namespace System {
+    namespace storage {
+        type VolumeInfo = {
+            id: string; mountPath: string; label: string; storeName: string;
+            persistent: boolean; writable: boolean; capacity?: { used: number; total?: number };
+        };
+        function enumerateVolumes(): Promise<VolumeInfo[]>;
+    }
+
     namespace commandRegistry {
         function register(commandName: string, config: CommandConfig): void;
         function deregister(commandName: string): void;

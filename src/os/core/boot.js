@@ -1,7 +1,7 @@
 import timer from "./timer.js";
 import { loading } from "./viewport.js";
 import { createSystemFS, migrateSystemFilesystem } from "../fs/systemFs.ts";
-import { getFileURL } from "../fs/fileUrl.ts";
+import { createFileURL } from "../fs/fileUrl.ts";
 import { hasLegacyFilesystem, showMigrationUI } from "../fs/legacyMigration.ts";
 import main from "../kernel/kernel.js";
 import Logger from "./log.js";
@@ -51,7 +51,7 @@ try {
 }
 
 try {
-    getFileURL(fs, 'C:/Winbows/icons/applications/tools/start.ico').then(url => {
+    createFileURL(fs, 'C:/Winbows/icons/applications/tools/start.ico').then(url => {
         loading.image.style.backgroundImage = `url(${url})`;
     })
 } catch (e) {

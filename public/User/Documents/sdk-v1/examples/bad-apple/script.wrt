@@ -38,7 +38,7 @@ let frames;
 
 const load = async () => {
     process.stdout.write('Loading frame data...\n');
-    const data = await fs.downloadFile('./braille.zip');
+    const data = await fs.readFile('./braille.zip');
     process.stdout.write('Unzipping frames...\n');
     const zip = await JSZip.loadAsync(data);
     process.stdout.write('Loading frames...\n');

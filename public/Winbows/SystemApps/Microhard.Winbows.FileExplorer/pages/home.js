@@ -28,7 +28,7 @@ module.exports = function main(router) {
 
             quickAccessItemTitle.innerHTML = item.title;
             quickAccessItemLocation.innerHTML = 'This PC';
-            fs.getFileURL(item.icon).then(url => {
+            fs.readFile(item.icon).then(bytes => URL.createObjectURL(new Blob([bytes]))).then(url => {
                 quickAccessItemIcon.style.backgroundImage = `url(${url})`;
             })
 
