@@ -1,7 +1,7 @@
-import { getMountedSystemFS } from "../fs/systemFs.ts";
+import { getSystemFS } from "../fs/systemFs.ts";
 import { EventEmitter } from "../../shared/utils.ts";
 
-const fs = getMountedSystemFS();
+const fs = getSystemFS();
 const cache = {};
 const texts = [];
 const availableLangs = ['en-US', 'zh-TW'];

@@ -12,7 +12,7 @@ const publicDir = path.join(rootDir, "public");
 const scriptsDir = path.join(publicDir, "assets", "scripts");
 const styleDir = path.join(publicDir, "assets", "styles");
 const typeRoot = path.join(rootDir, "types", "wrt");
-const wrtOutput = path.join(publicDir, "Program Files", "VSCode", "wrt.d.ts");
+const wrtOutput = path.join(rootDir, "src", "packages", "apps", "Microhard.VisualStudioCode", "wrt.d.ts");
 const buildJson = path.join(publicDir, "build.json");
 const buildFetchJson = path.join(publicDir, "build-fetch.json");
 
@@ -68,9 +68,7 @@ async function bundleVSCodeWrtTypes() {
     const withoutReferences = source => source.replace(/^\/\/\/\s*<reference[^\n]*>\s*\r?\n/gm, "");
     const declarations = await Promise.all(files.map(async file => withoutReferences(await fs.promises.readFile(file, "utf8"))));
     const index = await fs.promises.readFile(path.join(typeRoot, "index.d.ts"), "utf8");
-    const globals = withoutReferences(index)
-        .replace(/export\s*\{\s*\};?\s*/, "")
-        .replace(/declare global\s*\{([\s\S]*)\}\s*$/, "$1");
+    const globals = withoutReferences(index).replace(/export\s*\{\s*\};?\s*/, "").replace(/declare global\s*\{([\s\S]*)\}\s*$/, "$1");
 
     await fs.promises.mkdir(path.dirname(wrtOutput), { recursive: true });
     await fs.promises.writeFile(wrtOutput, `/* Auto-generated from types/wrt. Do not edit. */\n\n${declarations.join("\n")}\n${globals}\n`);
@@ -105,7 +103,9 @@ async function generateFileTable() {
         }
     }
 
-    await walk(publicDir);
+    await walk(path.join(publicDir, "Winbows"));
+    await walk(path.join(publicDir, "User"));
+
     return { totalSize, fileTable };
 }
 

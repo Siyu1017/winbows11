@@ -1,0 +1,10 @@
+tests
+node_modules
+dev
+logs
+/assets
+.vercel
+*.test.js
+*.test.html
+.env*
+keys

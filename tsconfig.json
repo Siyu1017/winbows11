@@ -9,7 +9,7 @@
     "allowJs": true,
     "checkJs": false,
     "outDir": "dist",
-    "moduleDetection": "force",
+    "moduleResolution": "bundler",
     "types": [
       "./types/wrt/index.d.ts"
     ],
@@ -23,11 +23,10 @@
   "include": [
     "public/User/**/*.js",
     "public/User/**/*.wrt",
-    "public/Program Files/**/*.js",
-    "public/Program Files/**/*.wrt",
     "public/Winbows/**/*.js",
     "public/Winbows/**/*.wrt",
     "src/**/*.js",
+    "src/**/*.wrt",
     "src/**/*.ts"
   ]
 }

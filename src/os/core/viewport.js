@@ -123,17 +123,23 @@ function text(content) {
     //     top: loadingTextStrip.scrollHeight,
     //     behavior: "smooth"
     // })
-    return loadingText;
+
+    return {
+        el: loadingText,
+        update: (content) => {
+            loadingText.textContent = content;
+        }
+    }
 }
 
-if (window.modes?.dev == false && window.needsUpdate == false) {
-    loadingSpinner.setAttribute('class', 'winbows-loading-spinner');
-    loadingSpinner.setAttribute('width', 48);
-    loadingSpinner.setAttribute('height', 48);
-    loadingSpinner.setAttribute('viewBox', "0 0 16 16");
-    loadingSpinner.innerHTML = '<circle cx="8px" cy="8px" r="7px"></circle>';
-    loadingContainer.appendChild(loadingSpinner);
-} else {
+// if (window.modes?.dev == false && window.needsUpdate == false) {
+//     loadingSpinner.setAttribute('class', 'winbows-loading-spinner');
+//     loadingSpinner.setAttribute('width', 48);
+//     loadingSpinner.setAttribute('height', 48);
+//     loadingSpinner.setAttribute('viewBox', "0 0 16 16");
+//     loadingSpinner.innerHTML = '<circle cx="8px" cy="8px" r="7px"></circle>';
+//     loadingContainer.appendChild(loadingSpinner);
+// } else {
     loadingProgress.classList.add('winbows-loading-progress');
     loadingProgressBar.classList.add('winbows-loading-progress-bar');
     loadingContainer.appendChild(loadingTextContainer);
@@ -142,7 +148,7 @@ if (window.modes?.dev == false && window.needsUpdate == false) {
     loadingTextContainer.appendChild(loadingTextStrip);
     loadingContainer.appendChild(loadingProgress);
     loadingProgress.appendChild(loadingProgressBar);
-}
+// }
 
 text('Starting Winbows11...');
 
@@ -197,7 +203,7 @@ function textWithProgress(t, p) {
         render();
         // loadingProgressBar.style.width = progress + '%';
     }
-    text(t);
+    return text(t);
 }
 
 export const loading = {

@@ -2,24 +2,26 @@ import URI from 'uri-js';
 
 export function terminalTable(term, head = [], config = {
     gap: 1,
-    separator: '='
+    horizontalSeparator: '=',
+    verticalSeparator: ' '
 }) {
+    const { gap, horizontalSeparator, verticalSeparator } = config;
     const cols = head.length;
     const sizes = head.map(h => h.size);
     const aligns = head.map(h => h.align || 'left');
-    const gap = config?.gap || 1;
     const truncate = (text, size) => text.length > size ? `${text.slice(0, Math.max(0, size - 1))}…` : text;
 
     term.write('\r\n');
     for (let index = 0; index < cols; index++) {
         const cell = head[index];
         const text = truncate(String(cell.text ?? ''), sizes[index]);
-        term.write((cell.align === 'right' ? text.padStart(sizes[index]) : text.padEnd(sizes[index])) + ' '.repeat(gap));
+        term.write((cell.align === 'right' ? text.padStart(sizes[index]) : text.padEnd(sizes[index])) + (verticalSeparator).repeat(gap));
     }
 
     term.write('\r\n');
     for (let index = 0; index < cols; index++) {
-        term.write((config?.separator || '=').repeat(sizes[index]) + ' '.repeat(gap));
+        // seperator line
+        term.write((horizontalSeparator).repeat(sizes[index]) + (verticalSeparator).repeat(gap));
     }
 
     return {
@@ -29,7 +31,7 @@ export function terminalTable(term, head = [], config = {
                 const cell = cells[index];
                 const text = cell?.text == null ? '' : truncate(String(cell.text), sizes[index]);
                 const align = cell?.align || aligns[index];
-                term.write((align === 'right' ? text.padStart(sizes[index]) : text.padEnd(sizes[index])) + ' '.repeat(gap));
+                term.write((align === 'right' ? text.padStart(sizes[index]) : text.padEnd(sizes[index])) + (verticalSeparator).repeat(gap));
             }
         }
     };

@@ -48,64 +48,65 @@ const appRegistry = {};
 const apps = {
     'explorer': {
         basePath: 'C:/Winbows/SystemApps/Microhard.Winbows.FileExplorer/',
-        icon: 'C:/Winbows/icons/folders/explorer.ico',
+        icon: 'C:/Winbows/System32/icons/folders/explorer.ico',
         entryScript: 'C:/Winbows/SystemApps/Microhard.Winbows.FileExplorer/app.wrt',
         configScript: 'C:/Winbows/SystemApps/Microhard.Winbows.FileExplorer/configurable.wrt'
     },
     'edge': {
         basePath: 'C:/Winbows/SystemApps/Microhard.Winbows.Edge/',
-        icon: 'C:/Winbows/icons/applications/tools/edge.ico',
+        icon: 'C:/Winbows/System32/icons/applications/tools/edge.ico',
         entryScript: 'C:/Winbows/SystemApps/Microhard.Winbows.Edge/app.wrt'
     },
     'edgebeta': {
         basePath: 'C:/Winbows/SystemApps/Microhard.Winbows.Edge.BETA/',
-        icon: 'C:/Winbows/icons/applications/tools/edgebeta.ico',
+        icon: 'C:/Winbows/System32/icons/applications/tools/edgebeta.ico',
         entryScript: 'C:/Winbows/SystemApps/Microhard.Winbows.Edge.BETA/app.wrt'
     },
     'store': {
         basePath: 'C:/Winbows/SystemApps/Microhard.Winbows.MicrohardStore/',
-        icon: 'C:/Winbows/icons/applications/novelty/store2.ico',
+        icon: 'C:/Winbows/System32/icons/applications/novelty/store2.ico',
         entryScript: 'C:/Winbows/SystemApps/Microhard.Winbows.MicrohardStore/app.wrt'
     },
     'cmd': {
-        basePath: 'C:/Winbows/System32/cmd/',
-        icon: 'C:/Winbows/icons/applications/novelty/terminal.ico',
-        entryScript: 'C:/Winbows/System32/cmd/cmd.wrt'
+        packageName: 'Microhard.Winbows.CommandPrompt',
+        basePath: 'C:/Winbows/SystemApps/Microhard.Winbows.CommandPrompt/',
+        icon: 'C:/Winbows/System32/icons/applications/novelty/terminal.ico',
+        entryScript: 'C:/Winbows/SystemApps/Microhard.Winbows.CommandPrompt/app.wrt'
     },
     'notepad': {
-        basePath: 'C:/Program Files/Notepad/',
-        icon: 'C:/Winbows/icons/applications/novelty/notepad.ico',
-        entryScript: 'C:/Program Files/Notepad/app.wrt'
+        basePath: 'C:/Winbows/SystemApps/Microhard.Winbows.Notepad/',
+        icon: 'C:/Winbows/System32/icons/applications/novelty/notepad.ico',
+        entryScript: 'C:/Winbows/SystemApps/Microhard.Winbows.Notepad/app.wrt'
     },
     'calculator': {
         basePath: 'C:/Program Files/Calculator/',
-        icon: 'C:/Winbows/icons/applications/novelty/calculator.ico',
+        icon: 'C:/Winbows/System32/icons/applications/novelty/calculator.ico',
         entryScript: 'C:/Program Files/Calculator/app.wrt'
     },
     'paint': {
         basePath: 'C:/Program Files/Paint/',
-        icon: 'C:/Winbows/icons/applications/novelty/paint.ico',
+        icon: 'C:/Winbows/System32/icons/applications/novelty/paint.ico',
         entryScript: 'C:/Program Files/Paint/app.wrt'
     },
     'info': {
         basePath: 'C:/Winbows/SystemApps/Microhard.Winbows.Info/',
-        icon: 'C:/Winbows/icons/emblems/info.ico',
+        icon: 'C:/Winbows/System32/icons/emblems/info.ico',
         entryScript: 'C:/Winbows/SystemApps/Microhard.Winbows.Info/app.wrt',
         autoExecute: true
     },
     'code': {
-        basePath: 'C:/Program Files/VSCode/',
-        icon: 'C:/Winbows/icons/applications/office/code.ico',
-        entryScript: 'C:/Program Files/VSCode/app.wrt'
+        basePath: 'C:/ProgramData/Packages/Microhard.VisualStudioCode/',
+        icon: 'C:/ProgramData/Packages/Microhard.VisualStudioCode/favicon.ico',
+        entryScript: 'C:/ProgramData/Packages/Microhard.VisualStudioCode/app.wrt'
     },
     'taskmgr': {
         basePath: 'C:/Winbows/SystemApps/Microhard.Winbows.Taskmgr',
-        icon: 'C:/Winbows/icons/applications/tools/taskmanager.ico',
+        icon: 'C:/Winbows/System32/icons/applications/tools/taskmanager.ico',
         entryScript: 'C:/Winbows/SystemApps/Microhard.Winbows.Taskmgr/app.wrt'
     },
     'settings': {
         basePath: 'C:/Winbows/SystemApps/Microhard.Winbows.Settings',
-        icon: 'C:/Winbows/icons/applications/tools/settings.ico',
+        icon: 'C:/Winbows/System32/icons/applications/tools/settings.ico',
         entryScript: 'C:/Winbows/SystemApps/Microhard.Winbows.Settings/app.wrt'
     },
     'fpsmeter': {
@@ -115,12 +116,12 @@ const apps = {
     },
     'photos': {
         basePath: 'C:/Winbows/SystemApps/Microhard.Winbows.Photos',
-        icon: 'C:/Winbows/icons/applications/novelty/photos.ico',
+        icon: 'C:/Winbows/System32/icons/applications/novelty/photos.ico',
         entryScript: 'C:/Winbows/SystemApps/Microhard.Winbows.Photos/app.wrt'
     },
     'network-listener': {
         basePath: 'C:/Program Files/Network Listener/',
-        icon: 'C:/Winbows/icons/files/program.ico',
+        icon: 'C:/Winbows/System32/icons/files/program.ico',
         entryScript: 'C:/Program Files/Network Listener/app.wrt'
     },
     'json-viewer': {
@@ -130,7 +131,7 @@ const apps = {
     },
     'debuglog-parser': {
         basePath: 'C:/User/Documents/sdk-v1/examples/winbows-debuglog-parser-demo/',
-        icon: 'C:/Winbows/icons/files/program.ico',
+        icon: 'C:/Winbows/System32/icons/files/program.ico',
         entryScript: 'C:/User/Documents/sdk-v1/examples/winbows-debuglog-parser-demo/app.wrt'
     },
     'node': {
@@ -147,12 +148,18 @@ Object.keys(apps).forEach(appName => {
     if (!app.appName) app.appName = appName;
 })
 
-appRegistry.install = () => { };
-appRegistry.uninstall = () => { };
-appRegistry.update = () => { };
+appRegistry.install = () => {
+    logger.warn('appRegistry has been deprecated.');
+};
+appRegistry.uninstall = () => {
+    logger.warn('appRegistry has been deprecated.');
+};
+appRegistry.update = () => {
+    logger.warn('appRegistry has been deprecated.');
+};
 
 appRegistry.getInfo = (name) => {
-    logger.warn('appRegistry.getInfo has been deprecated. Please use appRegistry.getInfoByName instead.');
+    logger.warn('appRegistry has been deprecated.');
     if (!apps[name]) {
         return {};
     }
@@ -160,11 +167,13 @@ appRegistry.getInfo = (name) => {
 }
 
 appRegistry.getIcon = (path) => {
+    logger.warn('appRegistry has been deprecated.');
     const app = Object.values(apps).find(a => path.startsWith(a.basePath));
-    return app?.icon || 'C:/Winbows/icons/files/program.ico';
+    return app?.icon || 'C:/Winbows/System32/icons/files/program.ico';
 }
 
 appRegistry.getApp = (path) => {
+    logger.warn('appRegistry has been deprecated.');
     if (!path || typeof path !== 'string') return {};
     const keys = Object.keys(apps);
     const app = Object.values(apps).find(a => path.startsWith(a.basePath));
@@ -184,29 +193,37 @@ appRegistry.getApp = (path) => {
  * @returns {TaskbarIconData}
  */
 appRegistry.generateProfile = (appName, basePath, entryScript) => {
+    logger.warn('appRegistry has been deprecated.');
     const app = appRegistry.getApp(entryScript)
     return {
         appId: app.appId ?? generateAppId(appName, basePath, entryScript),
         type: 'app',
-        icon: app.icon ?? 'C:/Winbows/icons/files/program.ico',
+        icon: app.icon ?? 'C:/Winbows/System32/icons/files/program.ico',
         basePath, entryScript, appName
     }
 }
 
 appRegistry.getData = (appId) => {
+    logger.warn('appRegistry has been deprecated.');
     logger.warn('appRegistry.getData has been deprecated. Please use appRegistry.getInfoByAppId instead.');
     return Object.values(apps).find(app => app.appId == appId);
 }
 
-appRegistry.exists = (name) => !!apps[name] || Object.keys(apps).some(k => apps[k].path === name);
+appRegistry.exists = (name) => {
+    logger.warn('appRegistry has been deprecated.');
+    return !!apps[name] || Object.keys(apps).some(k => apps[k].path === name);
+}
 
 appRegistry.getInfoByName = (name) => {
+    logger.warn('appRegistry has been deprecated.');
     return apps[name] || {};
 }
 appRegistry.getInfoByPath = (path) => {
+    logger.warn('appRegistry has been deprecated.');
     return Object.values(apps).find(a => path.startsWith(a.basePath)) || {};
 }
 appRegistry.getInfoByAppId = (appId) => {
+    logger.warn('appRegistry has been deprecated.');
     return Object.values(apps).find(app => app.appId == appId) || {};
 }
 

@@ -1,9 +1,9 @@
 import timer from "../../core/timer.js";
 import { viewport } from "../../core/viewport.js";
 import ModuleManager from "../../moduleManager.js";
-import WindowManager from "../../system/WApplication/windowManager.js";
 
 export function ControlPanel(taskbarControls) {
+    const WindowManager = ModuleManager.get('WindowManager');
     const System = ModuleManager.get('System');
     const downEvts = ["mousedown", "touchstart", "pointerdown"];
 

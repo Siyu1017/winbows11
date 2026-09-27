@@ -1,4 +1,4 @@
-import { getMountedSystemFS } from "../../fs/systemFs.ts";
+import { getSystemFS } from "../../fs/systemFs.ts";
 import { createFileURL } from "../../fs/fileUrl.ts";
 import WinUI from "../../../lib/winui/winui.js";
 import * as utils from "../../../shared/utils.ts";
@@ -9,7 +9,7 @@ import timer from "../../core/timer.js";
 // import i18n from "../../i18n/i18n.js";
 
 export default function StartMenu(icon) {
-    const fs = getMountedSystemFS();
+    const fs = getSystemFS();
     const downEvts = ["mousedown", "touchstart", "pointerdown"];
 
     const startMenuContainer = document.createElement('div');
@@ -82,7 +82,7 @@ export default function StartMenu(icon) {
     footerProfileUsername.className = 'start-menu-footer-profile-username';
     footerPowerButton.className = 'start-menu-footer-power-button';
 
-    createFileURL(fs, 'C:/Winbows/icons/user.png').then(url => {
+    createFileURL(fs, 'C:/Winbows/System32/icons/user.png').then(url => {
         footerProfileAvatar.style.backgroundImage = `url(${url})`;
     })
     footerProfileUsername.innerHTML = utils.replaceHTMLTags('Admin');
@@ -170,84 +170,63 @@ export default function StartMenu(icon) {
     return (async () => {
         // Start Menu
         const System = ModuleManager.get('System');
-        const appRegistry = System.appRegistry;
-        /*
+        const applicationCatalog = ModuleManager.get('ApplicationCatalog');
         const pinnedList = [
             {
                 name: 'File Explorer',
-                app: 'explorer'
+                command: 'explorer'
             }, {
                 name: 'Edge',
-                app: 'edge'
-            }, {
+                command: 'edge'
+            },/* {
                 name: 'VSCode',
-                app: 'code'
-            }, {
-                name: 'Command',
-                app: 'cmd'
-            }, {
-                name: 'Info',
-                app: 'info'
-            }, {
-                name: 'Task Manager',
-                app: 'taskmgr'
-            }, {
-                name: 'Settings',
-                app: 'settings'
-            }
-        ];*/
-
-        const pinnedList = [
-            {
-                name: 'File Explorer',
-                app: 'explorer'
-            }, {
-                name: 'Edge',
-                app: 'edge'
-            }, {
-                name: 'VSCode',
-                app: 'code'
-            }, {
-                name: 'Command',
-                app: 'cmd'
-            }, {
-                name: 'Paint',
-                app: 'paint'
-            }, {
-                name: 'Info',
-                app: 'info'
-            }, {
-                name: 'Task Manager',
-                app: 'taskmgr'
-            }, {
-                name: 'FPS Meter',
-                app: 'fpsmeter'
-            }, {
-                name: 'Photos',
-                app: 'photos'
-            }, /*{
-                name: 'Edge BETA',
-                app: 'edgebeta'
+                command: 'code'
             }, */{
+                name: 'Command',
+                command: 'cmd'
+            },/* {
+                name: 'Paint',
+                command: 'paint'
+            }, */{
+                name: 'Info',
+                command: 'info'
+            }, {
+                name: 'Task Manager',
+                command: 'taskmgr'
+            },/* {
+                name: 'FPS Meter',
+                command: 'fpsmeter'
+            },*/ {
+                name: 'Photos',
+                command: 'photos'
+            },/* {
                 name: 'Network Listener',
-                app: 'network-listener'
+                command: 'network-listener'
             }, {
                 name: 'JSON Viewer',
-                app: 'json-viewer'
-            }, {
+                command: 'json-viewer'
+            }, */{
                 name: 'Notepad',
-                app: 'notepad'
+                command: 'notepad'
             }, {
                 name: 'Settings',
-                app: 'settings'
-            }, {
+                command: 'settings'
+            }, /*{
                 name: 'Node.js',
-                app: 'node'
-            }
+                command: 'node'
+            }*/
         ];
 
-        pinnedList.forEach(pinned => {
-            const info = appRegistry.getInfo(pinned.app);
+        for (const pinned of pinnedList) {
+            const packageApp = applicationCatalog.resolveCommand(pinned.command);
+
+            if (!packageApp) {
+                console.warn(`Pinned application is unavailable: ${pinned.command}`);
+                continue;
+            }
+
+            const iconPath = packageApp.iconPath;
+
             const item = document.createElement('div');
             const itemIcon = document.createElement('div');
             const itemName = document.createElement('div');
@@ -255,20 +234,29 @@ export default function StartMenu(icon) {
             item.className = 'start-menu-pinned-app';
             itemIcon.className = 'start-menu-pinned-app-icon';
             itemName.className = 'start-menu-pinned-app-name';
+            itemName.innerHTML = utils.safeEscape(pinned.name || packageApp.displayName || pinned.command);
 
-            itemName.innerHTML = utils.replaceHTMLTags(pinned.name);
-            createFileURL(fs, info.icon).then(url => {
-                itemIcon.style.backgroundImage = `url(${url})`;
-            })
-            item.addEventListener('click', (e) => {
+            if (iconPath) {
+                createFileURL(fs, iconPath).then(url => {
+                    itemIcon.style.backgroundImage = `url(${url})`;
+                }).catch(error => {
+                    console.error(`Failed to load icon for ${pinned.command}`, error);
+                });
+            }
+
+            item.addEventListener('click', async () => {
                 icon.close();
-                System.shell.execCommand(`${pinned.app}`);
-            })
+                try {
+                    await System.shell.execCommand(pinned.command);
+                } catch (error) {
+                    console.error(`Failed to launch ${pinned.command}`, error);
+                }
+            });
 
             pinnedApps.appendChild(item);
             item.appendChild(itemIcon);
             item.appendChild(itemName);
-        })
+        };
 
         timer.mark('Start Menu');
 

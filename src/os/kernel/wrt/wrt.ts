@@ -1,0 +1,778 @@
+import path from "../../fs/path";
+import { initializeSystemFS } from "../../fs/systemFs";
+import type { NodeFS } from "../../fs/nodeFs";
+import { Process } from "./process";
+import * as utils from "../../../shared/utils";
+import Console from "../../../lib/winbows-devtool/dist/index.js";
+import raiseBSOD from "../../core/raiseBSOD.js";
+import SystemInformation from "../../core/sysInfo.js";
+import ModuleManager from "../../moduleManager.js";
+import { stat } from "../../core/stat.js";
+import Logger from "../../core/log.js";
+import { child_process } from "./lib/child_process";
+import _process from "./lib/process.js";
+import { createDefaultWRTModuleLoader } from "./moduleLoader";
+import type { WRTModuleLoader, WRTModuleResolveContext } from "./moduleLoader";
+import type { PackageReader } from "../../packages/packageReader";
+import minimist from "minimist";
+
+type WRTType = "cli" | "gui";
+
+interface WRTOptions {
+    allowedConsoleOutput?: boolean;
+    keepAlive?: boolean;
+    withConsoleWindow?: boolean;
+}
+
+interface WRTProcessOptions {
+    cwd?: string;
+    name?: string;
+    type?: WRTType;
+    ppid?: number;
+    env?: Record<string, string>;
+    isTTY?: boolean;
+    stdin?: any;
+    stdout?: any;
+    stderr?: any;
+}
+
+interface WRTConstructorOptions {
+    code?: string;
+    __filename?: string;
+    __dirname?: string;
+    options?: WRTOptions;
+    argv?: string[];
+    type?: WRTType;
+    runInBackground?: boolean;
+    icon?: string;
+    parentProcess?: Process;
+    processOptions?: WRTProcessOptions;
+    moduleLoader?: WRTModuleLoader;
+    packageReader?: PackageReader;
+}
+
+interface WRTModule {
+    exports: any;
+}
+
+interface WRTRuntimeHeader {
+    type?: WRTType;
+    runInBackground?: boolean;
+    withConsoleWindow?: boolean;
+    icon?: string;
+}
+
+interface WRTRequireContext {
+    dirname?: string;
+    parentURL?: string;
+}
+
+interface WRTEvaluationResult {
+    evaluation: unknown;
+    ctx: Record<string, any>;
+    module: WRTModule;
+}
+
+interface WRTMainResult {
+    exitCode: number;
+    evaluation: unknown;
+    error?: string;
+}
+
+const logger = new Logger({
+    module: "WRT"
+});
+
+const EventEmitter = utils.EventEmitter as new (...args: any[]) => any;
+const getProcessFS = async (cwd = "C:/"): Promise<NodeFS> => {
+    return (await initializeSystemFS()).fork(cwd);
+};
+
+class WRTTaskList extends EventEmitter {
+    private readonly tasks = new Map<string, WRT>();
+
+    add(id: string, task: WRT): void {
+        this.tasks.set(id, task);
+        this._emit("add", { id, task });
+    }
+
+    remove(id: string): void {
+        this.tasks.delete(id);
+        this._emit("remove", { id });
+    }
+
+    update(id: string, key: string, value: unknown): void {
+        const task = this.tasks.get(id);
+        if (!task) {
+            return;
+        }
+
+        (task as any)[key] = value;
+        this._emit("update", { id, key, value });
+    }
+
+    get(id: string): WRT | undefined {
+        return this.tasks.get(id);
+    }
+
+    list(): IterableIterator<string> {
+        return this.tasks.keys();
+    }
+}
+
+class RuntimeTimers {
+    private readonly timeouts = new Map<string, ReturnType<typeof setTimeout>>();
+    private readonly intervals = new Map<string, ReturnType<typeof setInterval>>();
+
+    readonly setTimeout = (fn: (...args: any[]) => void, delay?: number, ...args: any[]): string => {
+        const id = utils.randomID(12);
+        const handle = setTimeout(() => {
+            this.timeouts.delete(id);
+            fn(...args);
+        }, delay);
+
+        this.timeouts.set(id, handle);
+        return id;
+    };
+
+    readonly clearTimeout = (id: string): void => {
+        const handle = this.timeouts.get(id);
+        if (!handle) {
+            return;
+        }
+
+        clearTimeout(handle);
+        this.timeouts.delete(id);
+    };
+
+    readonly setInterval = (fn: (...args: any[]) => void, delay?: number, ...args: any[]): string => {
+        const id = utils.randomID(12);
+        const handle = setInterval(fn, delay, ...args);
+
+        this.intervals.set(id, handle);
+        return id;
+    };
+
+    readonly clearInterval = (id: string): void => {
+        const handle = this.intervals.get(id);
+        if (!handle) {
+            return;
+        }
+
+        clearInterval(handle);
+        this.intervals.delete(id);
+    };
+
+    clearAll(): void {
+        for (const handle of this.timeouts.values()) {
+            clearTimeout(handle);
+        }
+
+        for (const handle of this.intervals.values()) {
+            clearInterval(handle);
+        }
+
+        this.timeouts.clear();
+        this.intervals.clear();
+    }
+}
+
+class RuntimeFileSystemManager {
+    private readonly objects = new Map<unknown, any>();
+
+    add(caller: unknown, fs: any): void {
+        if (!this.objects.has(caller)) {
+            this.objects.set(caller, fs);
+        }
+    }
+
+    remove(caller: unknown): void {
+        const fs = this.objects.get(caller);
+        if (!fs) {
+            return;
+        }
+
+        try {
+            fs.quit?.();
+        } catch (error) {
+            raiseBSOD(error);
+        }
+
+        this.objects.delete(caller);
+    }
+
+    removeAll(): void {
+        for (const fs of this.objects.values()) {
+            try {
+                fs.quit?.();
+            } catch (error) {
+                raiseBSOD(error);
+            }
+        }
+
+        this.objects.clear();
+    }
+}
+
+function parseRuntimeHeader(code: string): WRTRuntimeHeader {
+    const firstLine = code.split("\n")[0] ?? "";
+    if (!firstLine.startsWith("//!")) {
+        return {};
+    }
+
+    const headerString = firstLine.slice(3).trim();
+    const headers: Record<string, string | undefined> = {};
+
+    for (const item of headerString.split("&")) {
+        const index = item.indexOf("=");
+
+        if (index === -1) {
+            headers[item.toUpperCase()] = undefined;
+        } else {
+            headers[item.slice(0, index).toUpperCase()] = item.slice(index + 1);
+        }
+    }
+
+    if (!headers.$RTH) {
+        return {};
+    }
+
+    const value: unknown = JSON.parse(headers.$RTH);
+    if (!value || typeof value !== "object" || Array.isArray(value)) {
+        return {};
+    }
+
+    const header = value as Record<string, unknown>;
+
+    return {
+        type: header.type === "gui" ? "gui" : header.type === "cli" ? "cli" : undefined,
+        runInBackground: typeof header.runInBackground === "boolean" ? header.runInBackground : undefined,
+        withConsoleWindow: typeof header.withConsoleWindow === "boolean" ? header.withConsoleWindow : undefined,
+        icon: typeof header.icon === "string" ? header.icon : undefined
+    };
+}
+
+const runtimeEvents = new EventEmitter();
+const tasklist = new WRTTaskList();
+
+class WRT extends EventEmitter {
+    static on(event: string, callback: (...args: any[]) => void): void {
+        runtimeEvents.on(event, callback);
+    }
+
+    static off(event: string, callback: (...args: any[]) => void): void {
+        runtimeEvents.off(event, callback);
+    }
+
+    readonly runtimeId: string;
+    readonly apis: Record<string, unknown> = {};
+    readonly options: Required<WRTOptions>;
+    readonly process: any;
+    readonly packageReader?: PackageReader;
+    readonly packageName?: string;
+
+    __filename: string;
+    __dirname: string;
+    icon?: string;
+    type: WRTType;
+    runInBackground: boolean;
+    title: string;
+    alive = true;
+
+    private readonly entrySource: string;
+    private readonly moduleLoader: WRTModuleLoader;
+    private readonly modules = new Map<string, WRTModule>();
+    private readonly timers = new RuntimeTimers();
+    private readonly filesystemManager = new RuntimeFileSystemManager();
+    private readonly debugConsole = new Console();
+    private readonly proxyConsole: any;
+    private readonly processFSPromise: Promise<NodeFS>;
+
+    constructor({
+        code = "",
+        __filename,
+        __dirname,
+        options = {},
+        argv = [],
+        type,
+        runInBackground,
+        icon,
+        parentProcess,
+        processOptions = {},
+        moduleLoader,
+        packageReader
+    }: WRTConstructorOptions = {}) {
+        super();
+
+        if (typeof code !== "string") {
+            throw new TypeError(`WRT code must be a string, got ${Object.prototype.toString.call(code)}`);
+        }
+
+        this.entrySource = code;
+        this.runtimeId = utils.randomID(12);
+        this.runtimeId = this.runtimeId;
+        this.packageReader = packageReader;
+        this.packageName = packageReader?.name;
+
+        if (__filename) {
+            this.__filename = __filename;
+            this.__dirname = __dirname || path.dirname(__filename);
+        } else {
+            this.__filename = `C:/wrt/snippets/anonymous_${this.runtimeId}`;
+            this.__dirname = "C:/";
+        }
+
+        this.icon = icon;
+
+        const runtimeHeader = parseRuntimeHeader(code);
+
+        this.type = type ?? runtimeHeader.type ?? "cli";
+        this.runInBackground = runInBackground ?? runtimeHeader.runInBackground ?? true;
+
+        if (this.type === "gui") {
+            this.runInBackground = false;
+        }
+
+        this.options = {
+            allowedConsoleOutput: options.allowedConsoleOutput ?? SystemInformation.mode === "development",
+            keepAlive: options.keepAlive ?? false,
+            withConsoleWindow: options.withConsoleWindow ?? runtimeHeader.withConsoleWindow ?? false
+        };
+
+        this.proxyConsole = this.createConsoleProxy();
+
+        const process = new Process({
+            cwd: processOptions.cwd ?? this.__dirname,
+            name: processOptions.name ?? path.basename(this.__filename),
+            type: processOptions.type ?? this.type,
+            ppid: processOptions.ppid ?? (parentProcess as any)?.pid ?? 0,
+            env: processOptions.env,
+            isTTY: processOptions.isTTY,
+            stdin: processOptions.stdin,
+            stdout: processOptions.stdout,
+            stderr: processOptions.stderr
+        }) as any;
+
+        process.on("change:title", (event: any) => {
+            tasklist.update(this.runtimeId, "title", event.value);
+            this._emit("change:process.title", {
+                value: event.value,
+                runtimeId: this.runtimeId
+            });
+        });
+
+        if (this.type === "cli") {
+            process.title = this.__filename;
+        }
+
+        this.process = new Proxy(process, {
+            set: (target, property, value) => {
+                if (property === "title") {
+                    if (this.title !== value) {
+                        this.title = value;
+                        tasklist.update(this.runtimeId, "title", value);
+                        this._emit("change:process.title", {
+                            value,
+                            runtimeId: this.runtimeId
+                        });
+                    }
+                } else {
+                    target[property] = value;
+                }
+
+                return true;
+            }
+        });
+
+        this.process.argv.push(this.__filename);
+
+        if (argv.length) {
+            this.process.argv = this.process.argv.concat(argv);
+        }
+
+        this.process.args = minimist(this.process.argv);
+
+        for (const [key, value] of Object.entries(this.process.args)) {
+            if (typeof value === "string" && /(^".*"$)|(^'.*'$)/.test(value)) {
+                this.process.args[key] = value.slice(1, -1);
+            }
+        }
+
+        this.title = this.process.title;
+
+        this.processFSPromise = getProcessFS(this.process.cwd());
+        this.process.on("change:cwd", async (event: any) => {
+            const fs = await this.processFSPromise;
+            fs.setCwd(event.value);
+        });
+
+        this.moduleLoader = moduleLoader ?? createDefaultWRTModuleLoader(async () => {
+            return this.processFSPromise;
+        });
+
+        this.installBuiltins();
+
+        this.process.on("exit", () => {
+            this.cleanup();
+        });
+
+        tasklist.add(this.runtimeId, this);
+
+        runtimeEvents._emit("create", {
+            runtimeId: this.runtimeId,
+            __filename: this.__filename,
+            __dirname: this.__dirname
+        });
+
+        if (runtimeHeader.icon && !this.icon) {
+            void this.loadHeaderIcon(runtimeHeader.icon);
+        }
+
+        if (this.options.withConsoleWindow) {
+            void this.openConsoleWindow();
+        }
+    }
+
+    async main(): Promise<WRTMainResult> {
+        try {
+            const result = await this.evaluateModule(
+                this.entrySource,
+                this.__filename,
+                this.__dirname
+            );
+
+            if (this.options.keepAlive) {
+                if (!this.alive) {
+                    return {
+                        exitCode: this.process.exitCode ?? 0,
+                        evaluation: result.evaluation ?? null
+                    };
+                }
+
+                return await new Promise(resolve => {
+                    this.process.on("exit", (code: number) => {
+                        resolve({
+                            exitCode: code ?? 0,
+                            evaluation: result.evaluation ?? null
+                        });
+                    });
+                });
+            }
+
+            this.process.exit(0);
+
+            return {
+                exitCode: 0,
+                evaluation: result.evaluation ?? null
+            };
+        } catch (error) {
+            console.error(error);
+            this.process.exit(1);
+
+            return {
+                exitCode: 1,
+                evaluation: null,
+                error: error instanceof Error ? error.message : String(error)
+            };
+        }
+    }
+
+    async requireAsync(specifier: string, context: WRTRequireContext = {}): Promise<any> {
+        const builtin = this.modules.get(specifier);
+        if (builtin) {
+            return builtin.exports;
+        }
+
+        const resolveContext: WRTModuleResolveContext = {
+            dirname: context.dirname ?? this.process.cwd(),
+            cwd: this.process.cwd(),
+            parentURL: context.parentURL ?? this.__filename
+        };
+
+        const resolved = await this.moduleLoader.resolve(specifier, resolveContext);
+        const cached = this.modules.get(resolved.id);
+        if (cached) {
+            return cached.exports;
+        }
+
+        const loaded = await this.moduleLoader.load(resolved, {
+            dirname: path.dirname(resolved.id),
+            cwd: this.process.cwd(),
+            parentURL: resolveContext.parentURL
+        });
+
+        if (loaded.format === "builtin") {
+            const module: WRTModule = {
+                exports: loaded.exports
+            };
+
+            this.modules.set(resolved.id, module);
+            return module.exports;
+        }
+
+        const result = await this.evaluateModule(
+            loaded.source,
+            resolved.id,
+            path.dirname(resolved.id)
+        );
+        this.modules.set(resolved.id, result.module);
+
+        return result.module.exports;
+    }
+
+    mountAPI({ name, api }: { name: string; api: unknown }): void {
+        if (Object.prototype.hasOwnProperty.call(this.apis, name)) {
+            throw new Error(`API ${name} already exists`);
+        }
+        this.apis[name] = api;
+    }
+
+    unmountAPI(name: string): void {
+        delete this.apis[name];
+    }
+
+    kill(): void {
+        if (!this.alive) {
+            return;
+        }
+        this.process.exit(0);
+    }
+
+    private installBuiltins(): void {
+        const childProcessModule: WRTModule = {
+            exports: child_process(this.process, async ({
+                file,
+                args,
+                cwd,
+                env,
+                parent,
+                stdin,
+                stdout,
+                stderr
+            }: any) => {
+                const childFS = await getProcessFS(cwd);
+                const resolvedFile = path.resolve(cwd, file);
+
+                if (!await childFS.exists(resolvedFile)) {
+                    throw new Error(`Program not found: ${resolvedFile}`);
+                }
+
+                const childCode = await childFS.readFile(resolvedFile, "utf8");
+
+                return new WRT({
+                    code: childCode,
+                    __filename: resolvedFile,
+                    __dirname: path.dirname(resolvedFile),
+                    argv: args,
+                    type: "cli",
+                    parentProcess: parent,
+                    processOptions: {
+                        cwd,
+                        env,
+                        stdin,
+                        stdout,
+                        stderr,
+                        ppid: parent.pid,
+                        type: "cli"
+                    }
+                });
+            })
+        };
+
+        const processModule: WRTModule = {
+            exports: _process(this.process)
+        };
+
+        const fsModule: WRTModule = {
+            exports: null
+        };
+
+        const fsPromisesModule: WRTModule = {
+            exports: null
+        };
+
+        const pathModule: WRTModule = {
+            exports: path
+        };
+
+        this.modules.set("child_process", childProcessModule);
+        this.modules.set("node:child_process", childProcessModule);
+
+        this.modules.set("process", processModule);
+        this.modules.set("node:process", processModule);
+
+        this.modules.set("fs", fsModule);
+        this.modules.set("node:fs", fsModule);
+
+        this.modules.set("fs/promises", fsPromisesModule);
+        this.modules.set("node:fs/promises", fsPromisesModule);
+
+        this.modules.set("path", pathModule);
+        this.modules.set("node:path", pathModule);
+    }
+
+    private async evaluateModule(source: string, filename: string, dirname: string): Promise<WRTEvaluationResult> {
+        const module: WRTModule = {
+            exports: {}
+        };
+
+        const runtimeFS = await this.processFSPromise;
+
+        this.modules.get("fs")!.exports = runtimeFS;
+        this.modules.get("fs/promises")!.exports = runtimeFS.promises;
+
+        const ctx: Record<string, any> = {
+            fs: runtimeFS,
+            __filename: filename,
+            __dirname: dirname,
+            process: this.process,
+            requireAsync: (specifier: string) => this.requireAsync(specifier, {
+                dirname,
+                parentURL: filename
+            }),
+            module,
+            exports: module.exports,
+            path,
+            runtimeId: this.runtimeId,
+            console: this.proxyConsole,
+            setTimeout: this.timers.setTimeout,
+            clearTimeout: this.timers.clearTimeout,
+            setInterval: this.timers.setInterval,
+            clearInterval: this.timers.clearInterval
+        };
+
+        Object.assign(ctx, this.apis);
+
+        const fn = new Function(`return (async function(){with(this){\n${source}\n}\n});\n//# sourceURL=${filename.split('/').map(encodeURIComponent).join('/')}`)();
+        const evaluation = await fn.call(ctx);
+
+        return {
+            evaluation,
+            ctx,
+            module
+        };
+    }
+
+    private createConsoleProxy(): any {
+        if (!this.options.allowedConsoleOutput) {
+            return new Proxy({}, {
+                get: () => () => { }
+            });
+        }
+
+        return new Proxy(this.debugConsole.console, {
+            get: (target, property) => {
+                const targetValue = Reflect.get(target, property);
+                const consoleValue = Reflect.get(console, property);
+
+                if (typeof targetValue === "function") {
+                    return (...args: any[]) => {
+                        if (typeof consoleValue === "function") {
+                            consoleValue.apply(console, args);
+                        }
+                        return targetValue.apply(target, args);
+                    };
+                }
+
+                if (typeof consoleValue === "function") {
+                    return (...args: any[]) => {
+                        logger.warn(`console.${String(property)} is not supported in WRT Environment.`);
+                        consoleValue.apply(console, args);
+                    };
+                }
+
+                return targetValue;
+            },
+            set: () => false
+        });
+    }
+
+    private async loadHeaderIcon(icon: string): Promise<void> {
+        try {
+            const iconPath = path.join(this.__dirname, icon);
+            const fs = await this.processFSPromise;
+
+            if (!await fs.exists(iconPath)) {
+                return;
+            }
+
+            const data = await fs.readFile(iconPath);
+            const buffer = new Uint8Array(data).buffer;
+            const blob = new Blob([buffer]);
+
+            this.icon = URL.createObjectURL(blob);
+        } catch (error) {
+            logger.warn(`Unable to set the icon ${icon}: ${error instanceof Error ? error.message : String(error)}`);
+        }
+    }
+
+    private async openConsoleWindow(): Promise<void> {
+        const file = "C:/Winbows/System32/internal/com.winbows.console/app.wrt";
+
+        if (this.__filename === file) {
+            return;
+        }
+
+        try {
+            const System = ModuleManager.get("System");
+            const pipeName = `kernel://winbows-console/${utils.randomID(64)}`;
+            const ipc = System.processAPIs.IPC.listen(pipeName);
+            const fs = await this.processFSPromise;
+            const code = await fs.readFile(file, "utf8");
+
+            const wrt = new WRT({
+                code,
+                __filename: file
+            });
+
+            wrt.process.env.pipe = pipeName;
+            void wrt.main();
+
+            ipc.on("data", (event: any) => {
+                if (event.data.type !== "ready") {
+                    return;
+                }
+
+                ipc.send({
+                    type: "data",
+                    data: {
+                        console: this.debugConsole,
+                        runtimeId: this.runtimeId
+                    }
+                });
+
+                setTimeout(() => {
+                    ipc.close();
+                });
+            });
+        } catch (error) {
+            logger.warn(`Unable to open console window: ${error instanceof Error ? error.message : String(error)}`);
+        }
+    }
+
+    private cleanup(): void {
+        if (!this.alive) {
+            return;
+        }
+
+        this.alive = false;
+
+        tasklist.remove(this.runtimeId);
+        this.timers.clearAll();
+        this.filesystemManager.removeAll();
+
+        runtimeEvents._emit("close", {
+            runtimeId: this.runtimeId,
+            __filename: this.__filename,
+            __dirname: this.__dirname
+        });
+    }
+}
+
+export type { WRT, WRTType, WRTOptions, WRTProcessOptions, WRTConstructorOptions, WRTModuleLoader, WRTModuleResolveContext, WRTModule, WRTRuntimeHeader, WRTRequireContext, WRTEvaluationResult, WRTMainResult };
+
+export default function main() {
+    stat.set("Kernel.WRT.available", true);
+    ModuleManager.register("WRT", WRT, "original");
+    ModuleManager.register("tasklist", tasklist, "original");
+}

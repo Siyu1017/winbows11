@@ -10,7 +10,7 @@ if (process.env.pipe) {
     const pipe = process.env.pipe;
     const ipc = IPC.connect(pipe);
 
-    const { console, runtimeID } = await (async () => {
+    const { console, runtimeId } = await (async () => {
         return new Promise(resolve => {
             ipc.on('data', (e) => {
                 const dt = e.data;
@@ -25,6 +25,6 @@ if (process.env.pipe) {
         })
     })();
 
-    browserWindow.changeTitle(`${runtimeID} - Console`);
+    browserWindow.changeTitle(`${runtimeId} - Console`);
     document.body.appendChild(console.devtool);
 }

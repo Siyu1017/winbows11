@@ -1,4 +1,4 @@
-import { getMountedSystemFS } from "../../fs/systemFs.ts";
+import { getSystemFS } from "../../fs/systemFs.ts";
 import { createFileURL } from "../../fs/fileUrl.ts";
 import ModuleManager from "../../moduleManager.js";
 import { viewport } from "../../core/viewport.js";
@@ -6,7 +6,7 @@ import { getImageTheme } from "../../../shared/utils.ts";
 import { desktopEl } from "./init.js";
 
 let fs;
-function getFs() { return fs ??= getMountedSystemFS(); }
+function getFs() { return fs ??= getSystemFS(); }
 const { screenElement } = viewport;
 
 // Bg
@@ -63,7 +63,7 @@ async function set(image = '') {
     const fs = getFs();
     if (!await fs.exists(image)) {
         await fs.readFile(image).catch(err => {
-            image = 'C:/Winbows/bg/img0.jpg';
+            image = 'C:/Winbows/Web/Wallpaper/img0.jpg';
             console.warn(err);
         });
     }

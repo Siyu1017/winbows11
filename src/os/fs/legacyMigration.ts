@@ -1,13 +1,6 @@
-import { VFS } from './core/vfs';
+import type { NodeFS, Stats } from './nodeFs';
 
 const LEGACY_DATABASE = 'WINBOWS_STORAGE';
-
-export class LegacyFilesystemDetectedError extends Error {
-    constructor() {
-        super('A legacy Winbows filesystem requires migration before VFS can start.');
-        this.name = 'LegacyFilesystemDetectedError';
-    }
-}
 
 /** This check runs before a new VFS driver or object store is opened. */
 export async function hasLegacyFilesystem(): Promise<boolean> {
@@ -22,7 +15,7 @@ export async function hasLegacyFilesystem(): Promise<boolean> {
     }
 }
 
-/** Converts legacy IDBFS values at the migration boundary; VFS only receives bytes. */
+/** Converts legacy IDBFS values at the migration boundary. */
 export async function legacyDataToBytes(data: unknown): Promise<Uint8Array> {
     if (data instanceof Uint8Array) return data.slice();
     if (typeof data === 'string') return new TextEncoder().encode(data);
@@ -36,11 +29,11 @@ export async function legacyDataToBytes(data: unknown): Promise<Uint8Array> {
     throw new TypeError(`Unsupported legacy file data: ${Object.prototype.toString.call(data)}`);
 }
 
-export async function writeLegacyFile(target: Pick<VFS, 'write'>, path: string, data: unknown): Promise<void> {
-    await target.write(path, await legacyDataToBytes(data));
+export async function writeLegacyFile(target: Pick<NodeFS, 'writeFile'>, path: string, data: unknown): Promise<void> {
+    await target.writeFile(path, await legacyDataToBytes(data));
 }
 
-export async function migrateLegacyFilesystem(target: VFS, update: (text: string) => void): Promise<void> {
+export async function migrateLegacyFilesystem(target: NodeFS, update: (text: string) => void): Promise<void> {
     update('Opening previous filesystem…');
     const { IDBFS } = await import('../../shared/fs.js');
     const legacy: any = IDBFS('~VFS-MIGRATION');
@@ -51,10 +44,11 @@ export async function migrateLegacyFilesystem(target: VFS, update: (text: string
             paths.sort((a, b) => a.split('/').length - b.split('/').length);
             const records = paths.map(source => {
                 const entry = legacy.stat(source);
+                const relativePath = source.slice(3).replace(/\/$/, '');
                 return {
                     source,
                     entry,
-                    path: `/${source.slice(3)}`.replace(/\/$/, '') || '/',
+                    path: relativePath ? `C:/${relativePath}` : 'C:/',
                     isDirectory: entry.isDirectory?.() === true || entry.type === 'directory',
                     isFile: entry.isFile?.() === true || entry.type === 'file'
                 };
@@ -66,16 +60,18 @@ export async function migrateLegacyFilesystem(target: VFS, update: (text: string
             let skippedConflicts = 0;
             update(`Migrating ${completed}/${records.length} files…`);
             for (const record of records) {
-                if (record.isDirectory) await target.ensureDirectory(record.path);
+                if (record.isDirectory) await target.mkdir(record.path, { recursive: true });
                 else if (record.isFile) {
                     if (directoryPaths.has(record.path)) {
                         skippedConflicts++;
-                    } else if (await target.exists(record.path) && (await target.stats(record.path)).type === 'dir') {
+                    } else if (await target.exists(record.path) && (await target.stat(record.path) as Stats).isDirectory()) {
                         skippedConflicts++;
                     } else {
                         try {
                             const path = record.path;
-                            await target.ensureDirectory(path.slice(0, path.lastIndexOf('/')) || '/');
+                            const separator = path.lastIndexOf('/');
+                            const parent = separator <= 2 ? 'C:/' : path.slice(0, separator);
+                            await target.mkdir(parent, { recursive: true });
                             await writeLegacyFile(target, path, await legacy.readFile(record.source));
                         } catch (e) {
                             console.warn(e);

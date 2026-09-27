@@ -1,19 +1,35 @@
 import { FS } from './core/vfs';
 import { NodeFS } from './nodeFs';
-import { getSystemVFS, initializeSystemVFS, SYSTEM_VOLUME } from './systemVFS';
-import { migrateLegacyFilesystem } from './legacyMigration';
+import { enumerateSystemVolumes, initializeSystemVFS, isUsingMemorySystemVFS, SYSTEM_VOLUME } from './internal/systemVFS';
+import type { VolumeInfo } from './internal/systemVFS';
 
-/** Creates a Node-style view after boot has mounted the system volume. */
-export function getMountedSystemFS(cwd = 'C:/'): NodeFS {
-    return new NodeFS(new FS(getSystemVFS(), cwd, SYSTEM_VOLUME.id));
+let systemFS: NodeFS | null = null;
+let initialization: Promise<NodeFS> | null = null;
+
+/** Mount the system volume and return its public Node-style filesystem. */
+export function initializeSystemFS(): Promise<NodeFS> {
+    if (systemFS) return Promise.resolve(systemFS);
+    initialization ??= initializeSystemVFS().then(vfs => {
+        systemFS = new NodeFS(new FS(vfs, 'C:/', SYSTEM_VOLUME.id));
+        return systemFS;
+    });
+    return initialization;
 }
 
-/** Use only from an explicit post-boot async entry point. */
-export async function createSystemFS(cwd = 'C:/'): Promise<NodeFS> {
-    return new NodeFS(new FS(await initializeSystemVFS(), cwd, SYSTEM_VOLUME.id));
+/** Return the initialized system filesystem without exposing its VFS. */
+export function getSystemFS(): NodeFS {
+    if (!systemFS) throw new Error('System filesystem has not been initialized');
+    return systemFS;
 }
 
-/** Keeps the migration storage detail behind the same system filesystem facade. */
-export async function migrateSystemFilesystem(update: (text: string) => void): Promise<void> {
-    await migrateLegacyFilesystem(await initializeSystemVFS({ allowLegacyFilesystem: true }), update);
+export async function enumerateVolumes(): Promise<VolumeInfo[]> {
+    await initializeSystemFS();
+    return enumerateSystemVolumes();
 }
+
+/** True when persistence is unavailable and the current volume is session-only. */
+export function isUsingMemorySystemFS(): boolean {
+    return isUsingMemorySystemVFS();
+}
+
+export type { VolumeInfo };

@@ -49,11 +49,11 @@ const ModuleManager = {
             mod.tags.delete(tag);
             mod.order.delete(tag);
 
-            if (mod.size === 0) {
+            if (mod.tags.size === 0) {
                 modules.delete(name);
             }
         } else {
-            tag = mod.tags.list();
+            tag = [...mod.tags.keys()];
             modules.delete(name);
         }
         eventEmitter._emit('deregister', { name, tag });
@@ -112,6 +112,7 @@ const ModuleManager = {
 }
 
 ModuleManager.on('register', (e) => {
+    // console.trace();
     logger.info(`Module '${e.name}' (Tag: ${e.tag}) registered`);
 })
 ModuleManager.on('deregister', (e) => {

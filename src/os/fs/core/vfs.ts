@@ -89,7 +89,6 @@ const ErrorCodes = {
     ACCESS_DENIED: "EACCES",
     NAME_TOO_LONG: "ENAMETOOLONG",
     SYMLINK_LOOP: "ELOOP",
-    ROOT_OPERATION: "EROOT",
     FILE_TABLE_FULL: "ENFILE",
     TOO_MANY_OPEN_FILES: "EMFILE",
     IO_ERROR: "EIO",
@@ -102,6 +101,25 @@ const ErrorCodes = {
     RMDIR_NOTDIR: "ENOTDIR"
 };
 
+const VFS_ERROR_MESSAGES: Record<string, string> = {
+    ENOENT: "no such file or directory",
+    EEXIST: "file already exists",
+    ENOTDIR: "not a directory",
+    EISDIR: "illegal operation on a directory",
+    ENOTEMPTY: "directory not empty",
+    EINVAL: "invalid argument",
+    EPERM: "operation not permitted",
+    EACCES: "permission denied",
+    ENAMETOOLONG: "name too long",
+    ELOOP: "too many symbolic links encountered",
+    ENFILE: "file table overflow",
+    EMFILE: "too many open files",
+    EIO: "i/o error",
+    ENOSPC: "no space left on device",
+    EROFS: "read-only file system",
+    EBUSY: "resource busy or locked",
+    ETXTBSY: "text file busy"
+}
 
 const ROOT_INODE_ID = 2;
 const IDENTIFIER: {
@@ -114,14 +132,14 @@ const IDENTIFIER: {
     rootInodeId: ROOT_INODE_ID
 };
 
-class VFSError extends Error {
+export class VFSError extends Error {
     code: string;
     syscall: string;
     path?: string;
 
-    constructor(code: string, syscall: string, path?: string, message?: string) {
-        super(`${code}${message ? `: ${message}` : ''}, ${syscall} ${path ? `\'${path}\'` : ''}`);
-        this.name = 'Error';
+    constructor(code: string, syscall: string, path?: string, message = VFS_ERROR_MESSAGES[code]) {
+        super(`${code}${message ? `: ${message},` : ":"} ${syscall}${path ? ` '${path}'` : ""}`);
+        this.name = "VFSError";
         this.code = code;
         this.syscall = syscall;
         this.path = path;
@@ -567,7 +585,7 @@ export class VFS {
                 await this.mkdir(current);
             } catch (error) {
                 if (!(error instanceof VFSError) || error.code !== ErrorCodes.ALREADY_EXISTS) throw error;
-                if ((await this.stats(current)).type !== 'dir') throwVFSError(ErrorCodes.NOT_A_DIRECTORY, 'mkdir', current);
+                if ((await this.stat(current)).type !== 'dir') throwVFSError(ErrorCodes.NOT_A_DIRECTORY, 'mkdir', current);
             }
         }
     }
@@ -827,10 +845,10 @@ export class VFS {
         }
     }
 
-    async stats(path: string): Promise<Partial<GenericInode>> {
+    async stat(path: string): Promise<Partial<GenericInode>> {
         path = '/' + normalizePath(path).join("/");
 
-        const { inodeId } = await this.resolveExisting(path, 'stats');
+        const { inodeId } = await this.resolveExisting(path, 'stat');
         const inode = await this.loadInode(inodeId);
         return {
             type: inode.type,
@@ -868,8 +886,13 @@ export class FS {
         this.cwd = cwd.startsWith('/') ? this.vfs.resolvePath(cwd) : this.resolveInternal(cwd);
     }
 
+    /** Create another cwd-scoped view without exposing the underlying VFS. */
+    fork(cwd = this.getcwd()): FS {
+        return new FS(this.vfs, cwd, this.volumeId);
+    }
+
     /** Converts only at the public API boundary; VFS itself never sees C:/. */
-    resolveInternal(path: string, cwd = this.cwd): string {
+    private resolveInternal(path: string, cwd = this.cwd): string {
         if (path.startsWith('/')) return this.vfs.resolvePath(path, cwd);
         const base = formatVolumePath(this.volumeId, cwd);
         const resolved = resolveVolumePath(path, base);
@@ -909,8 +932,8 @@ export class FS {
     async chdir(path: string) {
         const absolutePath = this.resolveInternal(path);
         // Verify the path exists and is a directory
-        const stats = await this.withVolumePath(() => this.vfs.stats(absolutePath));
-        if (stats.type !== "dir") {
+        const stat = await this.withVolumePath(() => this.vfs.stat(absolutePath));
+        if (stat.type !== "dir") {
             throw new Error(`ENOTDIR: Not a directory '${formatVolumePath(this.volumeId, absolutePath)}'`);
         }
         this.cwd = absolutePath;
@@ -998,24 +1021,22 @@ export class FS {
     }
 
     /**
-     * Get file/directory stats (supports relative paths)
+     * Get file/directory stat (supports relative paths)
      */
-    async stats(path: string): Promise<Partial<GenericInode>> {
+    async stat(path: string): Promise<Partial<GenericInode>> {
         const absolutePath = this.resolveInternal(path);
-        return this.withVolumePath(() => this.vfs.stats(absolutePath));
+        return this.withVolumePath(() => this.vfs.stat(absolutePath));
     }
 
-    /**
-     * Initialize the underlying VFS
-     */
-    async init() {
-        return this.vfs.init();
-    }
-
-    /**
-     * Get the underlying VFS instance
-     */
-    getVFS(): VFS {
-        return this.vfs;
+    /** Subscribe to changes below a public path while keeping VFS events internal. */
+    watch(path: string, listener: (event: { type: string; path: string }) => void) {
+        const root = this.resolveInternal(path);
+        const handler = (event: { type: string; path: unknown }) => {
+            if (typeof event.path !== 'string') return;
+            const isWithinRoot = root === '/' ? event.path.startsWith('/') : event.path === root || event.path.startsWith(`${root}/`);
+            if (isWithinRoot) listener({ type: event.type, path: formatVolumePath(this.volumeId, event.path) });
+        };
+        this.vfs.addEventListener('change', handler);
+        return () => this.vfs.removeEventListener('change', handler);
     }
 }

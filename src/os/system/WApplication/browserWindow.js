@@ -1,19 +1,19 @@
 import WinUI from "../../../lib/winui/winui.js";
 import * as utils from "../../../shared/utils.ts";
-import { getMountedSystemFS } from "../../fs/systemFs.ts";
+import { getSystemFS } from "../../fs/systemFs.ts";
 import { createFileURL } from "../../fs/fileUrl.ts";
 import { EventEmitter } from "../../../shared/utils.ts";
-import { cubicBezier } from "../../../shared/animationEngine.js";
+import { AnimationEngine, cubicBezier } from "../../../shared/animationEngine.js";
 import { viewport } from "../../core/viewport.js";
-import appRegistry from "../appRegistry.js";
+import { DEFAULT_APP_ICON } from "../appIdentity.js";
 import { fallbackImage } from "../../core/fallback.js";
-import crashHandler from "../../core/crashHandler.js";
+import raiseBSOD from "../../core/raiseBSOD.js";
 import ModuleManager from "../../moduleManager.js";
 import WindowManager from "./windowManager.js";
 // import i18n from "../../i18n/i18n.js";
 
 let fs;
-function getFs() { return fs ??= getMountedSystemFS(); }
+function getFs() { return fs ??= getSystemFS(); }
 function setVFSBackgroundImage(element, source) {
     if (!source) return;
     if (!/^C:\//i.test(source)) {
@@ -98,10 +98,10 @@ const animateProfiles = {
 };
 
 const icons = {
-    close: 'C:/Winbows/icons/controls/close.png',
-    minimize: 'C:/Winbows/icons/controls/minimize.png',
-    maxmin: 'C:/Winbows/icons/controls/maxmin.png',
-    maximize: 'C:/Winbows/icons/controls/maximize.png'
+    close: 'C:/Winbows/System32/icons/controls/close.png',
+    minimize: 'C:/Winbows/System32/icons/controls/minimize.png',
+    maxmin: 'C:/Winbows/System32/icons/controls/maxmin.png',
+    maximize: 'C:/Winbows/System32/icons/controls/maximize.png'
 };
 
 // This module is imported before boot. Do not touch IndexedDB here: resource
@@ -330,7 +330,7 @@ export class BrowserWindow extends EventEmitter {
         this.realX = this.x;
         this.realY = this.y;
 
-        this.icon = options.icon ?? appRegistry.getIcon('');
+        this.icon = options.icon ?? DEFAULT_APP_ICON;
         this.title = options.title ?? 'App';
         this.type = ['sub-window', 'popup'].includes(options.type) ? options.type : 'main-window';
 

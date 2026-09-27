@@ -1,10 +1,8 @@
 import "./storage.css";
-//import { apis } from "../kernelRuntime.js";
 import fsUtils from "../fs/path.ts";
-import { getMountedSystemFS } from "../fs/systemFs.ts";
+import { getSystemFS } from "../fs/systemFs.ts";
 
-//const { fs } = apis;
-const fs = getMountedSystemFS();
+const fs = getSystemFS();
 
 const storage = document.createElement('div');
 const root = document.createElement('div');

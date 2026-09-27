@@ -1,2 +1,0 @@
-process.stderr.write('Microhard.Winbows.Test depends on removed legacy system APIs and is not supported.\n');
-process.exit(1);

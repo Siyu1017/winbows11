@@ -1,24 +1,41 @@
 import { desktopEl, desktopItemsEl } from "./init.js";
 import * as utils from "../../../shared/utils.ts";
 import { fallbackImage } from "../../core/fallback.js";
-import { getMountedSystemFS } from "../../fs/systemFs.ts";
+import { getSystemFS } from "../../fs/systemFs.ts";
 import { createFileURL } from "../../fs/fileUrl.ts";
 import fsUtils from "../../fs/path.ts";
 import WinUI from "../../../lib/winui/winui.js";
 import ModuleManager from "../../moduleManager.js";
 import { viewport } from "../../core/viewport.js";
+import DropHandler from "./dropHandler.js";
+import { Link } from "../../system/link/index.ts";
 
 const desktop = {
     init
 };
 
+export default desktop;
+
 async function init(wrt) {
-    const fs = getMountedSystemFS();
+    const fs = getSystemFS();
     const System = ModuleManager.get('System');
     const BrowserWindow = ModuleManager.get('BrowserWindow');
 
-    const imageExtnames = [".jpg", ".jpeg", ".png", ".gif", ".webp", ".svg"];
+    const imageExtnames = [".jpg", ".jpeg", ".png", ".gif", ".webp", ".svg", ".ico"];
     const executableExtnames = [".wrt", ".js"];
+
+    const dekstopState = {
+        fileTransfers: 0,
+        selection: {
+            startX: 0,
+            startY: 0,
+            pointerX: 0,
+            pointerY: 0
+        }
+    }
+    const desktopMethods = {
+        update: updateDesktop
+    };
 
     desktop.update = updateDesktop;
 
@@ -42,6 +59,13 @@ async function init(wrt) {
         willReadFrequently: true
     })
 
+    const selection = document.createElement('div');
+    selection.style.position = 'absolute';
+    selection.style.backgroundColor = '#298de547';
+    selection.style.border = '1px solid #298de5';
+    selection.style.pointerEvents = 'none';
+    desktopEl.appendChild(selection);
+
     canvas.style.position = 'absolute';
     canvas.style.left = '0';
     canvas.style.top = '0';
@@ -58,7 +82,7 @@ async function init(wrt) {
         let pageX = e.pageX;
         let pageY = e.pageY;
         if (e.type.startsWith('touch')) {
-            var touch = e.touches[0] || e.changedTouches[0];
+            const touch = e.touches[0] || e.changedTouches[0];
             pageX = touch.pageX;
             pageY = touch.pageY;
         }
@@ -98,10 +122,10 @@ async function init(wrt) {
 
         render();
 
-        var rectX = startX;
-        var rectY = startY;
-        var rectWidth = Math.abs(pointerX - startX);
-        var rectHeight = Math.abs(pointerY - startY);
+        let rectX = startX;
+        let rectY = startY;
+        const rectWidth = Math.abs(pointerX - startX);
+        const rectHeight = Math.abs(pointerY - startY);
 
         if (pointerX < startX) {
             rectX = pointerX;
@@ -112,9 +136,9 @@ async function init(wrt) {
 
         selected = [];
         createdItems.forEach(item => {
-            var position = utils.getPosition(item.item);
-            var itemWidth = item.item.offsetWidth;
-            var itemHeight = item.item.offsetHeight;
+            const position = utils.getPosition(item.item);
+            const itemWidth = item.item.offsetWidth;
+            const itemHeight = item.item.offsetHeight;
 
             position.x += desktopItemsEl.scrollLeft;
 
@@ -156,23 +180,35 @@ async function init(wrt) {
 
     function selectionEnd(e) {
         selecting = false;
-        utils.canvasClarifier(canvas, ctx);
+        // utils.canvasClarifier(canvas, ctx);
+        selection.style.width = '0px';
+        selection.style.height = '0px';
     }
 
     function render() {
-        utils.canvasClarifier(canvas, ctx);
+        // utils.canvasClarifier(canvas, ctx);
 
-        if (selecting == false) return;
+        // if (selecting == false) return;
 
-        ctx.save();
-        ctx.beginPath();
-        ctx.fillStyle = '#298de547';
-        ctx.strokeStyle = '#298de5';
-        ctx.lineWidth = .75;
-        ctx.fillRect(startXInCanvas - desktopItemsEl.scrollLeft, startYInCanvas, pointerXInCanvas + desktopItemsEl.scrollLeft - startXInCanvas, pointerYInCanvas - startYInCanvas);
-        ctx.strokeRect(startXInCanvas - desktopItemsEl.scrollLeft, startYInCanvas, pointerXInCanvas + desktopItemsEl.scrollLeft - startXInCanvas, pointerYInCanvas - startYInCanvas);
-        ctx.closePath();
-        ctx.restore();
+        // ctx.save();
+        // ctx.beginPath();
+        // ctx.fillStyle = '#298de547';
+        // ctx.strokeStyle = '#298de5';
+        // ctx.lineWidth = .75;
+        // ctx.fillRect(startXInCanvas - desktopItemsEl.scrollLeft, startYInCanvas, pointerXInCanvas + desktopItemsEl.scrollLeft - startXInCanvas, pointerYInCanvas - startYInCanvas);
+        // ctx.strokeRect(startXInCanvas - desktopItemsEl.scrollLeft, startYInCanvas, pointerXInCanvas + desktopItemsEl.scrollLeft - startXInCanvas, pointerYInCanvas - startYInCanvas);
+        // ctx.closePath();
+        // ctx.restore();
+
+        if (selecting == false) {
+            selection.style.width = '0px';
+            selection.style.height = '0px';
+        } else {
+            selection.style.left = Math.min(startX, pointerX) + 'px';
+            selection.style.top = Math.min(startY, pointerY) + 'px';
+            selection.style.width = Math.abs(pointerX - startX) + 'px';
+            selection.style.height = Math.abs(pointerY - startY) + 'px';
+        }
     }
 
     const events = {
@@ -193,19 +229,19 @@ async function init(wrt) {
     desktopItemsEl.addEventListener('scroll', render);
 
     function generateItem() {
-        var item = document.createElement('div');
-        var itemIcon = document.createElement('div');
-        var itemName = document.createElement('div');
-        var action = function () { };
-        var name = '';
-        var icon = '';
-        var file = new Blob([]);
-        var command = '';
-        var type = 'unknown';
-        var path = '';
-        var id = [...Array(18)].map(() => Math.floor(Math.random() * 16).toString(16)).join('');
+        const item = document.createElement('div');
+        const itemIcon = document.createElement('div');
+        const itemName = document.createElement('div');
+        let action = function () { };
+        let name = '';
+        let icon = '';
+        let file = new Blob([]);
+        let command = '';
+        let type = 'unknown';
+        let path = '';
+        const id = [...Array(18)].map(() => Math.floor(Math.random() * 16).toString(16)).join('');
 
-        var properties = {
+        const properties = {
             id, item,
             action, name, icon, file, command, type, path,
             setAction, setName, setIcon, setCommand, setFile, setType, setPath,
@@ -295,11 +331,11 @@ async function init(wrt) {
             var sameFile = setFile(updateFile);
 
             if (type == 'shortcut') {
-                createFileURL(fs, 'C:/Winbows/icons/emblems/shortcut.ico').then(url => {
+                createFileURL(fs, 'C:/Winbows/System32/icons/emblems/shortcut.ico').then(url => {
                     itemIcon.style.setProperty('--item-icon', `url(${url})`);
                 })
             } else if (type == 'directory') {
-                createFileURL(fs, 'C:/Winbows/icons/folders/folder.ico').then(url => {
+                createFileURL(fs, 'C:/Winbows/System32/icons/folders/folder.ico').then(url => {
                     setIcon(url);
                 })
             } else {
@@ -387,7 +423,7 @@ async function init(wrt) {
                         icon: 'open-with',
                         text: "Open with...",
                         action: () => {
-                            System.shell.execCommand('C:/Winbows/SystemApps/Microhard.Winbows.FileExplorer/chooseViewer.wrt')//.start(`const FILE_PATH="${path}";`);
+                            System.shell.execCommand(`C:/Winbows/SystemApps/Microhard.Winbows.FileExplorer/chooseViewer.wrt --path="${path}"`)//.start(`const FILE_PATH="${path}";`);
                         }
                     });
                 }
@@ -467,17 +503,17 @@ async function init(wrt) {
                         }
                     })
                 } else if (executableExtnames.includes(extname)) {
-                    items.push({
-                        type: 'separator'
-                    })
-                    items.push({
-                        className: "run-as-an-app",
-                        icon: 'window-snipping',
-                        text: "Run as an application",
-                        action: async () => {
-                            new WRT().runFile(path);
-                        }
-                    })
+                    // items.push({
+                    //     type: 'separator'
+                    // })
+                    // items.push({
+                    //     className: "run-as-an-app",
+                    //     icon: 'window-snipping',
+                    //     text: "Run as an application",
+                    //     action: async () => {
+                    //         new WRT().runFile(path);
+                    //     }
+                    // })
                 } else if (extname == '.wbsf') {
                     items.push({
                         icon: 'window-snipping',
@@ -592,8 +628,12 @@ async function init(wrt) {
                     var type = fsUtils.extname(path) == '.link' ? 'shortcut' : stat.isFile() ? 'file' : 'directory';
                     var detail = {};
                     try {
-                        if (type == 'shortcut') {
-                            detail = JSON.parse(await content.text());
+                        if (Link.isLink(path)) {
+                            detail = await Link.open(path);
+                            const blob = new Blob([await fs.readFile(detail.icon.path)]);
+                            detail.icon = URL.createObjectURL(blob);
+                            console.log(detail)
+                            // detail = JSON.parse(await content.text());
                         } else if (type == 'directory') {
                             detail = {
                                 name: name,
@@ -628,246 +668,7 @@ async function init(wrt) {
         })
     }
 
-    const target = 'C:/User/Desktop/';
-    const dropZone = desktopEl;
-
-    var checked = false;
-    var allowed = false;
-
-    function checkType(event) {
-        const items = event.dataTransfer.items;
-        let isFileOrFolder = false;
-        allowed = false;
-
-        for (let i = 0; i < items.length; i++) {
-            if (items[i].kind === 'file') {
-                isFileOrFolder = true;
-                allowed = true;
-            }
-        }
-
-        if (isFileOrFolder) {
-            dropZone.classList.add('dragover');
-        } else {
-            dropZone.classList.remove('dragover');
-        }
-    }
-
-    dropZone.addEventListener('dragover', (event) => {
-        event.preventDefault();
-
-        if (checked == false) {
-            checkType(event);
-            checked = true;
-        }
-    });
-
-    dropZone.addEventListener('dragenter', (event) => {
-        event.preventDefault();
-
-        if (checked == false) {
-            checkType(event);
-            checked = true;
-        }
-    });
-
-    dropZone.addEventListener('dragleave', (event) => {
-        event.preventDefault();
-        checked = false;
-        dropZone.classList.remove('dragover');
-    });
-
-    dropZone.addEventListener('drop', async (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        checked = false;
-        dropZone.classList.remove('dragover');
-
-        if (allowed == false) return;
-        allowed == false;
-
-        async function hashURL(url) {
-            return crypto.subtle.digest('SHA-256', new TextEncoder().encode(url)).then(buf =>
-                Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('')
-            );
-        }
-
-        const items = e.dataTransfer.items;
-        const promises = [];
-
-        for (const item of items) {
-            const entry = item.webkitGetAsEntry?.();
-            if (entry) {
-                promises.push(readEntryRecursively(entry, ''));
-            } else if (item.kind === 'string' && item.type === 'text/uri-list') {
-                // URL
-                promises.push(new Promise((resolve, reject) => {
-                    item.getAsString(async url => {
-                        try {
-                            const res = await fetch(url);
-                            // Try to get the file name from the header
-                            const disposition = res.headers.get('Content-Disposition');
-                            let filename = null;
-
-                            if (disposition && disposition.includes('filename=')) {
-                                const matches = disposition.match(/filename\*=UTF-8''(.+)$|filename="?([^"]+)"?/);
-                                if (matches) {
-                                    filename = decodeURIComponent(matches[1] || matches[2]);
-                                }
-                            }
-
-                            // Get it from url
-                            if (!filename) {
-                                filename = await hashURL(url);
-                            }
-
-                            const blob = await res.blob();
-
-                            return resolve({
-                                path: '',
-                                file: new File([blob], filename, {
-                                    type: blob.type,
-                                    lastModified: Date.now()
-                                })
-                            });
-                        } catch (e) {
-                            return reject(e);
-                        }
-                    })
-                }));
-            } else {
-                // Not a file, directory, or URL
-            }
-        }
-
-        const results = (await Promise.all(promises)).flat();
-        const total = results.length;
-        console.log(results, total);
-
-        async function readEntryRecursively(entry, path = '') {
-            return new Promise(async (resolve, reject) => {
-                if (entry.isFile) {
-                    entry.file(file => {
-                        resolve({ path: path, file });
-                    });
-                } else if (entry.isDirectory) {
-                    const reader = entry.createReader();
-                    reader.readEntries(async entries => {
-                        const promises = entries.map(e =>
-                            readEntryRecursively(e, path + entry.name + '/')
-                        );
-                        const results = await Promise.all(promises);
-                        resolve(results.flat());
-                    });
-                }
-            })
-        }
-
-        const WApplication = wrt.WApplication;
-        const { BrowserWindow } = WApplication;
-        const id = 'system://explorer-file-transfer/' + utils.randomID(256);
-        const channel = System.processAPIs.IPC.listen(id);
-        const win = new BrowserWindow({
-            x: 0,
-            y: 0,
-            width: 480,
-            height: 250,
-            fullscreenable: false,
-            maximizable: false,
-            snappable: false,
-            resizable: false,
-            mica: false,
-            type: 'popup',
-            title: 'File Transfer'
-        }, {
-            env: {
-                pipe: id
-            }
-        });
-        await win.load('C:/Winbows/SystemApps/Microhard.Winbows.FileExplorer/fileTransfer.js');
-
-        let state = {
-            title: 'Uploading File to Desktop...',
-            current: 'Unknown',
-            processed: 0,
-            total: total,
-            updateCurrent(current) {
-                this.current = current;
-                this.update();
-            },
-            updateProcessed(processed) {
-                this.processed = processed;
-                this.update();
-            },
-            update() {
-                channel.send({
-                    type: 'update',
-                    data: {
-                        title: this.title,
-                        total: this.total,
-                        current: this.current,
-                        processed: this.processed
-                    }
-                })
-            }
-        };
-
-        state.update();
-
-        async function handleFiles(files) {
-            fileTransfer++;
-            for (const file of files) {
-                await handleFile(file instanceof File ? file : file.file, file.path);
-            }
-            fileTransfer--;
-            win.close();
-            if (fileTransfer === 0) {
-                updateDesktop();
-            }
-        }
-
-        async function writeFile(path, blob, exist = 0) {
-            return new Promise(async function (resolve, reject) {
-                let pathToCheck = path;
-                const ext = fsUtils.extname(path);
-                if (exist != 0) {
-                    pathToCheck = `${path.substring(0, path.length - (ext.length + 1))} (${exist})${ext ? '.' + ext : ''}`;
-                }
-                if (await fs.exists(pathToCheck) == false) {
-                    const dir = fsUtils.dirname(pathToCheck);
-                    if (await fs.exists(dir) == false) {
-                        await fs.mkdir(dir, { recursive: true })
-                    }
-                    await fs.writeFile(pathToCheck, blob).then(() => {
-                        resolve();
-                    })
-                } else {
-                    resolve(await writeFile(path, blob, exist + 1));
-                }
-            });
-        }
-
-        function handleFile(file, path) {
-            return new Promise(function (resolve, reject) {
-                state.updateCurrent(file.name);
-
-                const filePath = (path || '') + file.name;
-                const reader = new FileReader();
-                reader.onload = async function (event) {
-                    const arrayBuffer = event.target.result;
-                    const blob = new Blob([arrayBuffer], { type: file.type });
-                    const fullPath = `${target}${filePath}`;
-                    writeFile(fullPath, blob).then(() => {
-                        state.updateProcessed(state.processed + 1);
-                        resolve();
-                    });
-                };
-                reader.readAsArrayBuffer(file);
-            });
-        }
-
-        handleFiles(results);
-    });
+    DropHandler({ wrt, fs, System, dekstopState, desktopMethods }, { dropZone: desktopEl });
 
     desktopEl.addEventListener('contextmenu', (e) => {
         const menu = WinUI.contextMenu([
@@ -922,62 +723,55 @@ async function init(wrt) {
     const branch = location.hostname === 'winbows11.vercel.app' ? 'main' : 'beta';
     const defaultShortcuts = [{
         path: 'C:/User/Desktop/desktop.link',
-        content: {
-            icon: 'C:/Winbows/SystemApps/Microhard.Winbows.FileExplorer/icons/desktop.ico',
-            name: 'Desktop',
-            command: 'explorer --path=C:/User/Desktop'
-        }
+        icon: 'C:/Winbows/SystemApps/Microhard.Winbows.FileExplorer/icons/desktop.ico',
+        name: 'Desktop',
+        command: 'explorer --path=C:/User/Desktop'
     }, {
         path: 'C:/User/Desktop/github.link',
-        content: {
-            icon: 'C:/Winbows/icons/github.png',
-            name: 'Github',
-            command: `start "https://github.com/Siyu1017/winbows11/tree/${branch}" --new-window`
-        }
+        icon: 'C:/Winbows/System32/icons/github.png',
+        name: 'Github',
+        command: `start "https://github.com/Siyu1017/winbows11/tree/${branch}" --new-window`
     }, {
-        path: 'C:/User/Desktop/code.link',
-        content: {
-            icon: 'C:/Winbows/icons/applications/office/code.ico',
-            name: 'VSCode',
-            command: 'code'
-        }
+        path: 'C:/User/Desktop/store.link',
+        icon: 'C:/Winbows/SystemApps/Microhard.Winbows.MicrohardStore/favicon.ico',
+        name: 'Microhard Store',
+        command: 'store'
     }, {
         path: 'C:/User/Desktop/author.link',
-        content: {
-            icon: 'C:/Winbows/icons/author.ico',
-            name: 'Siyu',
-            command: 'start "https://siyu1017.github.io/" --new-window'
-        }
+        icon: 'C:/Winbows/System32/icons/author.ico',
+        name: 'Siyu',
+        command: 'start "https://siyu1017.github.io/" --new-window'
     }]
 
-    for (let i = 0; i < defaultShortcuts.length; i++) {
-        let content = defaultShortcuts[i].content;
-        try {
-            content.icon = await createFileURL(fs, content.icon);
-        } catch (e) {
-            content.icon = fallbackImage;
-            console.error(e);
-        }
-        try {
-            await fs.writeFile(defaultShortcuts[i].path, new Blob([JSON.stringify(content)], {
-                type: 'application/winbows-link'
-            }));
-        } catch (e) {
-            console.error('Failed to create shortcut', e);
-        }
+    for (const shortcut of defaultShortcuts) {
+        await Link.create(shortcut.path, {
+            command: shortcut.command,
+            name: shortcut.name,
+            icon: {
+                path: shortcut.icon,
+                index: 0
+            }
+        });
+        // let content = defaultShortcuts[i].content;
+        // try {
+        //     content.icon = await createFileURL(fs, content.icon);
+        // } catch (e) {
+        //     content.icon = fallbackImage;
+        //     console.error(e);
+        // }
+        // try {
+        //     await fs.writeFile(defaultShortcuts[i].path, new Blob([JSON.stringify(content)], {
+        //         type: 'application/winbows-link'
+        //     }));
+        // } catch (e) {
+        //     console.error('Failed to create shortcut', e);
+        // }
     }
     updateDesktop();
 
-    var lastTime = Date.now();
-
-    const isDevMode = (() => {
-        if (typeof location === 'undefined') return false;
-        const params = utils.getJsonFromURL();
-        return !!(params['dev'] || params['develop'] || params['embed']) || window.needsUpdate || window.modes?.dev == true;
-    })();
-
+    let lastTime = Date.now();
     fs.watch('C:/User/Desktop', () => {
-        if (fileTransfer !== 0 || isDevMode) return;
+        if (fileTransfer !== 0) return;
         setTimeout(() => {
             const now = Date.now();
             if (now - lastTime < 1000) return;
@@ -987,7 +781,7 @@ async function init(wrt) {
     });
 
     desktopItemsEl.addEventListener('wheel', function (event) {
-        var delta = event.deltaY || event.detail || event.wheelDelta;
+        const delta = event.deltaY || event.detail || event.wheelDelta;
         if (delta < 0) {
             desktopItemsEl.scrollTo({
                 behavior: "smooth",
@@ -1002,5 +796,3 @@ async function init(wrt) {
         event.preventDefault();
     });
 }
-
-export default desktop;

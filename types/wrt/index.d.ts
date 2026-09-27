@@ -51,7 +51,7 @@ declare global {
     /**
      * Unique runtime identifier
      */
-    const runtimeID: string;
+    const runtimeId: string;
 
     /**
      * Browser window APIs for GUI applications.

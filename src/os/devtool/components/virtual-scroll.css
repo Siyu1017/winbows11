@@ -1,0 +1,16 @@
+.devtool-virtualscroll {
+    overflow-y: auto;
+    position: relative;
+}
+
+.devtool-virtualscroll-content {
+    position: relative;
+    width: 100%;
+}
+
+.devtool-virtualscroll-item {
+    position: absolute;
+    left: 0;
+    right: 0;
+    box-sizing: border-box;
+}

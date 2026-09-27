@@ -2,19 +2,17 @@ import * as utils from "../../shared/utils.ts";
 import WinbowsDevtool from "../../lib/winbows-devtool/dist/index.js";
 import "../../lib/winbows-devtool/dist/index.css";
 import { viewport } from "../core/viewport.js";
-import { Tabview } from "./tabview.js";
+import { Tabview } from "./components/tabview.ts";
 import storage from "./storage.js";
 import performanceMonitor from "./performance-monitor.js";
-//import { apis } from "../kernelRuntime.js";
 import tasks from "./tasks.js";
 import terminal from "./terminal.js";
 import Logger from "../core/log.js";
 import { UserData, UserPreference } from "./userData.ts";
-import VFS from "./vfs.js";
+import Network from "./panels/network.ts";
 // import i18n from "../i18n/i18n.js";
 
 const { root } = viewport;
-//const { ShellInstance, process } = apis;
 const events = {
     "start": ["mousedown", "touchstart", "pointerdown"],
     "move": ["mousemove", "touchmove", "pointermove"],
@@ -126,6 +124,12 @@ export default function Devtool() {
         content: performanceMonitor.container,
         closable: false
     })
+    const networkTab = tabview.add({
+        id: 'network',
+        title: 'Network', //i18n.t('devtool.tab.performance-monitor'),
+        content: Network(),
+        closable: false
+    })
     const storageTab = tabview.add({
         id: 'storage',
         title: 'Storage', //i18n.t('devtool.tab.storage'),
@@ -144,13 +148,6 @@ export default function Devtool() {
         content: terminal,
         closable: false
     })
-    // const vfsTab = tabview.add({
-    //     id: 'vfs',
-    //     title: 'VFS', //i18n.t('devtool.tab.terminal'),
-    //     content: VFS,
-    //     closable: false
-    // })
-
     tabview.select('console');
     tabview.on('select', id => {
         if (id != 'performance-monitor') {
@@ -174,23 +171,21 @@ export default function Devtool() {
         })
         //if (!UserPreference.get('console.disabled')?.includes("network")) {
         window.HMGR.on('NIC:REQUEST:RECEIVED', (e) => {
-            logger.info(`${e.isThisTab != true ? `From client [${e.fromClientId || 'UNKNOWN'}]\n` : ''}${e.method} ${e.url} ${e.status}`);
+            logger.info(`${e.method} ${e.url} ${e.statusCode}`);
         })
         //}
     }
 
-    [
-        "log", "info", "warn", "error", "debug",
-        "group", "groupCollapsed", "groupEnd",
-        "count", "countReset",
-        "time", "timeLog", "timeEnd",
-        "table", "trace", "assert", "clear"
-    ].forEach(method => {
+    ;["log", "info", "warn", "error", "debug", "group", "groupCollapsed", "groupEnd", "count", "countReset", "time", "timeLog", "timeEnd", "table", "trace", "assert", "clear"].forEach(method => {
         const original = console[method];
         console[method] = function (...args) {
             devtool.console[method].apply(devtool.console, args);
             original.apply(console, args);
         };
+    });
+
+    window.addEventListener('unhandledrejection', (e) => {
+        devtool.console.error(e.reason);
     });
 
     document.addEventListener('click', e => {

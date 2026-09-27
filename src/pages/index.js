@@ -305,7 +305,7 @@ Object.defineProperty(window.modes, 'dev', {
             document.body.style.backgroundPosition = 'center';
             document.body.style.backgroundSize = 'cover';
             document.body.style.backgroundRepeat = 'no-repeat';
-            document.body.style.backgroundImage = 'url(./Winbows/bg/img-low-quality.jpg)';
+            document.body.style.backgroundImage = 'url(./Winbows/Web/Wallpaper/img-low-quality.jpg)';
 
             var clicked = false;
             confirmCancel.addEventListener('click', () => {

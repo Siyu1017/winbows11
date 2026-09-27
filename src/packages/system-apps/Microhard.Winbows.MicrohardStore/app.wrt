@@ -1,0 +1,47 @@
+//! $RTH={"type":"gui","icon":"./favicon.ico"}
+
+const { app, BrowserWindow } = WApplication;
+const path = await requireAsync('node:path');
+
+let mainWindow = null;
+
+process.title = "Microhard Store";
+
+const tasks = System.tasklist.list();
+for (const taskRuntimeId of tasks) {
+    const task = System.tasklist.get(taskRuntimeId);
+    if (task.__filename === path.join(__dirname, 'window.js')) {
+        try {
+            task.apis.browserWindow.unminimize();
+            return process.exit(1);
+        } catch (e) {
+            console.error(e);
+        }
+    }
+}
+
+app.on("window-all-closed", () => {
+    app.quit();
+});
+
+app.on("ready", async () => {
+    mainWindow = new BrowserWindow({
+        width: 800,
+        height: 600,
+        title: process.title,
+        theme: 'system',
+        mica: true
+    });
+
+    mainWindow.on("closed", () => {
+        mainWindow = null;
+    });
+
+    await mainWindow.load("./window.js");
+});
+
+try {
+    await app.executeAsync();
+} catch (error) {
+    console.error("App crashed:", error);
+}

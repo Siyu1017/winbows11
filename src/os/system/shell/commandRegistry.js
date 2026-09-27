@@ -1,10 +1,8 @@
 import fsUtils from "../../fs/path.ts";
 import { capitalizeFirstLetter, parseKeyValueArgs } from "../../../shared/utils.ts";
 import { formatTwoColumns, parseURI, terminalTable } from "./shellUtils.js";
-import appRegistry from "../appRegistry.js";
 import SystemInformation from "../../core/sysInfo.js";
 import ModuleManager from "../../moduleManager.js";
-import { tasklist } from "../../kernel/wrt/core.js";
 import { processes } from "../../kernel/wrt/process.ts";
 import { viewport } from "../../core/viewport.js";
 import { stat } from "../../core/stat.js";
@@ -307,18 +305,18 @@ commandRegistry.register(['md', 'mkdir'], {
         const resolvedDir = fsUtils.resolve(fsUtils.normalize(shell.root + shell.pwd), dirname);
         const dir = fsUtils.toDirFormat(resolvedDir);
 
-        if (!fsUtils.isValidAbsolutePath(dir)) {
-            shell.stderr.write(`Invalid directory: ${dirname}\n`);
-            return false;
-        }
-        if (await shell.fs.exists(dir)) {
-            shell.stderr.write(`Directory already exists: ${dirname}\n`);
-            return false;
-        }
-        if (!dir?.toUpperCase().startsWith(shell.root)) {
-            shell.stderr.write(`Access denied: ${dirname}\n`);
-            return false;
-        }
+        // if (!fsUtils.isValidAbsolutePath(dir)) {
+        //     shell.stderr.write(`Invalid directory: ${dirname}\n`);
+        //     return false;
+        // }
+        // if (await shell.fs.exists(dir)) {
+        //     shell.stderr.write(`Directory already exists: ${dirname}\n`);
+        //     return false;
+        // }
+        // if (!dir?.toUpperCase().startsWith(shell.root)) {
+        //     shell.stderr.write(`Access denied: ${dirname}\n`);
+        //     return false;
+        // }
 
         try {
             await shell.fs.mkdir(dir);
@@ -377,7 +375,10 @@ commandRegistry.register(['rd', 'rmdir'], {
         // Show prompt
         if (quietMode == false) {
             const confirm = await shell.input(`Confirm to remove the directory ${dir} (y/n)?`, 'normal');
-            if (confirm.search(/[yY]/i) == -1) return true;
+            if (confirm.search(/[yY]/i) == -1) {
+                shell.stderr.write('Operation cancelled by user.\n');
+                return true;
+            }
         }
 
         try {
@@ -641,24 +642,25 @@ commandRegistry.register('tasklist', {
     category: 'built-in',
     handler: (_, shell) => {
         const table = terminalTable(shell.stdout, [{
-            size: 16,
-            text: 'Name'
+            size: 25,
+            text: 'Image Name'
         }, {
             size: 8,
             text: 'PID',
             align: 'right'
         }, {
-            size: 24,
-            text: 'Title'
+            size: 16,
+            text: 'Session Name'
         }, {
             size: 16,
             text: 'Runtime ID'
         }]);
 
+        const tasklist = ModuleManager.get('tasklist');
         tasklist.list().forEach(k => {
             try {
                 const task = tasklist.get(k);
-                table.row([{ text: fsUtils.basename(task.__filename || '') }, { text: String(task.process.pid) }, { text: task.process.title }, { text: k }]);
+                table.row([{ text: fsUtils.basename(task.__filename || '') }, { text: String(task.process.pid) }, { text: task.title }, { text: k }]);
             } catch (e) {
                 console.error(e);
             }
@@ -685,6 +687,7 @@ commandRegistry.register('shutdown', {
 
         setTimeout(() => {
             stat.set('Kernel.WRT.available', false);
+            const tasklist = ModuleManager.get('tasklist');
             tasklist.list().forEach(k => {
                 tasklist.get(k)?.kill();
             })
@@ -705,7 +708,7 @@ commandRegistry.register('taskkill', {
     handler: ({ args }, shell) => {
         const selector = args.findIndex(arg => /^\/(?:pid|im)$/i.test(arg));
         const value = selector >= 0 ? args[selector + 1] : undefined;
-        if (!value || selector < 0) {
+        if (!typeof value === 'number' && !value || selector < 0) {
             shell.stderr.write('Usage: taskkill {/pid <processID> | /im <imagename>} [/f]\n');
             return false;
         }
@@ -747,20 +750,19 @@ commandRegistry.register('start', {
             return true;
         }
 
-        const app = appRegistry.getInfoByName(uri.scheme);
-        if (!app || !app.entryScript) {
-            shell.stderr.write(`Can not found scheme: ${uri.scheme}.\n`);
+        const applicationCatalog = ModuleManager.get("ApplicationCatalog");
+        const app = applicationCatalog.resolveProtocol(uri.scheme);
+        if (!app) {
+            shell.stderr.write(`Can not find scheme: ${uri.scheme}.\n`);
             return false;
         }
 
         try {
-            const WRT = ModuleManager.get('WRT')
-            const wrt = new WRT({
-                __filename: app.entryScript,
-                code: await shell.fs.readFile(app.entryScript, 'utf-8'),
+            const wrtLauncher = ModuleManager.get("WRTLauncher");
+            const { runtime } = await wrtLauncher.createPackage(app.packageName, {
                 argv: [`--path="${uri.path}"`]
             });
-            wrt.main();
+            runtime.main();
             return true;
         } catch (e) {
             shell.stderr.write(e.message + '\n');
@@ -1135,8 +1137,13 @@ commandRegistry.register('where', {
         const name = args[0].toLowerCase();
         const matches = [];
         if (commandRegistry.has(name)) matches.push(`${name} (built-in command)`);
-        const app = appRegistry.getInfo(args[0]);
-        if (app?.entryScript) matches.push(app.entryScript);
+
+        const applicationCatalog = ModuleManager.get("ApplicationCatalog");
+        const app = applicationCatalog.resolveCommand(args[0]);
+        if (app) {
+            matches.push(app.entryPath);
+        }
+
         const cwd = fsUtils.normalize(shell.root + shell.pwd);
         const entries = await shell.fs.readdir(cwd);
         for (const entry of entries) {

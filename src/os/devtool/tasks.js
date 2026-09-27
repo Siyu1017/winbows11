@@ -1,7 +1,6 @@
 import fsUtils from "../fs/path.ts";
-import { getMountedSystemFS } from "../fs/systemFs.ts";
+import { getSystemFS } from "../fs/systemFs.ts";
 import { createFileURL } from "../fs/fileUrl.ts";
-import { tasklist } from "../kernel/wrt/core.js";
 import ModuleManager from "../moduleManager.js";
 //import { tasklist } from "../WRT/kernel.js";
 //import { appRegistry } from "../appRegistry.js";
@@ -9,7 +8,7 @@ import ModuleManager from "../moduleManager.js";
 import "./tasks.css";
 
 //const { fs } = apis;
-const fs = getMountedSystemFS();
+const fs = getSystemFS();
 
 const tasks = document.createElement('div');
 const table = document.createElement('table');
@@ -60,25 +59,26 @@ function createRow(task) {
     const runtimeIdCell = document.createElement('td');
     const pidCell = document.createElement('td');
     const System = ModuleManager.get('System');
+    const app = task.packageName ? System?.applications.get(task.packageName) : null;
 
     iconImage.style = `background-size: cover;background-position: center;background-repeat: no-repeat;width: 1rem;height: 1rem;display: block;margin:auto;`;
     if (task.icon) {
-        iconImage.style.backgroundImage = `url(${task.icon})`
+        iconImage.style.backgroundImage = `url(${task.icon})`;
     } else {
-        createFileURL(fs, (task.__filename ? System?.appRegistry.getInfoByPath(task.__filename).icon : '') || 'C:/Winbows/icons/files/program.ico').then(url => {
+        createFileURL(fs, app?.iconPath || 'C:/Winbows/System32/icons/files/program.ico').then(url => {
             iconImage.style.backgroundImage = `url(${url})`;
-        })
+        });
     }
     iconCell.appendChild(iconImage);
 
     titleCell.textContent = task.title ?? 'Task';
     fileCell.textContent = task.__filename ? fsUtils.basename(task.__filename) : 'UNKNOWN';
-    runtimeIdCell.textContent = task.runtimeID || 'UNKNOWN';
+    runtimeIdCell.textContent = task.runtimeId || 'UNKNOWN';
     pidCell.textContent = String(task.process?.pid) || 'UNKNOWN';
 
     function updateIcon(icon) {
         if (icon.startsWith('C:/')) {
-            createFileURL(fs, icon || 'C:/Winbows/icons/files/program.ico').then(url => {
+            createFileURL(fs, icon || 'C:/Winbows/System32/icons/files/program.ico').then(url => {
                 iconImage.style.backgroundImage = `url(${url})`;
             })
         } else {
@@ -97,39 +97,44 @@ function createRow(task) {
     tr.appendChild(runtimeIdCell);
     tr.appendChild(pidCell);
 
-    taskItems[task.runtimeID] = {
+    taskItems[task.runtimeId] = {
         updateIcon, updateTitle, tr
     };
 }
 
-tasklist.list().forEach(runtimeID => {
-    createRow({
-        runtimeID,
-        ...tasklist.get(runtimeID)
-    });
-})
+ModuleManager.on('register', (e) => {
+    if (e.name === 'tasklist') {
+        const tasklist = ModuleManager.get('tasklist')
+        tasklist.list().forEach(runtimeId => {
+            createRow({
+                runtimeId,
+                ...tasklist.get(runtimeId)
+            });
+        })
 
-tasklist.on('add', (e) => {
-    createRow({
-        runtimeID: e.id,
-        ...e.task
-    });
-})
-tasklist.on('remove', (e) => {
-    const item = taskItems[e.id];
-    if (item) {
-        item.tr.remove();
-        delete taskItems[e.id];
-    }
-})
-tasklist.on('update', (e) => {
-    const item = taskItems[e.id];
-    if (item) {
-        if (e.key == 'title') {
-            item.updateTitle(e.value);
-        } else if (e.key == 'icon') {
-            item.updateIcon(e.value);
-        }
+        tasklist.on('add', (e) => {
+            createRow({
+                runtimeId: e.id,
+                ...e.task
+            });
+        })
+        tasklist.on('remove', (e) => {
+            const item = taskItems[e.id];
+            if (item) {
+                item.tr.remove();
+                delete taskItems[e.id];
+            }
+        })
+        tasklist.on('update', (e) => {
+            const item = taskItems[e.id];
+            if (item) {
+                if (e.key == 'title') {
+                    item.updateTitle(e.value);
+                } else if (e.key == 'icon') {
+                    item.updateIcon(e.value);
+                }
+            }
+        })
     }
 })
 
