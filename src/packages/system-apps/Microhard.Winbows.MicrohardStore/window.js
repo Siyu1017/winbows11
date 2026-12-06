@@ -97,8 +97,18 @@ class AvailablePackageItem {
             this.packageInstallButton.disabled = true;
             PackageManager.install(this.packageData.url, progress => {
                 this.packageInstallButton.textContent = stageNames[progress.stage] ?? 'Preparing';
-            }).then(() => {
+            }).then(async () => {
                 ApplicationCatalog.refresh();
+                const targetDir = (this.packageData.name.startsWith('Microhard.Winbows.') ? 'C:/Winbows/SystemApps/' : 'C:/ProgramData/Packages/') + this.packageData.name;
+                const manifest = await fs.readFile(path.join(targetDir, 'manifest.json'), 'utf-8').then(JSON.parse);
+                System.Link.create(`C:/User/Desktop/${this.packageData.name}.link`, {
+                    command: path.join(targetDir, manifest.entry),
+                    name: manifest.displayName || manifest.name,
+                    icon: {
+                        path: path.join(targetDir, manifest.icon),
+                        index: 0
+                    }
+                });
             })
         })
 

@@ -5,7 +5,7 @@ import { Process } from "./process";
 import * as utils from "../../../shared/utils";
 import Console from "../../../lib/winbows-devtool/dist/index.js";
 import raiseBSOD from "../../core/raiseBSOD.js";
-import SystemInformation from "../../core/sysInfo.js";
+import SystemInformation from "../../core/sysInfo";
 import ModuleManager from "../../moduleManager.js";
 import { stat } from "../../core/stat.js";
 import Logger from "../../core/log.js";

@@ -15,8 +15,9 @@ import { ApplicationCatalog } from "../packages/applicationCatalog.ts";
 import "./stat.js";
 import raiseBSOD from "./raiseBSOD.js";
 import { getJsonFromURL } from "../../shared/utils.ts";
-import SystemInformation from "./sysInfo.js";
+import SystemInformation from "./sysInfo.ts";
 import path from "../fs/path.ts"
+import options from "./options.ts";
 
 async function boot() {
     ModuleManager.register('Logger', Logger, 'original');
@@ -66,7 +67,7 @@ async function boot() {
         "C:/Winbows/System/styles/app.css"
     ];
     for (const file of requires) {
-        if (!await fs.exists(file)) {
+        if (!await fs.exists(file) || options.get('Resources.IntegrityCheck.OverrideLocalCriticalResources')) {
             try {
                 if (/^c:\//i.test(file)) {
                     await fetch(`/${file.replace(/^c:\//i, '')}`).then(res => res.blob()).then(async blob => {
@@ -119,6 +120,7 @@ async function boot() {
         "C:/Winbows/System32/icons/files/generic.ico",
         "C:/Winbows/System32/icons/files/image.ico",
         "C:/Winbows/System32/icons/files/program.ico",
+        "C:/Winbows/System32/icons/folders/folder.ico",
         "C:/Winbows/System32/icons/author.ico",
         "C:/Winbows/System32/icons/github.png",
         "C:/Winbows/System32/icons/user.png",

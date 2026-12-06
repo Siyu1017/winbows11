@@ -8,7 +8,7 @@ import ThemeManager from "./themeManager.js";
 import rom from "../core/rom.js";
 // import { tasklist } from "../kernel/wrt/wrt.ts";
 import initializeExplorer from "../explorer/explorer.wrt";
-import SystemInformation from "../core/sysInfo.js";
+import SystemInformation from "../core/sysInfo.ts";
 import Logger from "../core/log.js";
 import timer, { getDuration, marks } from "../core/timer.js";
 import fileViewers from "./fileViewer.js";
@@ -16,6 +16,7 @@ import fileIcons from "./fileIcon.js";
 import { loading, winbowsIcon } from "../core/viewport.js";
 import { createApplicationCatalogAPI } from "../packages/applicationCatalog.ts";
 import path from "../fs/path.ts"
+import { Link } from "./link/index.ts";
 
 async function init() {
     try {
@@ -65,6 +66,7 @@ async function init() {
     System.fileViewers = fileViewers;
     System.fileIcons = fileIcons;
     System.storage = Object.freeze({ enumerateVolumes });
+    System.Link = Link;
 
     const _WRT = ModuleManager.get('WRT');
     ModuleManager.update('WRT', class extends _WRT {

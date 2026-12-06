@@ -548,7 +548,7 @@ async function main() {
     const entries = await fsp.readdir(outputRoot, { withFileTypes: true });
     for (const entry of entries) {
         if (entry.isDirectory() && !packages.find(pkg => pkg.name === entry.name)) {
-            await fsp.rmdir(path.join(outputRoot, entry.name));
+            await fsp.rmdir(path.join(outputRoot, entry.name), { force: true, recursive: true });
             console.log(`Removed ${entry.name}`)
         }
     }

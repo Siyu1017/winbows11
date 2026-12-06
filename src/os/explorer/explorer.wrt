@@ -10,7 +10,7 @@ import { desktopEl } from "./desktop/init.js";
 import timer from "../core/timer.js";
 import desktop from "./desktop/desktop.js";
 import { delay, getJsonFromURL, randomID, safeEscape } from "../../shared/utils.ts";
-import SystemInformation from "../core/sysInfo.js";
+import SystemInformation from "../core/sysInfo.ts";
 import { randomUUID } from "../../shared/crypto/random.ts";
 // import Copilot from "./copilot/chat.js";
 
@@ -70,7 +70,7 @@ export default async function init() {
                         pipe: id
                     }
                 });
-                win.load('C:/Winbows/SystemApps/Microhard.Winbows.FileExplorer/filePicker.js');
+                win.load('C:/Winbows/SystemApps/Microhard.Winbows.FileExplorer/app/dist/FilePicker.js');
 
                 return new Promise((res, rej) => {
                     channel.on('data', (e) => {

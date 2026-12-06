@@ -1,4 +1,4 @@
-import SystemInformation from "../core/sysInfo.js";
+import SystemInformation from "../core/sysInfo.ts";
 import { EventEmitter, randomID } from "../../shared/utils.ts";
 import initializeSystem from "../system/system.js";
 import raiseBSOD from "../core/raiseBSOD.js";
@@ -6,7 +6,7 @@ import ModuleManager from "../moduleManager.js";
 import Logger from "../core/log.js";
 import timer from "../core/timer.js";
 import { winbowsIcon } from "../core/viewport.js";
-import options from "../core/options.js";
+import options from "../core/options.ts";
 import initializeWRT from "./wrt/wrt.ts";
 
 async function main() {

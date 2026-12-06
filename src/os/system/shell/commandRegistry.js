@@ -1,7 +1,7 @@
 import fsUtils from "../../fs/path.ts";
 import { capitalizeFirstLetter, parseKeyValueArgs } from "../../../shared/utils.ts";
 import { formatTwoColumns, parseURI, terminalTable } from "./shellUtils.js";
-import SystemInformation from "../../core/sysInfo.js";
+import SystemInformation from "../../core/sysInfo.ts";
 import ModuleManager from "../../moduleManager.js";
 import { processes } from "../../kernel/wrt/process.ts";
 import { viewport } from "../../core/viewport.js";

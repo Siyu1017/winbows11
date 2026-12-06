@@ -91,7 +91,7 @@ export default async function IconManager({ taskbarIconsApps, taskbarIconsItems,
         thumbnailBar.appendChild(thumbnailCloseButton);
 
         // Thumbnail info
-        if (app.icon.startsWith('blob:')) {
+        if (app.icon.startsWith('blob:') || app.icon.startsWith('data:')) {
             thumbnailIcon.style.backgroundImage = `url(${app.icon})`;
         } else {
             createFileURL(fs, app.icon).then(url => {

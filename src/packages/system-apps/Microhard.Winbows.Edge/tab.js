@@ -38,6 +38,20 @@ function isValidURL(str) {
     return !!pattern.test(str);
 }
 
+function detectAddress(value) {
+    if (typeof value !== 'string') return null;
+    value = value.trim();
+
+    try {
+        const url = new URL(value);
+        if (['http:', 'https:'].includes(url.protocol) && url.hostname.includes('.')) return 'url';
+    } catch { }
+
+    if (/^(?=.{1,253}$)(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63}$/.test(value)) return 'domain';
+
+    return null;
+}
+
 function randomID() {
     var patterns = '0123456789abcdef';
     var id = '_';
@@ -75,7 +89,7 @@ async function setupTab(browserWindow, tab, page) {
         page = 'edge://home';
     }
 
-    fs.readFile('C:/Winbows/System32/icons/applications/tools/edge.ico').then(bytes => URL.createObjectURL(new Blob([bytes]))).then(icon => {
+    fs.readFile('./favicon.ico').then(bytes => URL.createObjectURL(new Blob([bytes]))).then(icon => {
         tab.changeIcon(icon);
     })
 
@@ -179,62 +193,53 @@ async function setupTab(browserWindow, tab, page) {
         } catch (e) { };
     }
 
-    edgePages.innerHTML = `<div style="
-    width: -webkit-fill-available;
-    height: -webkit-fill-available;
-    padding: 2rem;
-    overflow: auto;
-">
-    <div style="
-    display: flex;
-    flex-direction: column;
-    padding: 0 2rem;
-">
-    <div style="
-    font-weight: 600;
-    font-size: 1.5rem;
-    text-align: center;
-    margin-bottom: .5rem;
-">Microhard Edge</div>
-<hr style="
-    /* height: 1px; */
-    /* background: #000; */
-    width: -webkit-fill-available;
-    margin-top: 1.5rem;
-">
-    <div style="
-    padding: 1rem 0;
-">
-        <li data-href="C:/" style="
-    text-decoration: underline;
-    cursor: pointer;
-">View files under C:/</li>
-        <li data-href="siyu1017.github.io" style="
-    text-decoration: underline;
-    cursor: pointer;
-">Visit the Winbows11 author's website</li>
-<li data-href="https://cznull.github.io/vsbm" style="
-    text-decoration: underline;
-    cursor: pointer;
-">Volume shader</li>
-    </div>
-    <div style="
-    font-weight: 600;
-    font-size: 1.25rem;
-    margin-bottom: .5rem;
-">Note</div>
-    <div style="
-    padding-left: 1rem;
-    padding-top: .25rem;
-">A great number of sites will refuse to render due to their X-Frame-Options policy, or they may be using a framekiller. This policy is applied to most significant sites such as Google, so do not expect those to work.</div>
-    </div>
-    </div>`;
+    const homePageEl = document.createElement('div');
+    const homePageContentEl = document.createElement('div');
+    const homePageTitleEl = document.createElement('h1');
+    const homePageSearchEl = document.createElement('input');
+    const homePageBookmarksEl = document.createElement('div');
+    homePageEl.className = 'edge-homepage';
+    homePageContentEl.className = 'edge-homepage-content';
+    homePageTitleEl.className = 'edge-homepage-title';
+    homePageSearchEl.className = 'edge-homepage-search';
+    homePageBookmarksEl.className = 'edge-homepage-bookmarks';
+    edgePages.appendChild(homePageEl);
+    homePageEl.appendChild(homePageContentEl);
+    homePageContentEl.append(homePageTitleEl, homePageSearchEl, homePageBookmarksEl);
 
-    edgePages.querySelectorAll('[data-href]').forEach(link => {
-        link.addEventListener('click', async () => {
-            router.push(link.getAttribute('data-href'));
-        })
+    homePageTitleEl.textContent = 'Microhard Edge';
+    homePageSearchEl.placeholder = 'Search...';
+
+    homePageSearchEl.addEventListener('keydown', (e) => {
+        if (e.key == 'Enter' && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+            router.push(`https://www.bing.com/search?q=${encodeURI(homePageSearchEl.value)}`);
+        }
     })
+
+    const bookmarks = [
+        { name: 'C:/', href: 'C:/' },
+        { name: 'Winbows11 Author', href: 'siyu1017.github.io' },
+        { name: 'Winbows11', href: 'https://winbows11.vercel.app' },
+        { name: 'Winbows11 Beta', href: 'https://winbows11-beta.vercel.app' },
+        { name: 'Volume shader', href: 'https://cznull.github.io/vsbm' }
+    ];
+    const colors = ['#48b2e4', '#4765eb', '#e048b2', '#eb4765', '#b2e048', '#65eb47', '#e0b248', '#eb6547'];
+
+    for (const bookmark of bookmarks) {
+        const bookmarkEl = document.createElement('div');
+        const bookmarkIconEl = document.createElement('div');
+        const bookmarkNameEl = document.createElement('span');
+        bookmarkEl.className = 'edge-homepage-bookmark';
+        bookmarkIconEl.className = 'edge-homepage-bookmark-icon';
+        bookmarkNameEl.className = 'edge-homepage-bookmark-name';
+        bookmarkIconEl.style.backgroundImage = `linear-gradient(45deg, ${colors[~~(Math.random() * colors.length)]}, ${colors[~~(Math.random() * colors.length)]})`;
+        bookmarkNameEl.textContent = bookmark.name;
+        bookmarkEl.addEventListener('click', () => {
+            router.push(bookmark.href);
+        });
+        homePageBookmarksEl.appendChild(bookmarkEl);
+        bookmarkEl.append(bookmarkIconEl, bookmarkNameEl);
+    }
 
     async function handleLocalURL(page) {
         viewerTitle.innerHTML = '';
@@ -307,7 +312,7 @@ async function setupTab(browserWindow, tab, page) {
                 showIframe();
                 iframe.src = url;
             }
-        } catch (e){
+        } catch (e) {
             viewerList.innerHTML = 'File not found.';
             showViewer();
             throw e;
@@ -330,12 +335,9 @@ async function setupTab(browserWindow, tab, page) {
             handleLocalURL(path);
         } else {
             const status = isWebDomain(path);
-            /*
-            if (!isValidURL(path)) {
-                path = `https://winbows11-proxy-api.vercel.app/api/search?q=${encodeURI(path)}`
-            } else 
-            */
-            if (status.valid == true) {
+            if (detectAddress(path) == null) {// if (!isValidURL(path) || status.valid == false) {
+                path = `https://www.bing.com/search?q=${encodeURI(path)}`;
+            } else if (status.valid == true) {
                 if (!path.startsWith('https://') && !path.startsWith('http://')) {
                     path = status.protocol + '//' + path;
                 } else if (path.startsWith('//')) {

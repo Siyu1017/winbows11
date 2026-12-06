@@ -378,3 +378,81 @@
 [data-theme="dark"] .edge-file-item:hover {
     background: rgb(67 67 67);
 }
+
+.edge-homepage {
+    display: flex;
+    width: -webkit-fill-available;
+    height: -webkit-fill-available;
+    padding: 2rem;
+    overflow: auto;
+    justify-content: center;
+    align-items: center;
+    user-select: none;
+}
+
+.edge-homepage-content {
+    display: flex;
+    flex-direction: column;
+    padding: 0 2rem;
+    width: -webkit-fill-available;
+    max-width: 800px;
+}
+
+.edge-homepage-title {
+    font-size: 2.5rem;
+    font-weight: bold;
+    text-align: center;
+    margin-bottom: 2rem;
+    margin-top: -3rem;
+}
+
+.edge-homepage-search {
+    font-size: 1rem;
+    padding: 1rem 1.5rem;
+    border-radius: 999rem;
+    border: 1.5px solid var(--border-color);
+}
+
+.edge-homepage-bookmarks {
+    display: flex;
+    padding: 2rem 0;
+    gap: .5rem;
+    justify-content: center;
+}
+
+.edge-homepage-bookmark {
+    padding: .5rem;
+    width: 6rem;
+    height: 6rem;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: .5rem;
+    border-radius: .5rem;
+    overflow: hidden;
+    justify-content: center;
+}
+
+.edge-homepage-bookmark-icon {
+    width: 3rem;
+    height: 3rem;
+    min-height: 3rem;
+    background-position: center;
+    border-radius: 50%;
+}
+
+.edge-homepage-bookmark-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: .875rem;
+    max-width: 100%;
+}
+
+.edge-homepage-bookmark:hover {
+    background: rgba(0, 0, 0, .07);
+}
+
+[data-theme="dark"] .edge-homepage-bookmark:hover {
+    background: rgba(255, 255, 255, .1);
+}

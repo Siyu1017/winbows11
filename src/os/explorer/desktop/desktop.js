@@ -423,7 +423,7 @@ async function init(wrt) {
                         icon: 'open-with',
                         text: "Open with...",
                         action: () => {
-                            System.shell.execCommand(`C:/Winbows/SystemApps/Microhard.Winbows.FileExplorer/chooseViewer.wrt --path="${path}"`)//.start(`const FILE_PATH="${path}";`);
+                            System.shell.execCommand(`C:/Winbows/SystemApps/Microhard.Winbows.FileExplorer/app/bin/FileViewerChooser.wrt --path="${path}"`)//.start(`const FILE_PATH="${path}";`);
                         }
                     });
                 }
@@ -628,17 +628,17 @@ async function init(wrt) {
                     var type = fsUtils.extname(path) == '.link' ? 'shortcut' : stat.isFile() ? 'file' : 'directory';
                     var detail = {};
                     try {
-                        if (Link.isLink(path)) {
+                        if (type == 'directory') {
+                            detail = {
+                                name: name,
+                                command: `explorer --path=\"${path}\"`
+                            };
+                        } else if (Link.isLink(path)) {
                             detail = await Link.open(path);
                             const blob = new Blob([await fs.readFile(detail.icon.path)]);
                             detail.icon = URL.createObjectURL(blob);
                             console.log(detail)
                             // detail = JSON.parse(await content.text());
-                        } else if (type == 'directory') {
-                            detail = {
-                                name: name,
-                                command: `explorer --path=\"${path}\"`
-                            };
                         } else {
                             detail = {
                                 name: name,
@@ -647,7 +647,7 @@ async function init(wrt) {
                                     if (defaultViewer != null) {
                                         System.shell.execCommand(`"${defaultViewer.script}" --path=\"${path}\"`)//.start(`const FILE_PATH="${path}";`);
                                     } else {
-                                        System.shell.execCommand(`C:/Winbows/SystemApps/Microhard.Winbows.FileExplorer/chooseViewer.wrt --path=\"${path}\"`);
+                                        System.shell.execCommand(`C:/Winbows/SystemApps/Microhard.Winbows.FileExplorer/app/bin/FileViewerChooser.wrt --path="${path}"`)
                                     }
                                 }
                             };
@@ -723,7 +723,7 @@ async function init(wrt) {
     const branch = location.hostname === 'winbows11.vercel.app' ? 'main' : 'beta';
     const defaultShortcuts = [{
         path: 'C:/User/Desktop/desktop.link',
-        icon: 'C:/Winbows/SystemApps/Microhard.Winbows.FileExplorer/icons/desktop.ico',
+        icon: 'C:/Winbows/SystemApps/Microhard.Winbows.FileExplorer/app/icons/desktop.ico',
         name: 'Desktop',
         command: 'explorer --path=C:/User/Desktop'
     }, {

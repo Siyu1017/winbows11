@@ -18,6 +18,11 @@ const packageRoots = [appsRoot, systemAppsRoot];
 const PACKAGE_NAME_RE = /^[A-Za-z][A-Za-z0-9_-]*(?:\.[A-Za-z][A-Za-z0-9_-]*){0,2}$/;
 const SYSTEM_PACKAGE_NAME_RE = /^Microhard\.Winbows\.[A-Za-z][A-Za-z0-9_-]*$/;
 const VERSION_RE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
+const APP_TYPES = ['gui', 'gui-with-rollup', 'cli'];
+
+function isGuiApp(appType) {
+    return appType === 'gui' || appType === 'gui-with-rollup';
+}
 
 function usage() {
     console.log(`Usage:
@@ -27,6 +32,7 @@ Options:
   --system                 Create a system application
   --application            Create a normal application
   --gui                    Create a GUI application
+  --gui-with-rollup        Create a GUI application with Rollup
   --cli                    Create a CLI application
   --developer <name>       Application developer/author
   --package-name <name>    Override generated package name
@@ -43,6 +49,13 @@ Examples:
   node scripts/create-app.js Tool --developer Siyu --cli
   node scripts/create-app.js Paint --developer "Siyu Studio" --package-name Siyu.Paint
 `);
+}
+
+function setAppType(options, appType) {
+    if (options.appType && options.appType !== appType) {
+        throw new Error(`--${options.appType} and --${appType} cannot be used together`);
+    }
+    options.appType = appType;
 }
 
 function parseArgs(argv) {
@@ -77,16 +90,9 @@ function parseArgs(argv) {
             options.packageType = "application";
             continue;
         }
-        if (arg === "--gui") {
-            if (options.appType && options.appType !== "gui") throw new Error("--gui and --cli cannot be used together");
-            options.appType = "gui";
-            continue;
-        }
-        if (arg === "--cli") {
-            if (options.appType && options.appType !== "cli") throw new Error("--gui and --cli cannot be used together");
-            options.appType = "cli";
-            continue;
-        }
+        if (arg === '--gui') { setAppType(options, 'gui'); continue; }
+        if (arg === '--gui-with-rollup') { setAppType(options, 'gui-with-rollup'); continue; }
+        if (arg === '--cli') { setAppType(options, 'cli'); continue; }
         if (arg === "--developer") {
             options.developer = args[++i];
             if (!options.developer) throw new Error("--developer requires a value");
@@ -170,6 +176,10 @@ function toNamespaceSegment(developer) {
     return value;
 }
 
+function manifestEntry(appType) {
+    return appType === 'gui-with-rollup' ? 'app/bin/App.wrt' : 'app.wrt';
+}
+
 function createManifest({ packageName, displayName, version, description, author, appType }) {
     return {
         schemaVersion: 1,
@@ -178,9 +188,9 @@ function createManifest({ packageName, displayName, version, description, author
         version,
         description,
         author,
-        type: appType === "gui" ? "gui-app" : "cli-app",
-        entry: "app.wrt",
-        icon: "./favicon.ico"
+        type: isGuiApp(appType) ? 'gui-app' : 'cli-app',
+        entry: manifestEntry(appType),
+        icon: './favicon.ico'
     };
 }
 
@@ -223,35 +233,47 @@ async function readTemplate(appType, fileName) {
     return fs.readFile(path.join(templateRoot, appType, fileName), "utf8");
 }
 
+async function copyTemplate(source, destination, variables = {}, { overwrite = true } = {}) {
+    await fs.mkdir(destination, { recursive: true });
+    for (const entry of await fs.readdir(source, { withFileTypes: true })) {
+        const sourcePath = path.join(source, entry.name);
+        const destinationPath = path.join(destination, entry.name);
+        if (entry.isDirectory()) {
+            await copyTemplate(sourcePath, destinationPath, variables, { overwrite });
+            continue;
+        }
+        if (!overwrite && await pathExists(destinationPath)) continue;
+        if (/\.(wrt|js|json|css|html)$/.test(entry.name)) {
+            const content = await fs.readFile(sourcePath, 'utf8');
+            await fs.writeFile(destinationPath, renderTemplate(content, variables), 'utf8');
+        } else {
+            await fs.copyFile(sourcePath, destinationPath);
+        }
+    }
+}
+
+
 async function createApplication({ packageName, displayName, version, description, author, packageType, appType }) {
-    const sourceRoot = packageType === "system" ? systemAppsRoot : appsRoot;
+    const sourceRoot = packageType === 'system' ? systemAppsRoot : appsRoot;
     const appRoot = path.join(sourceRoot, packageName);
     await assertPackageNameAvailable(packageName);
-    if (!await pathExists(defaultIconPath)) throw new Error(`Default icon is missing: ${relativeProjectPath(defaultIconPath)}`);
-    if (!await pathExists(defaultIgnorePath)) throw new Error(`Default ignore file is missing: ${relativeProjectPath(defaultIgnorePath)}`);
 
-    const appTemplate = await readTemplate(appType, "app.wrt");
-    const variables = { APP_NAME: escapeJavaScriptString(displayName) };
+    const variables = {
+        APP_NAME: escapeJavaScriptString(displayName),
+        VERSION: escapeJavaScriptString(version),
+        PACKAGE_NAME: escapeJavaScriptString(packageName)
+    };
+
     const manifest = createManifest({ packageName, displayName, version, description, author, appType });
-    const files = [
-        ["manifest.json", `${JSON.stringify(manifest, null, 2)}\n`],
-        ["app.wrt", renderTemplate(appTemplate, variables)]
-    ];
+    const appTemplateRoot = path.join(templateRoot, appType);
 
-    if (appType === "gui") {
-        const windowTemplate = await readTemplate("gui", "window.js");
-        files.push(["window.js", renderTemplate(windowTemplate, variables)]);
-    }
+    if (!await pathExists(appTemplateRoot)) throw new Error(`Application template is missing: ${relativeProjectPath(appTemplateRoot)}`);
 
     await fs.mkdir(appRoot, { recursive: true });
     try {
-        for (const [fileName, content] of files) {
-            await fs.writeFile(path.join(appRoot, fileName), content, "utf8");
-        }
-        await Promise.all([
-            fs.copyFile(defaultIconPath, path.join(appRoot, "favicon.ico")),
-            fs.copyFile(defaultIgnorePath, path.join(appRoot, ".winbowsignore"))
-        ]);
+        await copyTemplate(appTemplateRoot, appRoot, variables);
+        await copyTemplate(commonTemplateRoot, appRoot, variables, { overwrite: false });
+        await fs.writeFile(path.join(appRoot, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
         return { appRoot, manifest };
     } catch (error) {
         await fs.rm(appRoot, { recursive: true, force: true });
@@ -367,8 +389,9 @@ async function main() {
         appType = cancelIfNeeded(await p.select({
             message: "Application type:",
             options: [
-                { value: "gui", label: "GUI", hint: "Application with a window" },
-                { value: "cli", label: "CLI", hint: "Command-line application" }
+                { value: 'gui', label: 'GUI', hint: 'Basic application with a window' },
+                { value: 'gui-with-rollup', label: 'GUI with Rollup', hint: 'GUI application with a Rollup project structure' },
+                { value: 'cli', label: 'CLI', hint: 'Command-line application' }
             ],
             initialValue: "gui"
         }));
@@ -385,7 +408,7 @@ async function main() {
         `Description:  ${description || "(none)"}`,
         `Package type: ${packageType}`,
         `App type:     ${appType}`,
-        `Entry:        app.wrt`,
+        `Entry:        ${manifestEntry(appType)}`,
         `Icon:         favicon.ico`,
         `Path:         ${relativeProjectPath(targetPath)}`
     ].join("\n"), "Application");
@@ -411,9 +434,11 @@ async function main() {
         appType
     });
 
-    const files = appType === "gui"
-        ? ["manifest.json", ".winbowsignore", "app.wrt", "favicon.ico", "window.js"]
-        : ["manifest.json", ".winbowsignore", "app.wrt", "favicon.ico"];
+    const files = appType === 'gui-with-rollup'
+        ? ['manifest.json', '.winbowsignore', 'favicon.ico', 'app/']
+        : appType === 'gui'
+            ? ['manifest.json', '.winbowsignore', 'app.wrt', 'favicon.ico', 'window.js']
+            : ['manifest.json', '.winbowsignore', 'app.wrt', 'favicon.ico'];
 
     p.note(files.map(file => `  ${file}`).join("\n"), relativeProjectPath(result.appRoot));
     p.outro(`Created ${packageName}`);

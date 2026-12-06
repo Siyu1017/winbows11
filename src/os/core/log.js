@@ -1,4 +1,4 @@
-import SystemInformation from "./sysInfo.js";
+import SystemInformation from "./sysInfo.ts";
 import raiseBSOD from "./raiseBSOD.js";
 
 const flags = {

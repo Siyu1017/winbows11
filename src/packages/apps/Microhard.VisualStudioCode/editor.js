@@ -15,6 +15,11 @@ const setiLanguageByExtension = {
     'sql': 'sql', 'ts': 'typescript', 'vue': 'vue', 'xml': 'xml', 'yml': 'yaml', 'yaml': 'yaml'
 };
 
+const userDataPath = 'C:/User/AppData/Local/VisualStudioCode/';
+if (!await fs.exists(userDataPath)) {
+    await fs.mkdir(userDataPath, { recursive: true });
+}
+
 const setiThemePromise = Promise.all([
     fs.readFile(path.resolve('./icons/vs-seti-icon-theme.json'), 'utf-8'),
     fs.readFile(path.resolve('./icons/seti.woff')).then(bytes => URL.createObjectURL(new Blob([bytes])))
@@ -322,7 +327,7 @@ async function openFolder(folder) {
     await renderFolderEntries(folder, page, 0);
     setWindowTitle(`${path.basename(folder)} - Visual Studio Code`);
 
-    fs.writeFile('./vs-state.json', new Blob([JSON.stringify({
+    fs.writeFile(path.join(userDataPath, './vs-state.json'), new Blob([JSON.stringify({
         lastOpenedType: 'dir',
         lastOpenedPath: folder
     })]))
@@ -578,9 +583,9 @@ async function initEditor() {
             await createEditor(process.args.path);
         } else if (process.args.folder) {
             openFolder(process.args.folder);
-        } else if (await fs.exists('./vs-state.json')) {
+        } else if (await fs.exists(path.join(userDataPath, './vs-state.json'))) {
             try {
-                const state = JSON.parse(await fs.readFile('./vs-state.json', 'utf-8'));
+                const state = JSON.parse(await fs.readFile(path.join(userDataPath, './vs-state.json'), 'utf-8'));
                 if (state.lastOpenedType === 'dir') {
                     openFolder(state.lastOpenedPath);
                 }

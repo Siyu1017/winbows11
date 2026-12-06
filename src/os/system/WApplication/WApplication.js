@@ -239,6 +239,11 @@ function register(ctx) {
             const icon = await IconManager.getIcon(appData);
             assertProcessAlive();
 
+            const processIcon = packageInfo?.iconPath ?? appData.icon;
+            if (processIcon && !this[_WINDOW_CONFIG].icon) {
+                this[_WINDOW_CONFIG].icon = processIcon;
+            }
+
             this[_WINDOW_CONFIG].__filename = ctx.__filename;
             if (this[_WINDOW_CONFIG].type === 'popup') {
                 this[_WINDOW_CONFIG].modal ??= true;
@@ -306,13 +311,6 @@ function register(ctx) {
                 this.wrt.process.title = e.value;
                 self = true;
             })
-
-            const processIcon = packageInfo?.iconPath ?? appData.icon;
-            if (processIcon) {
-                createFileURL(fs, processIcon).then(url => {
-                    this.browserWindow.changeIcon(url);
-                });
-            }
 
             if (mainWindow == null && this[_WINDOW_CONFIG].type === 'main-window') {
                 mainWindow = this.browserWindow;

@@ -1,5 +1,5 @@
 import { viewport } from "./viewport.js";
-import SystemInformation from "./sysInfo.js";
+import SystemInformation from "./sysInfo.ts";
 import { safeEscape, getStackTrace, randomID } from "../../shared/utils.ts";
 import ModuleManager from "../moduleManager.js";
 
@@ -25,20 +25,24 @@ function error(...args) {
 export default function raiseBSOD(e) {
     try {
         if (crashed == true) return;
-
-        if (!logger && ModuleManager.get('Logger')) {
-            const Logger = ModuleManager.get('Logger');
-            logger = new Logger({
-                module: 'BSOD'
-            });
-        }
-        const WinbowsDebugLog = ModuleManager.get(`WinbowsDebugLog`);
-
         crashed = true;
 
+        if (!logger) {
+            const Logger = ModuleManager.get('Logger');
+            if (Logger) logger = new Logger({ module: 'BSOD' });
+        }
+        const WinbowsDebugLog = ModuleManager.get(`WinbowsDebugLog`);
         const stacktrace = getStackTrace();
-        const message = `System Information:\nBuild ID: ${SystemInformation.buildId}\nLocal Build ID: ${SystemInformation.localBuildId}\nWinbows Version: ${SystemInformation.version}${e ? '\n\nError Message: ' + e.message : ''}`;
-        const reportURL = `https://github.com/Siyu1017/winbows11/issues/new?title=${encodeURIComponent('Kernel Error')}&body=${encodeURIComponent(`${message}\n\nStacktrace:\n` + stacktrace.join('\n'))}`;
+        const message = [
+            'System Information:',
+            `Build ID: ${SystemInformation.buildId}`,
+            `Local Build ID: ${SystemInformation.localBuildId}`,
+            `Winbows Version: ${SystemInformation.version}`,
+            `Mode: ${SystemInformation.mode}`,
+            e ? `\nError Message: ${e.message || String(e)}` : ''
+        ].join('\n');
+        const reportBody = `${message}\n\nStacktrace:\n${stacktrace.join('\n')}`.slice(0, 8000);
+        const reportURL = `https://github.com/Siyu1017/winbows11/issues/new?${new URLSearchParams({ title: 'Kernel Error', body: reportBody })}`;
 
         // console.clear();
         if (e) {
@@ -55,24 +59,22 @@ export default function raiseBSOD(e) {
         const messageEl = document.createElement('div');
         const stacktraceEl = document.createElement('div');
         const reportEl = document.createElement('a');
-        const downloadEl = document.createElement('div');
+        const downloadEl = document.createElement('button');
 
         bsodEl.className = 'bsod';
         containerEl.className = 'bsod-container';
         headerEl.textContent = ':(';
         contentEl.textContent = 'Your PC ran into a problem and needs to restart. We will restart for you in 10 seconds.';
         messageEl.textContent = message;
-        stacktraceEl.textContent = stacktrace.map(t => {
-            if (typeof t != 'string') return '';
-            return safeEscape(t);
-        }).join('\n');
+        stacktraceEl.textContent = Array.isArray(stacktrace) ? stacktrace.filter(t => typeof t === 'string').join('\n') : '';
         reportEl.href = reportURL;
         reportEl.target = '_blank';
         reportEl.textContent = 'Report a bug';
+        reportEl.rel = 'noopener noreferrer';
         downloadEl.textContent = 'Download debug log';
         downloadEl.addEventListener('click', (e) => {
             const t = Date.now();
-            WinbowsDebugLog.export(`winbows-debug-${t}.log`);
+            WinbowsDebugLog?.export(`winbows-debug-${t}.log`);
         });
 
         headerEl.style = "font-size: 6rem;margin: 0 0 2rem;font-weight: 300;";

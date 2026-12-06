@@ -9,7 +9,7 @@ import CssMinimizerPlugin from "css-minimizer-webpack-plugin";
 import RemoveEmptyScriptsPlugin from "webpack-remove-empty-scripts";
 
 export default (env = {}, argv = {}) => {
-    const mode = argv.mode ?? "production";
+    const mode = argv.mode == "production" ? "production" : "development";
     const production = mode === "production";
     const BUILD_ID = env.BUILD_ID;
     const SITE_URL = "https://winbows11-beta.vercel.app";

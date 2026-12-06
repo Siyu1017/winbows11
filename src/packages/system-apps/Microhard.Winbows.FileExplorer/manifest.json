@@ -6,8 +6,8 @@
   "description": "",
   "author": "Microhard Corporation",
   "type": "gui-app",
-  "entry": "app.wrt",
+  "entry": "app/bin/FileExplorer.wrt",
   "icon": "./favicon.ico",
   "commands": ["explorer"],
-  "protocols": ["explorer"]
+  "protocol": ["explorer"]
 }

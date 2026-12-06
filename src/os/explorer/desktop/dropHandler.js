@@ -153,7 +153,7 @@ export default function DropHandler(ctx, parameters) {
                 pipe: id
             }
         });
-        await win.load('C:/Winbows/SystemApps/Microhard.Winbows.FileExplorer/fileTransfer.js');
+        await win.load('C:/Winbows/SystemApps/Microhard.Winbows.FileExplorer/app/dist/FileTransfer.js');
 
         let state = {
             title: 'Uploading File to Desktop...',
