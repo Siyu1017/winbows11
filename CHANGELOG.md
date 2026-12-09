@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+## v1.1.0-beta.6 (2026-12-09)
+
+### Fixed
+
+- Fixed font loading failure caused by incorrect directory casing.
+
 ## v1.1.0-beta.5 (2026-12-09)
 
 ### Added
