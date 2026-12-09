@@ -14,7 +14,7 @@ const resolvePath = (...parts) => path.join(__dirname, ...parts);
 fs.rmSync(resolvePath("dist"), { recursive: true, force: true });
 fs.rmSync(resolvePath("bin"), { recursive: true, force: true });
 
-const apps = ["FileExplorer", "FilePicker", "FileViewerChooser", "FileTransfer"];
+const apps = ["FileExplorer", "FilePicker", "FileViewerChooser", "FileTransfer", "Properties"];
 
 export default apps.map(name => {
     const list = [];

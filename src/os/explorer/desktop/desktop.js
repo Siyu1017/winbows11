@@ -39,6 +39,16 @@ async function init(wrt) {
 
     desktop.update = updateDesktop;
 
+    async function copyToClipboard(text) {
+        try {
+            await navigator.clipboard.writeText(text);
+            return true;
+        } catch (error) {
+            console.error('Failed to copy:', error);
+            return false;
+        }
+    }
+
     var createdItems = [];
     var originalContent = [];
     var updating = false;
@@ -369,7 +379,7 @@ async function init(wrt) {
         })
 
         item.addEventListener('contextmenu', (e) => {
-            var items = [
+            const items = [
                 {
                     className: "refresh",
                     icon: "refresh",
@@ -417,7 +427,7 @@ async function init(wrt) {
                         }
                     }
                 })
-                if (type == 'file') {
+                if (type == 'file' || type == 'shortcut') {
                     items.push({
                         className: "open-with",
                         icon: 'open-with',
@@ -427,6 +437,21 @@ async function init(wrt) {
                         }
                     });
                 }
+                items.push({
+                    className: 'copy-as-path',
+                    icon: 'copy',
+                    text: 'Copy as path',
+                    action: () => {
+                        copyToClipboard(path);
+                    }
+                }, {
+                    className: 'properties',
+                    icon: 'info',
+                    text: 'Properties',
+                    action: () => {
+                        System.shell.execCommand(`C:/Winbows/SystemApps/Microhard.Winbows.FileExplorer/app/bin/Properties.wrt --entry="${path}"`);
+                    }
+                })
                 if (type != 'directory') {
                     items.push({
                         text: 'Open file location',
@@ -449,7 +474,7 @@ async function init(wrt) {
                     }
                 })
             } else {
-                items = items.concat([{
+                items.push({
                     lassName: "open",
                     text: "Open",
                     action: () => {
@@ -485,7 +510,7 @@ async function init(wrt) {
                             item.item.classList.remove('active');
                         })
                     }
-                }])
+                })
             }
 
             if (selected.length <= 1) {
@@ -494,9 +519,9 @@ async function init(wrt) {
                     // Alternative : item.splice(<position>,0,<item>)
                     items.push({
                         type: 'separator'
-                    })
-                    items.push({
+                    }, {
                         className: "set-as-background",
+                        icon: "photo",
                         text: "Set as background",
                         action: async () => {
                             await window.setBackgroundImage(path);
@@ -516,6 +541,8 @@ async function init(wrt) {
                     // })
                 } else if (extname == '.wbsf') {
                     items.push({
+                        type: 'separator'
+                    }, {
                         icon: 'window-snipping',
                         text: 'Run file',
                         action: async () => {
@@ -531,8 +558,7 @@ async function init(wrt) {
                 } else if (['.ttf', '.otf', '.woff', '.woff2', '.eot'].includes(extname)) {
                     items.push({
                         type: 'separator'
-                    })
-                    items.push({
+                    }, {
                         className: "set-as-default-font",
                         icon: 'font',
                         text: "Set as default font",
@@ -624,16 +650,16 @@ async function init(wrt) {
             }
             for (let i = 0; i < results.length; i++) {
                 ; await (async (i) => {
-                    var { stat, path, name, content } = results[i];
-                    var type = fsUtils.extname(path) == '.link' ? 'shortcut' : stat.isFile() ? 'file' : 'directory';
-                    var detail = {};
+                    const { stat, path, name, content } = results[i];
+                    const type = fsUtils.extname(path) == '.link' ? 'shortcut' : stat.isFile() ? 'file' : 'directory';
+                    let detail = {};
                     try {
                         if (type == 'directory') {
                             detail = {
                                 name: name,
                                 command: `explorer --path=\"${path}\"`
                             };
-                        } else if (Link.isLink(path)) {
+                        } else if (type === 'shortcut' && await Link.isLink(path)) {
                             detail = await Link.open(path);
                             const blob = new Blob([await fs.readFile(detail.icon.path)]);
                             detail.icon = URL.createObjectURL(blob);

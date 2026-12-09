@@ -1,0 +1,41 @@
+async function main() {
+    const { app, BrowserWindow } = WApplication;
+    const entry = process.env?.entry || process.args.entry || '';
+    if (!entry) throw new Error('No entry specified');
+
+    let mainWindow;
+
+    process.title = 'Properties';
+
+    app.on('ready', () => {
+        mainWindow = new BrowserWindow({
+            width: 420,
+            height: 600,
+            x: 'center',
+            y: 'center',
+            fullscreenable: false,
+            resizable: false,
+            minimizable: false,
+            snappable: false,
+            title: 'Properties',
+            theme: 'system'
+        }, {
+            env: {
+                entry: entry
+            }
+        });
+        mainWindow.load('../dist/Properties.js');
+
+        mainWindow.on('closed', () => {
+            mainWindow = null;
+        });
+    })
+
+    try {
+        await app.executeAsync();
+    } catch (err) {
+        console.error('App crashed:', err);
+    }
+}
+
+export default main;

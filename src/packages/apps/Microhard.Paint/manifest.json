@@ -4,8 +4,8 @@
   "displayName": "Paint",
   "version": "1.0.0",
   "description": "",
-  "author": "Microhard Corporation",
+  "author": "Microhard",
   "type": "gui-app",
-  "entry": "app.wrt",
+  "entry": "app/bin/App.wrt",
   "icon": "./favicon.ico"
 }

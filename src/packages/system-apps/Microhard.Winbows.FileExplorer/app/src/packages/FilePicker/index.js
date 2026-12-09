@@ -399,12 +399,19 @@ async function updatePage(e) {
                 })
 
                 const size = volume.capacity?.used ?? stat.size ?? 0;
+                let total = volume.capacity?.total;
+                if (total == null || total <= 0) {
+                    try {
+                        total = (await navigator?.storage?.estimate?.())?.quota ?? 0;
+                    } catch (e) {
+                        total = 0;
+                        console.warn('Storage estimate failed:', e);
+                    }
+                }
 
-                navigator.storage.estimate().then(quota => {
-                    const total = volume.capacity?.total ?? quota.quota;
-                    usedSizeBar.style.width = total ? size / total * 100 + '%' : '0%';
-                    usedSizeText.innerHTML = total ? `${formatBytes(size)} / ${formatBytes(total)}` : formatBytes(size);
-                })
+                const hasTotal = Number.isFinite(total) && total >= 0;
+                usedSizeBar.style.width = hasTotal ? Math.min(size / total * 100, 100) + '%' : '0%';
+                usedSizeText.textContent = hasTotal ? `${formatBytes(size)} / ${formatBytes(total)}` : formatBytes(size);
 
                 footerPageSize.innerHTML = formatBytes(size);
             }

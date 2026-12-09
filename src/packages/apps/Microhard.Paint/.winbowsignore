@@ -5,3 +5,9 @@ pnpm-lock.yaml
 yarn.lock
 *.log
 .DS_Store
+
+# source code
+src/
+
+# rollup config
+rollup.config.js

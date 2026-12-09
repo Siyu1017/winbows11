@@ -75,6 +75,16 @@ const pageDatas = [
 
 const genericFileIconURL = await getImageURL(appPath('./icons/files/generic.ico'));
 
+async function copyToClipboard(text) {
+    try {
+        await navigator.clipboard.writeText(text);
+        return true;
+    } catch (error) {
+        console.error('Failed to copy:', error);
+        return false;
+    }
+}
+
 async function chooseViewer(__path) {
     return System.shell.execCommand(`C:/Winbows/SystemApps/Microhard.Winbows.FileExplorer/app/bin/FileViewerChooser.wrt --path="${__path}"`)
 
@@ -328,16 +338,16 @@ function getData(filePath) {
 
 export async function setupTab(browserWindow, tab, page = 'pages://home') {
     // Path
-    var pathStrip = document.createElement('div');
-    var pathStripActions = document.createElement('div');
-    var pathStripActionBack = document.createElement('button');
-    var pathStripActionNext = document.createElement('button');
-    var pathStripActionUp = document.createElement('button');
-    var pathStripActionRefresh = document.createElement('button');
-    var pathStripPath = document.createElement('div');
-    var pathStripPathProtocol = document.createElement('div');
-    var pathStripPathText = document.createElement('div');
-    var pathStripSearch = document.createElement('input');
+    const pathStrip = document.createElement('div');
+    const pathStripActions = document.createElement('div');
+    const pathStripActionBack = document.createElement('button');
+    const pathStripActionNext = document.createElement('button');
+    const pathStripActionUp = document.createElement('button');
+    const pathStripActionRefresh = document.createElement('button');
+    const pathStripPath = document.createElement('div');
+    const pathStripPathProtocol = document.createElement('div');
+    const pathStripPathText = document.createElement('input');
+    const pathStripSearch = document.createElement('input');
 
     pathStrip.className = 'explorer-pathstrip';
     pathStripActions.className = 'explorer-pathstrip-actions';
@@ -403,7 +413,7 @@ export async function setupTab(browserWindow, tab, page = 'pages://home') {
     tab.tabviewItem.appendChild(actionbar);
     actionbar.appendChild(actionbarCreate);
     actionbar.appendChild(actionbarQuickActions);
-    //actionbarCreate.appendChild(actionbarCreateButton);
+    actionbarCreate.appendChild(actionbarCreateButton);
     tab.tabviewItem.appendChild(content);
     tab.tabviewItem.appendChild(footer);
     content.appendChild(sidebar);
@@ -416,7 +426,7 @@ export async function setupTab(browserWindow, tab, page = 'pages://home') {
     footerLeft.appendChild(footerPageSize);
     footerLeft.appendChild(footerSelectedItems);
 
-    var actionButtons = {};
+    const actionButtons = {};
     //var currentPage = page || 'pages://home';
 
     /*
@@ -488,7 +498,7 @@ export async function setupTab(browserWindow, tab, page = 'pages://home') {
         const pagePath = e.path.includes('?') ? e.path.slice(0, e.path.indexOf('?')) : e.path;
         //const pageItem = Object.values(pageListItems).filter(item => item.path === path);
         //if (pageItem.length == 0) return;
-        pathStripPathText.innerHTML = pagePath;
+        pathStripPathText.value = pagePath;
 
         if (router.historyIndex <= 0) {
             pathStripActionBack.disabled = true;
@@ -507,84 +517,91 @@ export async function setupTab(browserWindow, tab, page = 'pages://home') {
         }
 
         let pageContent = pageContents[pagePath];
-        if (pagePath.startsWith('pages://')) {
-            if (pagePath == 'pages://this_pc') {
-                const itemViewer = document.createElement('div');
-                itemViewer.className = 'explorer-item-viewer';
-                const volumes = await System.storage.enumerateVolumes();
-                footerPageItems.innerHTML = `${volumes.length} Items`;
-                for (const volume of volumes) {
-                    const stat = await fs.stat(volume.mountPath);
-                    const itemElement = document.createElement('div');
-                    const iconElement = document.createElement('div');
-                    const infoElement = document.createElement('div');
-                    const diskName = document.createElement('div');
-                    const totalSizeBar = document.createElement('div');
-                    const usedSizeBar = document.createElement('div');
-                    const usedSizeText = document.createElement('div');
+        try {
+            if (pagePath.startsWith('pages://')) {
+                if (pagePath == 'pages://this_pc') {
+                    const itemViewer = document.createElement('div');
+                    itemViewer.className = 'explorer-item-viewer';
+                    const volumes = await System.storage.enumerateVolumes();
+                    footerPageItems.innerHTML = `${volumes.length} Items`;
+                    for (const volume of volumes) {
+                        const stat = await fs.stat(volume.mountPath);
+                        const itemElement = document.createElement('div');
+                        const iconElement = document.createElement('div');
+                        const infoElement = document.createElement('div');
+                        const diskName = document.createElement('div');
+                        const totalSizeBar = document.createElement('div');
+                        const usedSizeBar = document.createElement('div');
+                        const usedSizeText = document.createElement('div');
 
-                    itemElement.className = 'explorer-viewer-disk-item';
-                    iconElement.className = 'explorer-viewer-disk-icon';
-                    infoElement.className = 'explorer-viewer-disk-info';
-                    diskName.className = 'explorer-viewer-disk-name';
-                    totalSizeBar.className = 'explorer-viewer-disk-total-bar';
-                    usedSizeBar.className = 'explorer-viewer-disk-used-bar';
-                    usedSizeText.className = 'explorer-viewer-disk-used-text';
+                        itemElement.className = 'explorer-viewer-disk-item';
+                        iconElement.className = 'explorer-viewer-disk-icon';
+                        infoElement.className = 'explorer-viewer-disk-info';
+                        diskName.className = 'explorer-viewer-disk-name';
+                        totalSizeBar.className = 'explorer-viewer-disk-total-bar';
+                        usedSizeBar.className = 'explorer-viewer-disk-used-bar';
+                        usedSizeText.className = 'explorer-viewer-disk-used-text';
 
-                    getImageURL(`${iconRoot}/devices/drives/Windows 11 Drive Unlocked.ico`).then(url => {
-                        iconElement.style.backgroundImage = `url(${url})`;
-                    })
+                        getImageURL(`${iconRoot}/devices/drives/Windows 11 Drive Unlocked.ico`).then(url => {
+                            iconElement.style.backgroundImage = `url(${url})`;
+                        })
 
-                    diskName.innerHTML = volume.label || `${volume.id}:`;
+                        diskName.innerHTML = volume.label || `${volume.id}:`;
 
-                    itemViewer.appendChild(itemElement);
-                    itemElement.appendChild(iconElement);
-                    itemElement.appendChild(infoElement);
-                    infoElement.appendChild(diskName);
-                    infoElement.appendChild(totalSizeBar);
-                    totalSizeBar.appendChild(usedSizeBar);
-                    infoElement.appendChild(usedSizeText);
+                        itemViewer.appendChild(itemElement);
+                        itemElement.appendChild(iconElement);
+                        itemElement.appendChild(infoElement);
+                        infoElement.appendChild(diskName);
+                        infoElement.appendChild(totalSizeBar);
+                        totalSizeBar.appendChild(usedSizeBar);
+                        infoElement.appendChild(usedSizeText);
 
-                    itemElement.addEventListener('click', () => {
-                        router.push(volume.mountPath);
-                    })
+                        itemElement.addEventListener('click', () => {
+                            router.push(volume.mountPath);
+                        })
 
-                    const size = volume.capacity?.used ?? stat.size ?? 0;
+                        const size = volume.capacity?.used ?? stat.size ?? 0;
+                        let total = volume.capacity?.total;
+                        if (total == null || total <= 0) {
+                            try {
+                                total = (await navigator?.storage?.estimate?.())?.quota ?? 0;
+                            } catch (e) {
+                                total = 0;
+                                console.warn('Storage estimate failed:', e);
+                            }
+                        }
 
-                    navigator.storage.estimate().then(quota => {
-                        const total = volume.capacity?.total ?? quota.quota;
-                        usedSizeBar.style.width = total ? size / total * 100 + '%' : '0%';
-                        usedSizeText.innerHTML = total ? `${formatBytes(size)} / ${formatBytes(total)}` : formatBytes(size);
-                    })
+                        const hasTotal = Number.isFinite(total) && total >= 0;
+                        usedSizeBar.style.width = hasTotal ? Math.min(size / total * 100, 100) + '%' : '0%';
+                        usedSizeText.textContent = hasTotal ? `${formatBytes(size)} / ${formatBytes(total)}` : formatBytes(size);
 
-                    footerPageSize.innerHTML = formatBytes(size);
+                        footerPageSize.innerHTML = formatBytes(size);
+                    }
+                    pageContent = itemViewer;
+                } else {
+                    try {
+                        const page = await requireAsync(appPath(`./dist/pages/` + pagePath.replace('pages://', '') + '.js'));
+                        pageContents[pagePath] = page(router);
+                        pageContent = pageContents[pagePath] || document.createElement('div');
+                    } catch (e) {
+                        // Page not found
+                        const el = document.createElement('div');
+                        el.innerHTML = 'Not found!';
+                        el.style = "width: 100%;text-align: center;color: var(--label-color);padding: 1rem;display: block;";
+                        pageContent = el;
+                        console.warn(e);
+                    }
+                    if (router.getCurrentRoute() != pagePath) {
+                        return;
+                    }
                 }
-                pageContent = itemViewer;
             } else {
-                try {
-                    const page = await requireAsync(appPath(`./dist/pages/` + pagePath.replace('pages://', '') + '.js'));
-                    pageContents[pagePath] = page(router);
-                    pageContent = pageContents[pagePath] || document.createElement('div');
-                } catch (e) {
-                    // Page not found
-                    const el = document.createElement('div');
-                    el.innerHTML = 'Not found!';
-                    el.style = "width: 100%;text-align: center;color: var(--label-color);padding: 1rem;display: block;";
-                    pageContent = el;
-                    console.warn(e);
-                }
+                pageContent = await localPageCrafter(pagePath);
                 if (router.getCurrentRoute() != pagePath) {
                     return;
                 }
             }
-        } else {
-            pageContent = await localPageCrafter(pagePath);
-            if (router.getCurrentRoute() != pagePath) {
-                return;
-            }
-        }
 
-        try {
             const pageData = getData(pagePath);
             tab.changeTitle(pageData.title);
             browserWindow.changeTitle(pageData.title + ' - File Explorer');
@@ -595,7 +612,12 @@ export async function setupTab(browserWindow, tab, page = 'pages://home') {
                 browserWindow.changeIcon(url);
             })
             pageData.active();
-        } catch (e) { }
+        } catch (e) {
+            const el = document.createElement('div');
+            el.textContent = String(e);
+            el.style = "width: 100%;text-align: center;color: var(--label-color);padding: 1rem;display: block;";
+            pageContent = el;
+        }
 
         // Remove selected items
         selected = [];
@@ -609,6 +631,12 @@ export async function setupTab(browserWindow, tab, page = 'pages://home') {
 
     router.on('change', updatePage);
     router.on('reload', updatePage);
+
+    pathStripPathText.addEventListener('keydown', (e) => {
+        if (e.key == 'Enter' && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+            router.push(pathStripPathText.value);
+        }
+    })
 
     // Initialize
     router.push(page || 'pages://home');
@@ -884,9 +912,9 @@ export async function setupTab(browserWindow, tab, page = 'pages://home') {
     }
 
     async function createFolderItem(parent, details, path) {
-        var item = document.createElement('div');
-        var itemIcon = document.createElement('div');
-        var itemName = document.createElement('div');
+        const item = document.createElement('div');
+        const itemIcon = document.createElement('div');
+        const itemName = document.createElement('div');
 
         item.className = 'explorer-viewer-item';
         itemIcon.className = 'explorer-viewer-item-icon';
@@ -914,6 +942,27 @@ export async function setupTab(browserWindow, tab, page = 'pages://home') {
                 }, {
                     type: 'separator'
                 }, */{
+                    className: "open",
+                    text: "Open",
+                    icon: 'open-in-new-window',
+                    action: () => {
+                        System.shell.execCommand(`explorer --path=\"${path}\"`);
+                    }
+                }, {
+                    className: 'copy-as-path',
+                    icon: 'path',
+                    text: 'Copy as path',
+                    action: () => {
+                        copyToClipboard(path);
+                    }
+                }, {
+                    className: 'properties',
+                    icon: 'info',
+                    text: 'Properties',
+                    action: () => {
+                        System.shell.execCommand(`C:/Winbows/SystemApps/Microhard.Winbows.FileExplorer/app/bin/Properties.wrt --entry="${path}"`);
+                    }
+                }, {
                     icon: "delete",
                     className: "delete",
                     text: "Delete",
@@ -961,30 +1010,41 @@ export async function setupTab(browserWindow, tab, page = 'pages://home') {
         itemIcon.className = 'explorer-viewer-item-icon';
         itemName.className = 'explorer-viewer-item-name';
 
-        if (details.type == 'application/winbows-link' || path.extname(filePath) === '.link') {
-            fs.readFile(filePath, 'utf-8').then(content => {
-                try {
-                    const link = JSON.parse(content);
-                    itemIcon.style.backgroundImage = `url(${link.icon})`;
-                    itemIcon.classList.add('shortcut');
-                    itemName.innerHTML = link.name;
-                    item.addEventListener('click', (e) => {
-                        System.shell.execCommand(link.command);
-                    })
-                    getImageURL(`${iconRoot}/emblems/shortcut.ico`).then(url => {
-                        itemIcon.style.setProperty('--shortcut-icon', `url(${url})`);
-                    })
-                } catch (e) {
-                    getImageURL(System.fileIcons.getIcon(filePath)).then(url => {
-                        itemIcon.style.backgroundImage = `url(${url})`;
-                    }).catch(e => {
-                        console.error(e);
-                        itemIcon.style.backgroundImage = `url(${genericFileIconURL})`
-                    })
-                    itemName.innerHTML = path.basename(filePath);
-                    console.error(`An error occurred while parsing file ( ${filePath} )`)
-                }
-            })
+        let isLink = false;
+        if (path.extname(filePath) === '.link') {
+            try {
+                isLink = await System.Link.isLink(filePath);
+            } catch (e) {
+                isLink = false;
+                console.error(e);
+            }
+        }
+
+        if (isLink) {
+            try {
+                const link = await System.Link.open(filePath);
+                const blob = new Blob([await fs.readFile(link.icon.path)]);
+                const icon = URL.createObjectURL(blob);
+
+                itemIcon.style.backgroundImage = `url(${icon})`;
+                itemIcon.classList.add('shortcut');
+                itemName.innerHTML = link.name;
+                item.addEventListener('click', (e) => {
+                    System.shell.execCommand(link.command);
+                })
+                getImageURL(`${iconRoot}/emblems/shortcut.ico`).then(url => {
+                    itemIcon.style.setProperty('--shortcut-icon', `url(${url})`);
+                })
+            } catch (e) {
+                getImageURL(System.fileIcons.getIcon(filePath)).then(url => {
+                    itemIcon.style.backgroundImage = `url(${url})`;
+                }).catch(e => {
+                    console.error(e);
+                    itemIcon.style.backgroundImage = `url(${genericFileIconURL})`
+                })
+                itemName.innerHTML = path.basename(filePath);
+                console.error(`An error occurred while parsing file ( ${filePath} )`)
+            }
         } else {
             getImageURL(System.fileIcons.getIcon(filePath)).then(url => {
                 itemIcon.style.backgroundImage = `url(${url})`;
@@ -1022,7 +1082,7 @@ export async function setupTab(browserWindow, tab, page = 'pages://home') {
             if (selected.length > 1) {
                 return generateMultipleMenu(e);
             }
-            var items = [
+            const items = [
                     /*
                     {
                         type: 'label',
@@ -1053,6 +1113,20 @@ export async function setupTab(browserWindow, tab, page = 'pages://home') {
                         //System.shell.execCommand(`C:/Winbows/SystemApps/Microhard.Winbows.FileExplorer/chooseViewer.wrt --path="${filePath}"`);
                     }
                 }, {
+                    className: 'copy-as-path',
+                    icon: 'copy',
+                    text: 'Copy as path',
+                    action: () => {
+                        copyToClipboard(filePath);
+                    }
+                }, {
+                    className: 'properties',
+                    icon: 'info',
+                    text: 'Properties',
+                    action: () => {
+                        System.shell.execCommand(`C:/Winbows/SystemApps/Microhard.Winbows.FileExplorer/app/bin/Properties.wrt --entry="${filePath}"`);
+                    }
+                }, {
                     icon: "delete",
                     className: "delete",
                     text: "Delete",
@@ -1065,6 +1139,8 @@ export async function setupTab(browserWindow, tab, page = 'pages://home') {
             ]
             if (details.type.startsWith('image/')) {
                 items.push({
+                    type: 'separator'
+                }, {
                     className: "set-as-background",
                     icon: 'photo',
                     text: "Set as background",
@@ -1074,6 +1150,8 @@ export async function setupTab(browserWindow, tab, page = 'pages://home') {
                 })
             } else if (details.type.search('javascript') > -1 || path.extname(filePath) == '.wrt') {
                 items.push({
+                    type: 'separator'
+                }, {
                     className: "run-as-an-app",
                     icon: 'window-snipping',
                     text: "Run as an application",
@@ -1091,6 +1169,8 @@ export async function setupTab(browserWindow, tab, page = 'pages://home') {
                 })
             } else if (path.extname(filePath) == '.wbsf') {
                 items.push({
+                    type: 'separator'
+                }, {
                     icon: 'window-snipping',
                     text: 'Run file',
                     action: async () => {
@@ -1102,6 +1182,8 @@ export async function setupTab(browserWindow, tab, page = 'pages://home') {
                 })
             } else if (fontExtensions.includes(path.extname(filePath))) {
                 items.push({
+                    type: 'separator'
+                }, {
                     className: "set-as-default-font",
                     icon: 'font',
                     text: "Set as default font",

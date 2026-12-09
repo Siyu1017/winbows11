@@ -236,7 +236,9 @@ export default async function IconManager({ taskbarIconsApps, taskbarIconsItems,
         const containerX = containerPos.x + initialOffset;
         const pointerDelta = Math.sqrt(Math.pow(e.clientX - initialPointerPos.x, 2) + Math.pow(e.clientY - initialPointerPos.y, 2));
 
-        if (Math.abs(pointerDelta) < 4) return;
+        if (Math.abs(pointerDelta) < 4) {
+            return isReordering = false;
+        }
 
         isReordering = true;
 
@@ -266,7 +268,18 @@ export default async function IconManager({ taskbarIconsApps, taskbarIconsItems,
         initialOffset = 0;
         selectedItem = null;
         isReordering = false;
-    }, { passive: false })
+    }, { passive: false });
+
+    document.addEventListener('pointercancel', (e) => {
+        if (selectedItem) {
+            selectedItem.iconEl.setAttribute('data-dragging', 'false');
+            selectedItem.setDragging(false);
+        }
+        initialPointerPos = null;
+        initialOffset = 0;
+        selectedItem = null;
+        isReordering = false;
+    });
 
     class Icon extends EventEmitter {
         static apps_idx = 0;
@@ -329,7 +342,6 @@ export default async function IconManager({ taskbarIconsApps, taskbarIconsItems,
 
             this.iconEl.addEventListener('pointerdown', (e) => {
                 if (this.type === 'app') {
-                    initialOffset = e.clientX - getPosition(this.iconEl).x - ICON_SIZE / 2;
                     initialPointerPos = {
                         x: e.clientX,
                         y: e.clientY
@@ -337,9 +349,13 @@ export default async function IconManager({ taskbarIconsApps, taskbarIconsItems,
                 }
                 selectedItem = this;
                 this.imageAnimation.cancel();
-                this.imageAnimation.animate({
-                    to: { scaleX: 0.8, scaleY: 0.8, x: 0, y: 0 },
-                    profile: 'taskbar-icon-generic'
+
+                // rAF makes it work on the mysterious Safari...
+                requestAnimationFrame(() => {
+                    if (this.type === 'app') {
+                        initialOffset = e.clientX - getPosition(this.iconEl).x - ICON_SIZE / 2;
+                    }
+                    this.imageAnimation.animate({ to: { scaleX: 0.8, scaleY: 0.8, x: 0, y: 0 }, profile: 'taskbar-icon-generic' });
                 });
             })
 

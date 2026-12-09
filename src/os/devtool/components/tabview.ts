@@ -74,6 +74,14 @@ export class Tabview extends EventEmitter {
             this.updateTabsScroll();
         });
 
+        this.tabsContainer.addEventListener('pointerup', (e) => {
+            requestAnimationFrame(() => this.updateTabsScroll());
+        })
+
+        this.tabsContainer.addEventListener('scroll', (e) => {
+            requestAnimationFrame(() => this.updateTabsScroll());
+        })
+
         const observer = new ResizeObserver(() => {
             this.width = container.offsetWidth;
             this.tabsContainer.style.width = `${this.width}px`;
@@ -83,16 +91,22 @@ export class Tabview extends EventEmitter {
     }
 
     private updateTabsScroll() {
-        if (this.tabsContainer.scrollWidth > this.tabsContainer.clientWidth) {
-            if (this.tabsContainer.scrollLeft == 0) {
-                this.tabsContainer.style.maskImage = `linear-gradient(to right,black 90%,transparent)`;
-            } else if (this.tabsContainer.scrollLeft + 1 >= this.tabsContainer.scrollWidth - this.tabsContainer.clientWidth) {
-                this.tabsContainer.style.maskImage = `linear-gradient(to right,transparent,black 10%)`;
+        const TOLERANCE = 10;
+        const el = this.tabsContainer;
+        if (el.scrollWidth > el.clientWidth) {
+            if (el.scrollLeft <= TOLERANCE) {
+                el.style.setProperty('--mask-left', '0%');
+                el.style.setProperty('--mask-right', '90%');
+            } else if (el.scrollLeft + TOLERANCE >= el.scrollWidth - el.clientWidth) {
+                el.style.setProperty('--mask-left', '10%');
+                el.style.setProperty('--mask-right', '100%');
             } else {
-                this.tabsContainer.style.maskImage = `linear-gradient(to right,transparent,black 10%,black 90%,transparent)`;
+                el.style.setProperty('--mask-left', '10%');
+                el.style.setProperty('--mask-right', '90%');
             }
         } else {
-            this.tabsContainer.style.maskImage = `none`;
+            el.style.setProperty('--mask-left', '0%');
+            el.style.setProperty('--mask-right', '100%');
         }
     }
 

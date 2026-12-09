@@ -17,6 +17,10 @@
     background: transparent;
 }
 
+input {
+    font-family: inherit;
+}
+
 .tabview {
     display: block;
     overflow: hidden;
@@ -301,15 +305,22 @@
     border-radius: .375rem;
     display: flex;
     align-items: center;
-    padding: 0 1rem;
+    padding: 0 .75rem;
     overflow: hidden;
 }
 
 .explorer-pathstrip-path-text {
     max-width: 100%;
-    white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+    white-space: nowrap;
+    background: none;
+    border: none;
+    color: inherit;
+    font-size: inherit;
+    padding: 0;
+    width: inherit;
+    outline: 0;
 }
 
 .explorer-pathstrip-search {
@@ -460,7 +471,7 @@ svg {
 
 .explorer-viewer-disk-item {
     display: flex;
-    width: 18rem;
+    width: 20rem;
     padding: .5rem 1rem .5rem .75rem;
     gap: .5rem;
     font-size: .825rem;
@@ -500,15 +511,16 @@ svg {
 
 .explorer-viewer-disk-total-bar {
     position: relative;
-    width: -webkit-fill-available;
-    height: 1.125rem;
-    background: #ccc;
+    width: 14.625rem;
+    height: 1rem;
+    background: #e4e4e4;
+    border: 1px solid #e4e4e4;
 }
 
 .explorer-viewer-disk-used-bar {
     position: absolute;
     width: 0;
-    background: #2da8e8;
+    background: #0067c0;
     height: -webkit-fill-available;
 }
 
@@ -597,7 +609,7 @@ svg {
 }
 
 [data-theme="dark"] .explorer-pathstrip-action:hover {
-    background: rgba(255,255,255,.1);
+    background: rgba(255, 255, 255, .1);
 }
 
 [data-theme="dark"] .explorer-sidebar-item.active {

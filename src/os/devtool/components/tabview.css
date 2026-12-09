@@ -6,6 +6,18 @@
     font-family: var(--winbows-font-default);
 }
 
+@property --mask-left {
+    syntax: "<percentage>";
+    inherits: false;
+    initial-value: 0%;
+}
+
+@property --mask-right {
+    syntax: "<percentage>";
+    inherits: false;
+    initial-value: 100%;
+}
+
 .devtool-tabview-tabs-container {
     border-bottom: 1px solid #484848;
     position: relative;
@@ -17,6 +29,9 @@
     overflow-y: hidden;
     white-space: nowrap;
     transition: mask-image .1s ease-in-out;
+    mask-image: linear-gradient(to right, transparent 0%, black var(--mask-left), black var(--mask-right), transparent 100%);
+    -webkit-mask-image: linear-gradient(to right, transparent 0%, black var(--mask-left), black var(--mask-right), transparent 100%);
+    transition: --mask-left 0.1s ease, --mask-right 0.1s ease;
 }
 
 .devtool-tabview-tabs-container::-webkit-scrollbar-thumb,

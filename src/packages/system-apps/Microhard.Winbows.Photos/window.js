@@ -1,4 +1,4 @@
-var style = document.createElement('link');
+const style = document.createElement('link');
 style.rel = 'stylesheet';
 style.type = 'text/css';
 style.href = URL.createObjectURL(new Blob([await fs.readFile(path.resolve('./window.css'))]));
@@ -24,10 +24,10 @@ function getPosition(element) {
     return { x: offset(element).left, y: offset(element).top };
 }
 
-var photoPath = process.args['path'] || '';
+let photoPath = process.args['path'] || '';
 
-var supportedExtensions = [".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".svg", ".ico"];
-var supportedMimeTypes = {
+const supportedExtensions = [".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".svg", ".ico"];
+const supportedMimeTypes = {
     'image/jpeg': 'jpg',
     'image/png': 'png',
     'image/gif': 'gif',
@@ -44,8 +44,8 @@ function mineTypeToExtension(type) {
     return '';
 }
 
-var container = document.createElement('div');
-var content = document.createElement('div');
+const container = document.createElement('div');
+const content = document.createElement('div');
 
 container.className = 'container';
 content.className = 'content';
@@ -84,7 +84,7 @@ function check() {
             const buffer = await fs.readFile(photoPath);
             const blob = new Blob([buffer]);
             const photoBlobType = mineTypeToExtension(blob ? blob.type : '');
-            const photoExtension = photoBlobType || path.extname(photoPath);
+            const photoExtension = (photoBlobType || path.extname(photoPath)).toLowerCase();
             const photoURL = URL.createObjectURL(blob);
             if (!supportedExtensions.includes(photoExtension)) {
                 resolve(chooseFile(`<div>Unsupported file type ( ${photoExtension} )</div><br>`));
@@ -103,7 +103,7 @@ await check();
 const buffer = await fs.readFile(photoPath);
 const photoBlob = new Blob([buffer]);
 const photoBlobType = mineTypeToExtension(photoBlob ? photoBlob.type : '');
-const photoExtension = photoBlobType || path.extname(photoPath);
+const photoExtension = (photoBlobType || path.extname(photoPath)).toLowerCase();
 const photoURL = URL.createObjectURL(photoBlob);
 
 var x = 0;
@@ -118,16 +118,16 @@ var animate = false;
 
 browserWindow.changeTitle(photoPath.split('/').slice(-1)[0]);
 
-var viewer = document.createElement('div');
-var viewerCanvas = document.createElement('canvas');
-var viewerActionbar = document.createElement('div');
-var viewerActionbarInfo = document.createElement('div');
-var viewerActionbarInfoResolution = document.createElement('div');
-var viewerActionbarInfoSize = document.createElement('div');
-var viewerActionbarControls = document.createElement('div');
-var viewerActionbarZoomOut = document.createElement('button');
-var viewerActionbarZoomInput = document.createElement('input')
-var viewerActionbarZoomIn = document.createElement('button');
+const viewer = document.createElement('div');
+const viewerCanvas = document.createElement('canvas');
+const viewerActionbar = document.createElement('div');
+const viewerActionbarInfo = document.createElement('div');
+const viewerActionbarInfoResolution = document.createElement('div');
+const viewerActionbarInfoSize = document.createElement('div');
+const viewerActionbarControls = document.createElement('div');
+const viewerActionbarZoomOut = document.createElement('button');
+const viewerActionbarZoomInput = document.createElement('input')
+const viewerActionbarZoomIn = document.createElement('button');
 viewer.className = 'viewer';
 viewerCanvas.className = 'viewer-canvas';
 viewerActionbar.className = 'viewer-actionbar';
