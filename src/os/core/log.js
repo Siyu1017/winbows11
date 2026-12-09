@@ -1,4 +1,5 @@
-import SystemInformation from "./sysInfo.js";
+import SystemInformation from "./sysInfo.ts";
+import raiseBSOD from "./raiseBSOD.js";
 
 const flags = {
     disableConsoleOutput: false
@@ -177,11 +178,7 @@ const Log = (function () {
         logs.push(entry);
 
         if (level === 'FATAL') {
-            // crashHandler imports Logger for its own diagnostics. Loading it here
-            // would create a boot-time ESM cycle (log -> crashHandler -> log).
-            void import('./crashHandler.js').then(({ default: crashHandler }) => {
-                crashHandler(typeof log.args[0] === 'string' ? new Error(log.args[0]) : log.args);
-            }).catch(error => console.error('Failed to load crash handler:', error));
+            raiseBSOD(typeof log.args[0] === 'string' ? new Error(log.args[0]) : log.args);
         }
 
         if (flags.disableConsoleOutput) return;

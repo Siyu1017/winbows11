@@ -1,4 +1,6 @@
-.window-toolbar, .window-content, .window {
+.window-toolbar,
+.window-content,
+.window {
     box-sizing: border-box;
     font-family: var(--winbows-font-default);
 }
@@ -248,6 +250,7 @@
     gap: .5rem;
     box-sizing: border-box;
     overflow: visible;
+    position: relative;
 }
 
 .tabview-tabstrip-tab {
@@ -267,6 +270,10 @@
     min-width: 0;
     box-sizing: border-box;
     max-width: -webkit-fill-available;
+    flex-shrink: 0;
+    touch-action: pan-y;
+    will-change: transform;
+    transition: none;
     /*
     opacity: 0;
     transform: translateY(1rem);

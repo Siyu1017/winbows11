@@ -2,9 +2,9 @@ import ModuleManager from "../../moduleManager.js";
 import { BrowserWindow } from "./browserWindow.js";
 import { EventEmitter } from "../../../shared/utils.ts";
 import pathUtils from "../../fs/path.ts";
-import { getFileURL } from "../../fs/fileUrl.ts";
-import { createSystemFS } from "../../fs/systemFs.ts";
-import appRegistry from "../appRegistry.js";
+import { createFileURL } from "../../fs/fileUrl.ts";
+import { initializeSystemFS } from "../../fs/systemFs.ts";
+import { generateAppProfile } from "../appIdentity.js";
 
 const IS_BROWSER_WINDOW = 'SM.WAPPLICATION.IS_BROWSER_WINDOW';
 const _WINDOW_CONFIG = Symbol("WINDOW_CONFIG");
@@ -19,8 +19,12 @@ const _BROWSER_WINDOW_OBJ = Symbol("BROWSER_WINDOW_OBJ");
 function register(ctx) {
     let resolve, reject, mainWindow = null;
     let fs = ctx.fs;
-    const getFs = async () => fs ??= await createSystemFS(ctx.process?.cwd?.() ?? ctx.__dirname ?? 'C:/');
-
+    const wrtLauncher = ModuleManager.get('WRTLauncher');
+    const readText = async (filePath) => {
+        const source = await wrtLauncher.readFileSource(filePath);
+        return source.code;
+    };
+    const getFs = async () => fs ??= (await initializeSystemFS()).fork(ctx.process?.cwd?.() ?? ctx.__dirname ?? 'C:/');
     const assertProcessAlive = () => {
         if (ctx.alive !== true || ctx.process?.alive !== true) {
             throw new Error('Cannot create a BrowserWindow after its process has exited');
@@ -34,7 +38,8 @@ function register(ctx) {
         })
     })
 
-    const processData = appRegistry.getInfoByPath(ctx.__filename);
+    const applicationCatalog = ModuleManager.get('ApplicationCatalog');
+    const packageInfo = ctx.packageReader ? applicationCatalog.get(ctx.packageReader.name) : applicationCatalog.findByPath(ctx.__filename);
 
     const app = {
         _cbs: {},
@@ -125,7 +130,9 @@ function register(ctx) {
             const fs = await getFs();
             const filePath = pathUtils.resolve(ctx.__dirname, path);
             const isHTML = /\.html?$/i.test(filePath);
-            const source = await fs.readFile(filePath, 'utf-8');
+            const sourceInfo = await wrtLauncher.readFileSource(filePath);
+            const source = sourceInfo.code;
+            const packageReader = sourceInfo.packageReader;
             assertProcessAlive();
 
             let code = source;
@@ -147,7 +154,7 @@ function register(ctx) {
                         let replacement = match[0];
                         if (resource && !/^(?:data:|#)/i.test(resource) && !isExternalURL(resource)) {
                             const resourcePath = resolveResourcePath(resource);
-                            try { replacement = `url("${await getFileURL(fs, resourcePath)}")`; } catch { }
+                            try { replacement = `url("${await createFileURL(fs, resourcePath)}")`; } catch { }
                         }
                         rewritten += css.slice(cursor, match.index) + replacement;
                         cursor = match.index + match[0].length;
@@ -167,7 +174,7 @@ function register(ctx) {
                             rendererExternalScripts.push(src);
                         } else {
                             const scriptPath = resolveResourcePath(src);
-                            scriptSources.push(await fs.readFile(scriptPath, 'utf-8'));
+                            scriptSources.push(await readText(scriptPath));
                         }
                     } else {
                         scriptSources.push(script.textContent || '');
@@ -189,9 +196,9 @@ function register(ctx) {
                     const stylesheetPath = resolveResourcePath(href);
                     try {
                         const style = document.createElement('style');
-                        style.textContent = await rewriteCSSURLs(await fs.readFile(stylesheetPath, 'utf-8'));
+                        style.textContent = await rewriteCSSURLs(await readText(stylesheetPath));
                         stylesheet.replaceWith(style);
-                    } catch { /* retain an intentionally external/missing stylesheet */ }
+                    } catch { }
                 }
 
                 // Stylesheets must live in the BrowserWindow Shadow Root. Styles
@@ -208,7 +215,7 @@ function register(ctx) {
                     if (!resource || isExternalURL(resource) || resource.startsWith('#')) continue;
 
                     const resourcePath = resolveResourcePath(resource);
-                    try { element.setAttribute(attribute, await getFileURL(fs, resourcePath)); } catch { }
+                    try { element.setAttribute(attribute, await createFileURL(fs, resourcePath)); } catch { }
                 }
 
                 code = scriptSources.join('\n');
@@ -219,10 +226,23 @@ function register(ctx) {
             const WRT = ModuleManager.get('WRT');
             const WindowManager = ModuleManager.get('WindowManager');
             const IconManager = ModuleManager.get('IconManager');
-            const appName = this[_WINDOW_CONFIG].appName || appRegistry.getInfoByPath(ctx.__filename)?.appName;
-            const appData = appRegistry.generateProfile(appName || '', ctx.__dirname, ctx.__filename);
+            const appName = this[_WINDOW_CONFIG].appName || packageInfo?.displayName;
+            const appData = packageInfo ? {
+                appId: packageInfo.packageName,
+                packageName: packageInfo.packageName,
+                type: 'app',
+                icon: packageInfo.iconPath,
+                basePath: packageInfo.root,
+                entryScript: packageInfo.entryPath,
+                appName: packageInfo.displayName
+            } : generateAppProfile(appName || '', ctx.__dirname, ctx.__filename);
             const icon = await IconManager.getIcon(appData);
             assertProcessAlive();
+
+            const processIcon = packageInfo?.iconPath ?? appData.icon;
+            if (processIcon && !this[_WINDOW_CONFIG].icon) {
+                this[_WINDOW_CONFIG].icon = processIcon;
+            }
 
             this[_WINDOW_CONFIG].__filename = ctx.__filename;
             if (this[_WINDOW_CONFIG].type === 'popup') {
@@ -265,8 +285,10 @@ function register(ctx) {
                 },
                 type: 'gui',
                 argv: ctx.process.argv.slice(2) || [],
-                caller: ctx.runtimeID
-            })
+                caller: ctx.runtimeId,
+                packageReader: sourceInfo.packageReader ?? undefined,
+                moduleLoader: sourceInfo.moduleLoader ?? undefined
+            });
 
             try {
                 if (Object.keys(this[_OPTIONS]?.env || {}).length > 0) {
@@ -289,14 +311,6 @@ function register(ctx) {
                 this.wrt.process.title = e.value;
                 self = true;
             })
-
-            if (processData?.icon) {
-                getFileURL(fs, processData.icon).then(url => {
-                    this.browserWindow.changeIcon(url);
-                })
-            }
-
-            //this.browserWindow.taskbarIconElement = taskbar.getIcon(appRegistry.generateProfile('', ctx.__dirname, ctx.__filename));
 
             if (mainWindow == null && this[_WINDOW_CONFIG].type === 'main-window') {
                 mainWindow = this.browserWindow;

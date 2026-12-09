@@ -100,7 +100,7 @@ export default function Taskview(icon) {
             mask.style.height = h + controlbarHeight + 'px';
             maskControlbar.style.height = controlbarHeight + 'px';
             maskControlbarInfoTitle.innerHTML = safeEscape(win.title);
-            maskControlbarInfoIcon.style.backgroundImage = `url(${win.icon})`;
+            maskControlbarInfoIcon.style.backgroundImage = `url(${win.iconUrl})`;
             mask.addEventListener('click', (e) => {
                 const IconManager = ModuleManager.get('IconManager');
                 const icon = IconManager.getIconByWinID(win.id);

@@ -208,7 +208,12 @@ export class IndexedDBDriver extends Driver {
         await done;
 
         this[_capacity].used = entries.reduce((total, entry) => total + (entry.v?.byteLength ?? 0), 0);
-        const estimate = await globalThis.navigator?.storage?.estimate?.();
+        let estimate;
+        try {
+            estimate = await globalThis.navigator?.storage?.estimate?.();
+        } catch (error) {
+            console.warn('Storage estimate failed:', error);
+        }
         this[_capacity].total = estimate?.quota;
         return { ...this[_capacity] };
     }

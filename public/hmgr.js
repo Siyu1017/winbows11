@@ -6,7 +6,7 @@
 const hardware = { NIC: true };
 const SYSTEM_PATHS = new Set([
     '/', '/index.html', '/favicon.ico', '/hmgr.js',
-    '/build.json', '/build-fetch.json', '/install.html', 
+    '/build.json', '/build-fetch.json', '/install.html',
     '/404.html'
 ]);
 
@@ -24,7 +24,7 @@ function isSystemRequest(request) {
 
     const path = getPathname(url);
     return SYSTEM_PATHS.has(path)
-        || path.startsWith('/Winbows/System/kernel/')
+        || path.startsWith('/assets/')
         || path.startsWith('/Winbows/System/styles/');
 }
 
@@ -33,13 +33,20 @@ async function broadcast(type, value) {
     clients.forEach(client => client.postMessage({ type, value }));
 }
 
-function requestDetails(request, clientId) {
+async function postMessage(clientId, type, value) {
+    const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    clients.forEach(client => client.id === clientId && client.postMessage({ type, value }));
+}
+
+async function requestDetails(request, clientId) {
     return {
         id: crypto.randomUUID(),
         url: request.url,
         method: request.method,
         destination: request.destination,
-        clientId
+        headers: [...request.headers],
+        clientId,
+        body: await request.clone().arrayBuffer()
     };
 }
 
@@ -59,27 +66,32 @@ self.addEventListener('activate', event => {
 
 self.addEventListener('fetch', event => {
     const { request, clientId } = event;
-    const details = requestDetails(request, clientId);
-    event.waitUntil(broadcast('NIC:REQUEST:SENT', details));
 
     event.respondWith((async () => {
+        const details = await requestDetails(request, clientId);
+        event.waitUntil(postMessage(clientId, 'NIC:REQUEST:SENT', details));
+
         // Never emulate an offline NIC for OS boot/navigation resources.
         if (isSystemRequest(request) || hardware.NIC) {
             try {
                 const response = await fetch(request);
-                void broadcast('NIC:REQUEST:RECEIVED', {
+                postMessage(clientId, 'NIC:REQUEST:RECEIVED', {
                     ...details,
-                    status: response.status,
+                    statusCode: response.status,
                     statusText: response.statusText,
-                    ok: response.ok
+                    ok: response.ok,
+                    responseHeaders: [...response.headers],
+                    response: await response.clone().arrayBuffer()
                 });
                 return response;
             } catch (error) {
-                void broadcast('NIC:REQUEST:RECEIVED', {
+                postMessage(clientId, 'NIC:REQUEST:RECEIVED', {
                     ...details,
-                    status: 0,
+                    statusCode: 0,
                     statusText: error instanceof Error ? error.message : 'Network error',
-                    ok: false
+                    ok: false,
+                    responseHeaders: [],
+                    response: null
                 });
                 throw error;
             }
@@ -89,7 +101,9 @@ self.addEventListener('fetch', event => {
             ...details,
             status: 0,
             statusText: 'NIC is disabled',
-            ok: false
+            ok: false,
+            responseHeaders: [],
+            response: null
         }));
         return Response.error();
     })());

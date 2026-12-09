@@ -18,7 +18,7 @@ WRT ( Winbows Node.js-like Runtime ) is where apps run on Winbows11. It provides
 - `requireAsync`
 - `module`
 - `exports`
-- `runtimeID`
+- `runtimeId`
 
 ### System APIs
 

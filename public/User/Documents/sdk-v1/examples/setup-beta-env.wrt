@@ -1,19 +1,2 @@
-const files = [
-    "./calculator.wrt",
-    "./cheapwordle.wrt",
-    "./downloadfile.wrt",
-    "./guessnumber.wrt"
-];
-
-let errors = 0;
-for (const file of files) {
-    try {
-        await fs.downloadFile(file);
-    } catch (e) {
-        console.log(e);
-        errors++;
-    }
-}
-
-process.stdout.write(`${files.length - errors}/${files.length} files downloaded successfully.`);
-process.exit();
+process.stderr.write('setup-beta-env requires an explicit system installer and is not available yet.\n');
+process.exit(1);

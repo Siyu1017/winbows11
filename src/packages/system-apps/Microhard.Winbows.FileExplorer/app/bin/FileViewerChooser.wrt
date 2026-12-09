@@ -1,0 +1,2 @@
+//! $RTH={"type":"gui"}
+"use strict";module.exports=async function(){const{app:e,BrowserWindow:t}=WApplication;let i;process.title="Open with...",e.on("ready",()=>{i=new t({width:360,height:540,x:"center",y:"center",fullscreenable:!1,resizable:!1,closable:!1,minimizable:!1,title:"Open with...",mica:!0,theme:"system"}),i.load("../dist/FileViewerChooser.js"),i.on("closed",()=>{i=null})});try{await e.executeAsync()}catch(e){console.error("App crashed:",e)}},await module.exports();

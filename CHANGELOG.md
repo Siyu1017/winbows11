@@ -2,6 +2,56 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+### Added
+
+- Added signed package support for applications and system packages, including package signing, verification, installation, and loading
+- Added Ed25519-based package signing and verification with trusted key management for system packages
+- Added a package manager with package installation, updates, removal, registration, and integrity verification
+- Added automatic provisioning and verification of bundled system packages
+- Added an application catalog for resolving applications through registered commands and URI protocols
+- Added the Microhard Store for browsing available packages, viewing installed packages, and installing applications
+- Added a binary shortcut format (WBLK) and APIs for creating, reading, and identifying shortcuts
+- Added a Properties dialog and a Copy as path action to File Explorer and Desktop context menus
+- Added a Network panel to Developer Tools for inspecting network requests and responses
+- Added a reusable virtual scrolling component with support for variable-height items
+- Added the Command Prompt system application
+- Added an application scaffolding CLI with GUI, CLI, and Rollup-based project templates
+- Added third-party license notices and license texts for production dependencies
+
+### Changed
+
+- Migrated bundled applications to the signed package architecture and reorganized application package layouts
+- Reworked the WRT runtime, launcher, and module loading system to support package-based execution and package-scoped module resolution
+- Replaced legacy application lookup and launch paths with the application catalog and package-aware execution APIs
+- Separated filesystem operations from resource URL handling
+- Centralized system filesystem initialization and legacy filesystem migration
+- Expanded the NodeFS API with additional filesystem operations, recursive directory handling, and file handle support
+- Reworked application creation tooling and package build pipelines to generate package archives, metadata, indexes, and signatures
+- Updated File Explorer, Paint, Photos, and other applications to use the revised package structure and runtime APIs
+- Updated application and WRT APIs to use the revised filesystem, resource, and package interfaces
+
+### Improved
+
+- Hardened VFS path lookup, inode validation, directory entry handling, and corruption recovery
+- Improved filesystem error reporting and NodeFS compatibility
+- Improved BrowserWindow icon resolution and tab management, including animated tab reordering
+- Improved taskbar application identity, icon management, and drag-and-drop reordering
+- Improved Desktop selection rendering and file drop handling
+- Improved Developer Tools tab scrolling and overflow indicators
+- Improved boot-time resource integrity checks and recovery of missing system resources
+- Improved crash diagnostics, bug reporting, and debug log export
+- Improved Photos file extension handling to be case-insensitive
+- Improved IndexedDB storage capacity handling when browser storage estimation fails
+- Added a fallback HMGR interface for environments without Service Worker support
+- Made package archives reproducible by using deterministic file ordering and timestamps
+
+### Removed
+
+- Removed the legacy WRT runtime implementation in favor of the new modular runtime and launcher
+- Removed obsolete bundled application resources and legacy application layouts as part of the package migration
+
 ## v1.1.0-beta.4 (2026-08-27)
 
 ### Added

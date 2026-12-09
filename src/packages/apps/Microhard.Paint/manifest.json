@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "name": "Microhard.Paint",
+  "displayName": "Paint",
+  "version": "1.0.0",
+  "description": "",
+  "author": "Microhard",
+  "type": "gui-app",
+  "entry": "app/bin/App.wrt",
+  "icon": "./favicon.ico"
+}

@@ -1,0 +1,1 @@
+const w=System.shell,s=Number(process.argv[2]||50);for(let i=0;i<s;i++){w.execCommand('C:/User/Documents/sdk-v1/examples/snippets/{DAE119C4-CDFC-4BC9-A72D-CB97F8A85990}.wrt');};

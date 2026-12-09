@@ -1,0 +1,325 @@
+//! $RTH={"type":"cli","runInBackground":false}
+// Bad Apple!! rendered with BrowserWindows.
+
+const { BrowserWindow } = WApplication;
+const JSZip = await requireAsync('./bad-apple/lib/jszip.min.js');
+
+const CONFIG = {
+    frameFile: './bad-apple/braille.zip',
+    frameEntry: 'braille.txt',
+    fps: 30,
+    cellSize: 4,
+    threshold: 0.5,
+    invert: false,
+    maxWindows: 300,
+    initialPool: 120,
+    growBatch: 24,
+    // 'stretch': fill the whole screen (ignores aspect ratio)
+    // 'cover':   keep aspect ratio, fill the screen and crop the overflow
+    // 'contain': keep aspect ratio, letterbox
+    fit: 'stretch',
+    gap: 1,
+    toolbarMinHeight: 40
+};
+
+const msPerFrame = 1000 / CONFIG.fps;
+const log = (msg) => process.stdout.write(msg + '\n');
+
+// Braille bit -> [dx, dy] inside a 2x4 cell.
+const BRAILLE_BITS = [
+    [0x01, 0, 0], [0x02, 0, 1], [0x04, 0, 2], [0x40, 0, 3],
+    [0x08, 1, 0], [0x10, 1, 1], [0x20, 1, 2], [0x80, 1, 3]
+];
+// The data set uses U+2804 as the "empty" filler character.
+const BLANK_CELL = 0x04;
+
+async function loadFrames() {
+    log('Loading frame data...');
+    const data = await fs.readFile(CONFIG.frameFile);
+    log('Unzipping frames...');
+    const zip = await JSZip.loadAsync(data);
+    const content = await zip.file(CONFIG.frameEntry).async('string');
+    const frames = content.split('\n\n').filter(frame => frame.trim().length > 0);
+    log(`Loaded ${frames.length} frames`);
+    return frames;
+}
+
+function decodeFrame(text) {
+    const lines = text.split('\n').filter(line => line.length > 0);
+    const charRows = lines.length;
+    const charCols = Math.max(...lines.map(line => [...line].length));
+    const dotW = charCols * 2;
+    const dotH = charRows * 4;
+
+    const dots = new Uint8Array(dotW * dotH);
+    for (let cy = 0; cy < charRows; cy++) {
+        const chars = [...lines[cy]];
+        for (let cx = 0; cx < chars.length; cx++) {
+            let bits = chars[cx].codePointAt(0) - 0x2800;
+            if (bits < 0 || bits > 0xff || bits === BLANK_CELL) bits = 0;
+            if (bits === 0) continue;
+            for (const [mask, dx, dy] of BRAILLE_BITS) {
+                if (bits & mask) dots[(cy * 4 + dy) * dotW + cx * 2 + dx] = 1;
+            }
+        }
+    }
+
+    const size = CONFIG.cellSize;
+    const cols = Math.ceil(dotW / size);
+    const rows = Math.ceil(dotH / size);
+    const cells = new Uint8Array(cols * rows);
+    for (let gy = 0; gy < rows; gy++) {
+        for (let gx = 0; gx < cols; gx++) {
+            let on = 0, total = 0;
+            for (let y = gy * size; y < Math.min(dotH, (gy + 1) * size); y++) {
+                for (let x = gx * size; x < Math.min(dotW, (gx + 1) * size); x++) {
+                    on += dots[y * dotW + x];
+                    total++;
+                }
+            }
+            let filled = total > 0 && on / total >= CONFIG.threshold;
+            if (CONFIG.invert) filled = !filled;
+            cells[gy * cols + gx] = filled ? 1 : 0;
+        }
+    }
+    return { cols, rows, cells };
+}
+
+function toRects({ cols, rows, cells }) {
+    const used = new Uint8Array(cells.length);
+    const isFree = (x, y) => cells[y * cols + x] === 1 && used[y * cols + x] === 0;
+    const rects = [];
+
+    for (let y = 0; y < rows; y++) {
+        for (let x = 0; x < cols; x++) {
+            if (!isFree(x, y)) continue;
+
+            let w = 1;
+            while (x + w < cols && isFree(x + w, y)) w++;
+
+            let h = 1;
+            grow: while (y + h < rows) {
+                for (let i = 0; i < w; i++) {
+                    if (!isFree(x + i, y + h)) break grow;
+                }
+                h++;
+            }
+
+            for (let yy = y; yy < y + h; yy++) {
+                for (let xx = x; xx < x + w; xx++) used[yy * cols + xx] = 1;
+            }
+            rects.push({ x, y, w, h });
+        }
+    }
+
+    if (rects.length > CONFIG.maxWindows) {
+        rects.sort((a, b) => b.w * b.h - a.w * a.h);
+        rects.length = CONFIG.maxWindows;
+    }
+    return rects;
+}
+
+const pool = [];
+let growing = null;
+
+async function createWindow() {
+    const win = new BrowserWindow({
+        title: 'Bad Apple!!',
+        width: 120,
+        height: 80,
+        minWidth: 0,
+        minHeight: 0,
+        x: -10000,
+        y: -10000,
+        resizable: false,
+        snappable: false,
+        maximizable: false,
+        minimizable: false,
+        fullscreenable: false,
+        theme: 'light'
+    });
+    const { browserWindow } = await win.expose();
+    const { container, window: frame, toolbar } = browserWindow;
+
+    frame.style.overflow = 'hidden';
+    container.style.pointerEvents = 'none';
+    container.style.display = 'none';
+
+    const entry = {
+        win,
+        browserWindow,
+        container,
+        frame,
+        toolbar,
+        visible: false,
+        x: NaN, y: NaN, w: NaN, h: NaN,
+        toolbarShown: true
+    };
+    pool.push(entry);
+    return entry;
+}
+
+async function growPool(target) {
+    target = Math.min(target, CONFIG.maxWindows);
+    while (pool.length < target) {
+        const batch = Math.min(CONFIG.growBatch, target - pool.length);
+        await Promise.all(Array.from({ length: batch }, createWindow));
+    }
+}
+
+function requestPool(target) {
+    if (growing || pool.length >= Math.min(target, CONFIG.maxWindows)) return;
+    growing = growPool(target).finally(() => { growing = null; });
+}
+
+function place(entry, x, y, w, h) {
+    if (!entry.visible) {
+        entry.container.style.display = '';
+        entry.visible = true;
+    }
+    if (entry.x !== x || entry.y !== y) {
+        entry.container.style.transition = 'none';
+        entry.container.style.opacity = '1';
+        entry.container.style.transform = `translate(${x}px,${y}px)`;
+        entry.x = x;
+        entry.y = y;
+    }
+    if (entry.w !== w || entry.h !== h) {
+        entry.frame.style.width = w + 'px';
+        entry.frame.style.height = h + 'px';
+        entry.w = w;
+        entry.h = h;
+
+        const showToolbar = h >= CONFIG.toolbarMinHeight;
+        if (showToolbar !== entry.toolbarShown) {
+            entry.toolbar.style.display = showToolbar ? '' : 'none';
+            entry.toolbarShown = showToolbar;
+        }
+    }
+}
+
+function hide(entry) {
+    if (!entry.visible) return;
+    entry.container.style.display = 'none';
+    entry.visible = false;
+}
+
+const screenProbe = (() => {
+    const root = document.querySelector('.root') ?? document.body;
+    const probe = document.createElement('div');
+    probe.style.cssText = [
+        'position:absolute',
+        'left:0',
+        'top:0',
+        'visibility:hidden',
+        'pointer-events:none',
+        'width:var(--viewport-width)',
+        'height:calc(var(--viewport-height) - var(--taskbar-height, 3rem))'
+    ].join(';');
+    root.appendChild(probe);
+    return probe;
+})();
+
+function getScreenArea() {
+    return {
+        width: screenProbe.offsetWidth || window.innerWidth,
+        height: screenProbe.offsetHeight || window.innerHeight - 48
+    };
+}
+
+function getLayout(cols, rows) {
+    const { width: areaW, height: areaH } = getScreenArea();
+    let unitX = areaW / cols;
+    let unitY = areaH / rows;
+    if (CONFIG.fit === 'contain') {
+        unitX = unitY = Math.min(unitX, unitY);
+    } else if (CONFIG.fit === 'cover') {
+        unitX = unitY = Math.max(unitX, unitY);
+    }
+    return {
+        unitX,
+        unitY,
+        offsetX: (areaW - cols * unitX) / 2,
+        offsetY: (areaH - rows * unitY) / 2,
+        areaW,
+        areaH
+    };
+}
+
+function renderFrame(text) {
+    const grid = decodeFrame(text);
+    const rects = toRects(grid);
+    const { unitX, unitY, offsetX, offsetY, areaW, areaH } = getLayout(grid.cols, grid.rows);
+    const gap = CONFIG.gap;
+
+    requestPool(rects.length);
+
+    const count = Math.min(rects.length, pool.length);
+    let used = 0;
+    for (let i = 0; i < count; i++) {
+        const r = rects[i];
+        // Clip to the screen so 'cover' mode never spills outside.
+        const left = Math.max(0, Math.round(offsetX + r.x * unitX));
+        const top = Math.max(0, Math.round(offsetY + r.y * unitY));
+        const right = Math.min(areaW, Math.round(offsetX + (r.x + r.w) * unitX));
+        const bottom = Math.min(areaH, Math.round(offsetY + (r.y + r.h) * unitY));
+        const w = right - left - gap;
+        const h = bottom - top - gap;
+        if (w < 1 || h < 1) continue;
+        place(pool[used++], left, top, w, h);
+    }
+    for (let i = used; i < pool.length; i++) hide(pool[i]);
+    for (let i = count; i < pool.length; i++) hide(pool[i]);
+
+    return rects.length;
+}
+
+function play(frames) {
+    return new Promise(resolve => {
+        const start = performance.now();
+        let last = -1;
+        let peak = 0;
+
+        const tick = () => {
+            const index = Math.floor((performance.now() - start) / msPerFrame);
+            if (index >= frames.length) {
+                resolve(peak);
+                return;
+            }
+            if (index !== last) {
+                last = index;
+                peak = Math.max(peak, renderFrame(frames[index]));
+                if (index % CONFIG.fps === 0) {
+                    const sec = (index / CONFIG.fps).toFixed(0).padStart(3, ' ');
+                    process.stdout.write(`\r${sec}s  frame ${index}/${frames.length}  windows ${pool.length}   `);
+                }
+            }
+            requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+    });
+}
+
+try {
+    const frames = await loadFrames();
+
+    log(`Creating ${CONFIG.initialPool} windows...`);
+    await growPool(CONFIG.initialPool);
+    await new Promise(r => setTimeout(r, 300));
+
+    log('Playing...');
+    const peak = await play(frames);
+    log(`\nDone. Peak rectangles per frame: ${peak}, windows used: ${pool.length}`);
+
+    if (growing) await growing;
+    screenProbe.remove();
+    pool.forEach(entry => entry.browserWindow.close());
+    await new Promise(r => setTimeout(r, 300));
+    process.exit(0);
+} catch (e) {
+    console.error(e);
+    process.stdout.write(`Error: ${e?.message ?? e}\n`);
+    screenProbe.remove();
+    pool.forEach(entry => entry.browserWindow.close());
+    process.exit(1);
+}

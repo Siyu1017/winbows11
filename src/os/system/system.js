@@ -3,17 +3,20 @@ import ModuleManager from "../moduleManager.js";
 import appRegistry from "./appRegistry.js";
 import { commandRegistry } from "./shell/commandRegistry.js";
 import { ShellInstance } from "./shell/shell.js";
-import { getMountedSystemFS } from "../fs/systemFs.ts";
+import { enumerateVolumes, getSystemFS } from "../fs/systemFs.ts";
 import ThemeManager from "./themeManager.js";
 import rom from "../core/rom.js";
-import { tasklist } from "../kernel/wrt/core.js";
+// import { tasklist } from "../kernel/wrt/wrt.ts";
 import initializeExplorer from "../explorer/explorer.wrt";
-import SystemInformation from "../core/sysInfo.js";
+import SystemInformation from "../core/sysInfo.ts";
 import Logger from "../core/log.js";
 import timer, { getDuration, marks } from "../core/timer.js";
 import fileViewers from "./fileViewer.js";
 import fileIcons from "./fileIcon.js";
 import { loading, winbowsIcon } from "../core/viewport.js";
+import { createApplicationCatalogAPI } from "../packages/applicationCatalog.ts";
+import path from "../fs/path.ts"
+import { Link } from "./link/index.ts";
 
 async function init() {
     try {
@@ -27,7 +30,7 @@ async function init() {
         })();
     }
 
-    loading.textWithProgress('Initializing System...', 12);
+    loading.textWithProgress('Initializing System...', 45);
 
     const logger = new Logger({
         module: 'System'
@@ -36,10 +39,22 @@ async function init() {
     timer.groupEnd();
     timer.group('System');
 
+    function pickMethods(object, methods) {
+        return Object.fromEntries(methods.map(name => [name, object[name].bind(object)]));
+    }
+
     const WApplication = (await import('./WApplication/WApplication.js')).default;
-    const fs = getMountedSystemFS();
+    const tasklist = ModuleManager.get('tasklist');
+    const fs = getSystemFS();
+    const applicationCatalog = ModuleManager.get('ApplicationCatalog');
     const System = {};
-    System.appRegistry = appRegistry;
+
+    const PackageManager = ModuleManager.get('PackageManager');
+    const WrtPackageManager = pickMethods(PackageManager, ['install', 'update', 'uninstall', 'has', 'get', 'list']);
+    const ApplicationCatalog = ModuleManager.get('ApplicationCatalog');
+    const wrtApplicationCatalog = pickMethods(ApplicationCatalog, ['refresh'])
+
+    System.applications = createApplicationCatalogAPI(applicationCatalog);
     System.commandRegistry = commandRegistry;
     System.WinUI = WinUI;
     System.WApplication = '';
@@ -50,36 +65,22 @@ async function init() {
     System.information = SystemInformation;
     System.fileViewers = fileViewers;
     System.fileIcons = fileIcons;
+    System.storage = Object.freeze({ enumerateVolumes });
+    System.Link = Link;
 
     const _WRT = ModuleManager.get('WRT');
     ModuleManager.update('WRT', class extends _WRT {
-        constructor(options) {
+        constructor(options = {}) {
             super(options);
 
-            this.mountAPI({
-                name: 'appRegistry',
-                api: appRegistry
-            });
-            this.mountAPI({
-                name: 'ShellInstance',
-                api: ShellInstance
-            });
-            this.mountAPI({
-                name: 'WinUI',
-                api: WinUI
-            });
-            this.mountAPI({
-                name: 'tasklist',
-                api: System.tasklist
-            })
-            this.mountAPI({
-                name: 'WApplication',
-                api: WApplication.register(this)
-            })
-            this.mountAPI({
-                name: 'System',
-                api: System
-            });
+            this.mountAPI({ name: 'appRegistry', api: appRegistry });
+            this.mountAPI({ name: 'ShellInstance', api: ShellInstance });
+            this.mountAPI({ name: 'WinUI', api: WinUI });
+            this.mountAPI({ name: 'tasklist', api: System.tasklist });
+            this.mountAPI({ name: 'WApplication', api: WApplication.register(this) });
+            this.mountAPI({ name: 'System', api: System });
+            this.mountAPI({ name: 'PackageManager', api: WrtPackageManager });
+            this.mountAPI({ name: 'ApplicationCatalog', api: wrtApplicationCatalog })
         }
     }, 'system');
     const WRT = ModuleManager.get('WRT');

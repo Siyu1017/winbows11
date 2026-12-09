@@ -63,6 +63,38 @@ if ('serviceWorker' in navigator) {
             await window.HMGR.getState();
         })
         .catch(error => console.error('[HMGR] registration failed:', error));
+} else {
+    window.HMGR = {
+        get state() {
+            console.warn('HMGR is not available in the current environment.');
+            return {};
+        },
+        on(eventName, callback) {
+            console.warn('HMGR is not available in the current environment.');
+            return () => window.HMGR.off(eventName, callback);
+        },
+        off(eventName, callback) {
+            console.warn('HMGR is not available in the current environment.');
+        },
+        emit() {
+            console.warn('HMGR is not available in the current environment.');
+        },
+        async setHardware(name, enabled) {
+            console.warn('HMGR is not available in the current environment.');
+            return false;
+        },
+        enable(name) {
+            console.warn('HMGR is not available in the current environment.');
+            return false;
+        },
+        disable(name) {
+            console.warn('HMGR is not available in the current environment.');
+            return false;
+        },
+        getState() {
+            console.warn('HMGR is not available in the current environment.');
+        }
+    };
 }
 
 Date.prototype.format = function (fmt) { var o = { "M+": this.getMonth() + 1, "d+": this.getDate(), "h+": this.getHours(), "m+": this.getMinutes(), "s+": this.getSeconds(), "q+": Math.floor((this.getMonth() + 3) / 3), "S": this.getMilliseconds() }; if (/(y+)/.test(fmt)) { fmt = fmt.replace(RegExp.$1, (this.getFullYear() + "").substr(4 - RegExp.$1.length)); } for (var k in o) { if (new RegExp("(" + k + ")").test(fmt)) { fmt = fmt.replace(RegExp.$1, (RegExp.$1.length == 1) ? (o[k]) : (("00" + o[k]).substr(("" + o[k]).length))); } } return fmt; }
@@ -305,7 +337,7 @@ Object.defineProperty(window.modes, 'dev', {
             document.body.style.backgroundPosition = 'center';
             document.body.style.backgroundSize = 'cover';
             document.body.style.backgroundRepeat = 'no-repeat';
-            document.body.style.backgroundImage = 'url(./Winbows/bg/img-low-quality.jpg)';
+            document.body.style.backgroundImage = 'url(./Winbows/Web/Wallpaper/img-low-quality.jpg)';
 
             var clicked = false;
             confirmCancel.addEventListener('click', () => {

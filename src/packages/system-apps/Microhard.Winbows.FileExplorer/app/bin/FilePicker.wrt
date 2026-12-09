@@ -1,0 +1,2 @@
+//! $RTH={"type":"gui"}
+"use strict";module.exports=async function(){const{app:e,BrowserWindow:i}=WApplication;let o;process.title="Choose File",e.on("ready",()=>{o=new i({x:0,y:0,width:640,height:450,fullscreenable:!1,maximizable:!1,minimizable:!1,snappable:!1,title:"Choose File..."},{env:{pipe:process.env.pipe}}),o.load("../dist/FilePicker.js"),o.on("closed",()=>{o=null})});try{await e.executeAsync()}catch(e){console.error("App crashed:",e)}},await module.exports();

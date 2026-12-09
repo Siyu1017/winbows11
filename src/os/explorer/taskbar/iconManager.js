@@ -1,5 +1,5 @@
-import { getMountedSystemFS } from "../../fs/systemFs.ts";
-import { getFileURL } from "../../fs/fileUrl.ts";
+import { getSystemFS } from "../../fs/systemFs.ts";
+import { createFileURL } from "../../fs/fileUrl.ts";
 import { AnimationEngine } from "../../../shared/animationEngine.js";
 import { EventEmitter, getPosition, safeEscape } from "../../../shared/utils.ts";
 import { fallbackImage } from "../../core/fallback.js";
@@ -12,42 +12,41 @@ import Taskview from "./taskview.js";
 export default async function IconManager({ taskbarIconsApps, taskbarIconsItems, taskbarIcons }) {
     timer.group('Icon Manager');
 
-    const fs = getMountedSystemFS();
+    const fs = getSystemFS();
     const System = ModuleManager.get('System');
-    //const BrowserWindow = ModuleManager.get('BrowserWindow')
-    const appRegistry = System.appRegistry;
+    const applicationCatalog = ModuleManager.get('ApplicationCatalog');
+    const wrtLauncher = ModuleManager.get('WRTLauncher');
     const systemItemOptions = {
         start: {
             display: true,
             icon: {
-                light: 'C:/Winbows/icons/applications/tools/start.ico',
-                dark: 'C:/Winbows/icons/applications/tools/start2.ico'
+                light: 'C:/Winbows/System32/icons/applications/start.ico',
+                dark: 'C:/Winbows/System32/icons/applications/start2.ico'
             },
             handler: StartMenu
         },
         search: {
             display: false,
             icon: {
-                light: 'C:/Winbows/icons/applications/tools/search.ico',
-                dark: 'C:/Winbows/icons/applications/tools/search2.ico'
+                light: 'C:/Winbows/System32/icons/applications/search.ico',
+                dark: 'C:/Winbows/System32/icons/applications/search2.ico'
             }
         },
         taskview: {
             display: true,
             icon: {
-                light: 'C:/Winbows/icons/applications/tools/taskview.ico',
-                dark: 'C:/Winbows/icons/applications/tools/taskview2.ico'
+                light: 'C:/Winbows/System32/icons/applications/taskview.ico',
+                dark: 'C:/Winbows/System32/icons/applications/taskview2.ico'
             },
             handler: Taskview
         },
         widgets: {
             display: false,
-            icon: 'C:/Winbows/icons/applications/tools/widgets.ico'
+            icon: 'C:/Winbows/System32/icons/applications/widgets.ico'
         }
     }
-    const pinnedIcons = [
-        'explorer', 'edge', 'store', 'cmd'
-    ]
+    const pinnedCommands = ['explorer', 'edge', 'store', 'cmd'];
+    const pinnedIcons = [];
 
     const downEvts = ["mousedown", "touchstart", "pointerdown"];
     const thumbnailContainer = document.createElement("div");
@@ -92,10 +91,10 @@ export default async function IconManager({ taskbarIconsApps, taskbarIconsItems,
         thumbnailBar.appendChild(thumbnailCloseButton);
 
         // Thumbnail info
-        if (app.icon.startsWith('blob:')) {
+        if (app.icon.startsWith('blob:') || app.icon.startsWith('data:')) {
             thumbnailIcon.style.backgroundImage = `url(${app.icon})`;
         } else {
-            getFileURL(fs, app.icon).then(url => {
+            createFileURL(fs, app.icon).then(url => {
                 thumbnailIcon.style.backgroundImage = `url(${url})`;
             }).catch(e => {
                 thumbnailIcon.style.backgroundImage = `url(${fallbackImage})`;
@@ -149,7 +148,7 @@ export default async function IconManager({ taskbarIconsApps, taskbarIconsItems,
         if (left < 8) {
             left = 8;
         } else if (left + thumbnailContainer.offsetWidth > viewport.width - 8) {
-            left = viewport.height - thumbnailContainer.offsetWidth - 8;
+            left = viewport.width - thumbnailContainer.offsetWidth - 8;
         }
         thumbnailContainer.style.left = left + "px";
     }
@@ -213,6 +212,7 @@ export default async function IconManager({ taskbarIconsApps, taskbarIconsItems,
 
     let selectedItem = null;
     let initialPointerPos = null;
+    let initialOffset = 0;
     let isReordering = false;
 
     function updateAppIconPositions(draggedIcon = null) {
@@ -231,16 +231,20 @@ export default async function IconManager({ taskbarIconsApps, taskbarIconsItems,
     }
 
     document.addEventListener('pointermove', (e) => {
-        if (!initialPointerPos || !selectedItem) return;
+        if (!initialPointerPos || !selectedItem) return isReordering = false;
         const containerPos = getPosition(taskbarIconsApps);
-        const pointerDelta = e.clientX - initialPointerPos.x;
-        isReordering = true;
+        const containerX = containerPos.x + initialOffset;
+        const pointerDelta = Math.sqrt(Math.pow(e.clientX - initialPointerPos.x, 2) + Math.pow(e.clientY - initialPointerPos.y, 2));
 
-        // if (Math.abs(pointerDelta) < 4) return;
+        if (Math.abs(pointerDelta) < 4) {
+            return isReordering = false;
+        }
+
+        isReordering = true;
 
         const minCenter = ICON_SIZE / 2;
         const maxCenter = taskbarIconsApps.offsetWidth - ICON_SIZE / 2;
-        const pointerX = Math.min(Math.max(e.clientX - containerPos.x, minCenter), maxCenter);
+        const pointerX = Math.min(Math.max(e.clientX - containerX, minCenter), maxCenter);
         const targetIndex = Math.min(
             Math.max(Math.floor((pointerX + ICON_GAP / 2) / (ICON_SIZE + ICON_GAP)), 0),
             appIcons.length - 1
@@ -254,16 +258,28 @@ export default async function IconManager({ taskbarIconsApps, taskbarIconsItems,
     document.addEventListener('pointerup', (e) => {
         if (selectedItem) {
             if (isReordering) {
-                e.preventDefault();
+                e.cancelable && e.preventDefault();
                 selectedItem.suppressNextClick = true;
             }
             selectedItem.iconEl.setAttribute('data-dragging', 'false');
             selectedItem.setDragging(false);
         }
         initialPointerPos = null;
+        initialOffset = 0;
         selectedItem = null;
         isReordering = false;
-    })
+    }, { passive: false });
+
+    document.addEventListener('pointercancel', (e) => {
+        if (selectedItem) {
+            selectedItem.iconEl.setAttribute('data-dragging', 'false');
+            selectedItem.setDragging(false);
+        }
+        initialPointerPos = null;
+        initialOffset = 0;
+        selectedItem = null;
+        isReordering = false;
+    });
 
     class Icon extends EventEmitter {
         static apps_idx = 0;
@@ -282,7 +298,7 @@ export default async function IconManager({ taskbarIconsApps, taskbarIconsItems,
                 active: iconData.status?.active || false,   // Show window once status.active is true
                 focused: iconData.status?.focused || false  // Show window on the top once status.focused is true
             }
-            this.target = this.type === 'app' ? iconData.target : null;
+            this.command = this.type === 'app' ? iconData.command ?? null : null;
 
             // data-show -> status.active
             // data-focused -> status.focused
@@ -333,9 +349,13 @@ export default async function IconManager({ taskbarIconsApps, taskbarIconsItems,
                 }
                 selectedItem = this;
                 this.imageAnimation.cancel();
-                this.imageAnimation.animate({
-                    to: { scaleX: 0.8, scaleY: 0.8, x: 0, y: 0 },
-                    profile: 'taskbar-icon-generic'
+
+                // rAF makes it work on the mysterious Safari...
+                requestAnimationFrame(() => {
+                    if (this.type === 'app') {
+                        initialOffset = e.clientX - getPosition(this.iconEl).x - ICON_SIZE / 2;
+                    }
+                    this.imageAnimation.animate({ to: { scaleX: 0.8, scaleY: 0.8, x: 0, y: 0 }, profile: 'taskbar-icon-generic' });
                 });
             })
 
@@ -361,14 +381,18 @@ export default async function IconManager({ taskbarIconsApps, taskbarIconsItems,
                 return;
             } else {
                 this.iconEl.setAttribute('data-openable', true);
-
-                this.iconEl.addEventListener('click', (e) => {
+                this.iconEl.addEventListener('click', async () => {
                     if (this.suppressNextClick) {
                         this.suppressNextClick = false;
                         return;
                     }
                     if (this.status.enabled == false) {
-                        System.shell.execCommand(`"${this.target}"`);
+                        if (!this.command) return;
+                        try {
+                            await System.shell.execCommand(this.command);
+                        } catch (error) {
+                            console.error(`Failed to launch command: ${this.command}`, error);
+                        }
                         return;
                     }
 
@@ -379,8 +403,8 @@ export default async function IconManager({ taskbarIconsApps, taskbarIconsItems,
                         return;
                     }
 
-                    if (lastClickedIconId == this.owner) {
-                        if (this.status.active == true) {
+                    if (lastClickedIconId === this.owner) {
+                        if (this.status.active === true) {
                             this.playToggleAnimation('hide');
                             this.hide(Object.keys(this.windows)[0]);
                         } else {
@@ -630,10 +654,10 @@ export default async function IconManager({ taskbarIconsApps, taskbarIconsItems,
         try {
             const icon = systemItemOptions[key].icon;
             if (typeof icon === 'string') {
-                systemItemOptions[key].icon = await getFileURL(fs, icon);
+                systemItemOptions[key].icon = await createFileURL(fs, icon);
             } else {
                 for (const theme of Object.keys(icon)) {
-                    systemItemOptions[key].icon[theme] = await getFileURL(fs, icon[theme]);
+                    systemItemOptions[key].icon[theme] = await createFileURL(fs, icon[theme]);
                 }
             }
         } catch (e) {
@@ -641,14 +665,26 @@ export default async function IconManager({ taskbarIconsApps, taskbarIconsItems,
         }
     }
 
-    for (let i = 0; i < pinnedIcons.length; i++) {
-        const appData = appRegistry.getInfoByName(pinnedIcons[i]);
-        pinnedIcons[i] = appRegistry.generateProfile(appData.appName, appData.basePath, appData.entryScript);
-        try {
-            pinnedIcons[i].preloadedIcon = await getFileURL(fs, pinnedIcons[i].icon);
-        } catch (e) {
-            pinnedIcons[i].preloadedIcon = fallbackImage;
+    for (const command of pinnedCommands) {
+        const app = applicationCatalog.resolveCommand(command);
+        if (!app) {
+            console.warn(`Pinned application command is not registered: ${command}`);
+            continue;
         }
+        const pinned = {
+            appId: app.packageName,
+            command,
+            icon: app.iconPath,
+            preloadedIcon: fallbackImage
+        };
+
+        try {
+            pinned.preloadedIcon = await createFileURL(fs, app.iconPath);
+        } catch (error) {
+            console.error(`Failed to load icon for ${command}`, error);
+        }
+
+        pinnedIcons.push(pinned);
     }
 
     async function init() {
@@ -683,7 +719,7 @@ export default async function IconManager({ taskbarIconsApps, taskbarIconsItems,
                 type: 'app',
                 owner: pinnedIcons[i].appId,
                 icon: pinnedIcons[i].preloadedIcon,
-                target: pinnedIcons[i].entryScript
+                command: pinnedIcons[i].command
             });
             await delay(50);
         }
@@ -707,7 +743,7 @@ export default async function IconManager({ taskbarIconsApps, taskbarIconsItems,
 
         try {
             if (icon.toUpperCase().startsWith('C:/')) {
-                icon = await getFileURL(fs, icon);
+                icon = await createFileURL(fs, icon);
             }
         } catch (e) {
             eventEmitter._emit('error', e);

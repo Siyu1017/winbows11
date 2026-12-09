@@ -1,13 +1,13 @@
-import SystemInformation from "../core/sysInfo.js";
-import { WRT as _WRT, tasklist } from "./wrt/core.js";
-import { EventEmitter, getJsonFromURL, randomID } from "../../shared/utils.ts";
+import SystemInformation from "../core/sysInfo.ts";
+import { EventEmitter, randomID } from "../../shared/utils.ts";
 import initializeSystem from "../system/system.js";
-import crashHandler from "../core/crashHandler.js";
+import raiseBSOD from "../core/raiseBSOD.js";
 import ModuleManager from "../moduleManager.js";
 import Logger from "../core/log.js";
 import timer from "../core/timer.js";
 import { winbowsIcon } from "../core/viewport.js";
-import options from "../core/options.js";
+import options from "../core/options.ts";
+import initializeWRT from "./wrt/wrt.ts";
 
 async function main() {
     // TODO: i18n
@@ -15,29 +15,19 @@ async function main() {
     const logger = new Logger({
         module: 'Kernel'
     })
-    timer.mark('Boot');
+    timer.groupEnd('Boot');
     timer.group('Kernel');
-
-    // nd => no devtool flag
-    const params = getJsonFromURL()
-    if (
-        !!!params['no-stretch'] &&
-        !!!params['no-devtool'] &&
-        (SystemInformation.mode == 'development' || params['dev'] || params['devtool'])
-    ) {
-        const Devtool = (await import("../devtool/devtool.js")).default;
-        const { devtool } = Devtool();
-
-        // Welcome message
-        devtool.console.log(`%cWelcome to Winbows11\n%cGithub: Siyu1017/winbows11`, 'font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen-Sans, Ubuntu, Cantarell, "Helvetica Neue", sans-serif;background-image: linear-gradient(to right, rgba(71, 202, 250, 255), rgba(3, 124, 213, 255));-webkit-text-fill-color: #0000;background-clip: text;-webkit-background-clip: text;font-weight: 500;font-size: 4rem;', 'background:rgb(24,24,24);color:#fff;border-radius:.5rem;padding: .5rem 1rem;font-size: 1rem;display: inline-block;font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen-Sans, Ubuntu, Cantarell, "Helvetica Neue", sans-serif;');
-    }
 
     logger.info('Initializing kernel...');
     logger.debug(`System Information:\nBuild ID: ${SystemInformation.buildId}\nLocal Build ID: ${SystemInformation.localBuildId}\nWinbows Version: ${SystemInformation.version}\nMode: ${SystemInformation.mode}`);
 
+    initializeWRT();
+    const _WRT = ModuleManager.get('WRT');
+    const tasklist = ModuleManager.get('tasklist');
+
     const IPCManager = new ((() => {
         const pipes = new Map();        // PipeName -> Pipe Server ( Pipe )
-        const runtimeIDs = new Map();   // RuntimeID -> IPC Object
+        const runtimeIds = new Map();   // RuntimeID -> IPC Object
 
         /**
          * @typedef {Object} PipeData
@@ -264,22 +254,22 @@ async function main() {
 
         // IPC API for WRT
         class IPC {
-            constructor(runtimeID) {
-                if (runtimeIDs.has(runtimeID)) {
-                    const err = new Error(`Runtime ${runtimeID} already exists`);
+            constructor(runtimeId) {
+                if (runtimeIds.has(runtimeId)) {
+                    const err = new Error(`Runtime ${runtimeId} already exists`);
                     logger.error(err);
-                    return crashHandler(err);
+                    return raiseBSOD(err);
                 }
 
-                this.runtimeID = runtimeID;
+                this.runtimeId = runtimeId;
                 this.servers = [];
                 this.clients = [];
-                runtimeIDs.set(runtimeID, this);
+                runtimeIds.set(runtimeId, this);
             }
 
             // Server side
             listen(pipeName) {
-                const pipe = new Pipe(pipeName, this.runtimeID);
+                const pipe = new Pipe(pipeName, this.runtimeId);
 
                 this.servers.push(pipe);
                 pipe.on('close', () => {
@@ -294,7 +284,7 @@ async function main() {
                 const server = pipes.get(pipeName);
                 if (!server) throw new Error(`Pipe ${pipeName} not found`);
 
-                const client = new PipeClient(server, this.runtimeID);
+                const client = new PipeClient(server, this.runtimeId);
                 this.clients.push(client);
                 client.on('close', () => {
                     this.clients = this.clients.filter(c => c !== client);
@@ -315,7 +305,7 @@ async function main() {
                 this.servers.forEach((server) => {
                     server.close();
                 });
-                runtimeIDs.delete(this.runtimeID);
+                runtimeIds.delete(this.runtimeId);
             }
         }
 
@@ -325,8 +315,8 @@ async function main() {
                 super();
             }
 
-            request(runtimeID) {
-                return new IPC(runtimeID)
+            request(runtimeId) {
+                return new IPC(runtimeId)
             }
 
             pipes() {
@@ -337,8 +327,8 @@ async function main() {
                 return pipes.get(pipeName);
             }
 
-            close(runtimeID) {
-                runtimeIDs.get(runtimeID)?.close();
+            close(runtimeId) {
+                runtimeIds.get(runtimeId)?.close();
             }
         }
     })());
@@ -351,7 +341,7 @@ async function main() {
 
             this.mountAPI({
                 name: 'IPC',
-                api: IPCManager.request(this.runtimeID)
+                api: IPCManager.request(this.runtimeId)
             });
             /*
             this.mountAPI({
@@ -360,7 +350,7 @@ async function main() {
             });*/
 
             this.process.on('exit', () => {
-                IPCManager.close(this.runtimeID);
+                IPCManager.close(this.runtimeId);
             })
         }
     }, 'kernel');
@@ -377,7 +367,7 @@ async function main() {
     });
     pseudoProcess.process.title = 'Winbows NT Kernel';
     pseudoProcess.process.on('exit', (code) => {
-        crashHandler(new Error(`Kernel process exited with code ${code}`));
+        raiseBSOD(new Error(`Kernel process exited with code ${code}`));
     })
     pseudoProcess.main();
 
@@ -386,7 +376,7 @@ async function main() {
     logger.info("Kernel initialized");
     timer.mark('Kernel process');
 
-    initializeSystem();
+    await initializeSystem();
 }
 
 export default main;

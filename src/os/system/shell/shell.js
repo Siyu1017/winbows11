@@ -1,12 +1,10 @@
-import minimistJs from "../../../lib/minimist.js/index.js";
+import minimist from "minimist";
 import fsUtils from "../../fs/path.ts";
-import { getMountedSystemFS } from "../../fs/systemFs.ts";
-import { setNodeFSCwd } from "../../fs/nodeFs.ts";
+import { getSystemFS } from "../../fs/systemFs.ts";
 import { commandRegistry } from "./commandRegistry.js";
 import stdio from "../../lib/stdio.ts";
 import { EventEmitter, randomID } from "../../../shared/utils.ts";
 import { generateEnv } from "../../kernel/wrt/process.ts";
-import appRegistry from "../appRegistry.js";
 import ModuleManager from "../../moduleManager.js";
 import { CommandParseError, expandEnvironmentVariables, parseCommandLine } from './commandParser.js';
 
@@ -44,7 +42,7 @@ export class ShellInstance extends EventEmitter {
         this.active = true;
         this._pendingDispose = false;
         this._exitCode = 0;
-        this.fs = getMountedSystemFS(initialCwd);
+        this.fs = getSystemFS().fork(initialCwd);
         this.id = randomID(24);
 
         this.process.on('exit', (code) => {
@@ -69,15 +67,15 @@ export class ShellInstance extends EventEmitter {
         const start = performance.now();
         if (!wrt.runInBackground && !this.isTTY) {
             const System = ModuleManager.get('System');
-            const WRT = ModuleManager.get('WRT');
+            const wrtLauncher = ModuleManager.get('WRTLauncher');
             const pipeName = `system://shell-service/` + randomID(64);
             const ipc = System.processAPIs.IPC.listen(pipeName);
-            const data = appRegistry.getInfo('cmd');
-            const cmdWRT = new WRT({
-                code: await this.fs.readFile(data.entryScript, 'utf-8'),
-                __filename: data.entryScript
-                // token: token
-            });
+
+            if (!wrtLauncher) {
+                throw new Error('WRTLauncher is not registered');
+            }
+
+            const { runtime: cmdWRT } = await wrtLauncher.createPackage('Microhard.Winbows.CommandPrompt');
             cmdWRT.process.env.pipe = pipeName;
             cmdWRT.main();
 
@@ -152,7 +150,7 @@ export class ShellInstance extends EventEmitter {
         const { disk, path } = fsUtils.parsePath(fullPath);
         this.root = (disk || 'C').toUpperCase() + ':/';
         this.pwd = fsUtils.toDirFormat(path);
-        setNodeFSCwd(this.fs, this.getPwd());
+        this.fs.setCwd(this.getPwd());
         this.process.chdir(this.getPwd());
     }
 
@@ -285,12 +283,17 @@ export class ShellInstance extends EventEmitter {
             if (shell.getEnv('CMD_DELAYED_EXPANSION') !== '1') return expanded;
             return expanded.replace(/!([^!]+)!/g, (match, name) => shell.getEnv(name) ?? match);
         });
-        const argv = minimistJs(argsArr);
+        const argv = minimist(argsArr);
         const cmdName = argv._[0];
         const args = argv._.slice(1);
         const commandInfo = commandRegistry.get(String(cmdName).toLowerCase());
         const handler = commandInfo?.handler;
-        const WRT = ModuleManager.get('WRT');
+
+        const applicationCatalog = ModuleManager.get("ApplicationCatalog");
+        const wrtLauncher = ModuleManager.get('WRTLauncher');
+        if (!wrtLauncher) {
+            throw new Error('WRTLauncher is not registered');
+        }
 
         if (handler) {
             if (args.includes('/?')) {
@@ -313,23 +316,31 @@ export class ShellInstance extends EventEmitter {
         if (/.+\.(wrt|wbsf|js)$/i.test(cmdName)) {
             path = fsUtils.resolveEnvPath(cmdName);
             path = fsUtils.resolve(fsUtils.normalize(shell.root + shell.pwd), path);
-            const code = await shell.fs.readFile(path, 'utf-8');
+
             if (cmdName.toLowerCase().endsWith('wbsf')) {
-                wrt = new WRT({ code: '', __filename: path, argv: programArgv });
+                const code = await shell.fs.readFile(path, 'utf-8');
+                wrt = wrtLauncher.createSource({
+                    code: '',
+                    filename: path,
+                    argv: programArgv
+                });
+
                 const shell = new ShellInstance(wrt.process);
                 for (const line of code.split('\n')) {
                     await shell.execCommand(line);
                 }
-            } else if (code) wrt = new WRT({ code, __filename: path, argv: programArgv });
-        } else {
-            const app = appRegistry.getInfo(cmdName);
-            if (app?.entryScript) {
-                path = app.entryScript;
-                wrt = new WRT({
-                    code: await shell.fs.readFile(path, 'utf-8'),
-                    __filename: path,
+            } else {
+                wrt = await wrtLauncher.createFile(path, {
                     argv: programArgv
                 });
+            }
+        } else {
+            const app = applicationCatalog.resolveCommand(cmdName);
+            if (app) {
+                const result = await wrtLauncher.createPackage(app.packageName, {
+                    argv: programArgv
+                });
+                wrt = result.runtime;
             }
         }
         if (!wrt) {

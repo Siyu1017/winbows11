@@ -1,0 +1,32 @@
+[
+    {
+        "title": "Desktop",
+        "path": "C:/User/Desktop",
+        "icon": "./desktop.ico"
+    },
+    {
+        "title": "Downloads",
+        "path": "C:/User/Downloads",
+        "icon": "./downloads.ico"
+    },
+    {
+        "title": "Documents",
+        "path": "C:/User/Documents",
+        "icon": "./documents.ico"
+    },
+    {
+        "title": "Pictures",
+        "path": "C:/User/Pictures",
+        "icon": "./pictures.ico"
+    },
+    {
+        "title": "Music",
+        "path": "C:/User/Music",
+        "icon": "./music.ico"
+    },
+    {
+        "title": "Videos",
+        "path": "C:/User/Videos",
+        "icon": "./videos.ico"
+    }
+]

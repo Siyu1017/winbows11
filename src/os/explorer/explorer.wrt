@@ -1,7 +1,7 @@
 import backgroundImage from "./desktop/backgroundImage.js";
 import ModuleManager from "../moduleManager.js";
-import { getMountedSystemFS } from "../fs/systemFs.ts";
-import { getFileURL } from "../fs/fileUrl.ts";
+import { getSystemFS } from "../fs/systemFs.ts";
+import { createFileURL } from "../fs/fileUrl.ts";
 import Taskbar from "./taskbar/taskbar.js";
 import { loading, viewport, winbowsIcon } from "../core/viewport.js";
 import lockScreen from "../core/lockScreen.js";
@@ -10,7 +10,8 @@ import { desktopEl } from "./desktop/init.js";
 import timer from "../core/timer.js";
 import desktop from "./desktop/desktop.js";
 import { delay, getJsonFromURL, randomID, safeEscape } from "../../shared/utils.ts";
-import SystemInformation from "../core/sysInfo.js";
+import SystemInformation from "../core/sysInfo.ts";
+import { randomUUID } from "../../shared/crypto/random.ts";
 // import Copilot from "./copilot/chat.js";
 
 export default async function init() {
@@ -20,7 +21,7 @@ export default async function init() {
     timer.groupEnd();
     timer.group('Explorer');
 
-    const fs = getMountedSystemFS();
+    const fs = getSystemFS();
     const WRT = ModuleManager.get('WRT');
     const System = ModuleManager.get('System');
     let explorerProcess;
@@ -69,7 +70,7 @@ export default async function init() {
                         pipe: id
                     }
                 });
-                win.load('C:/Winbows/SystemApps/Microhard.Winbows.FileExplorer/filePicker.js');
+                win.load('C:/Winbows/SystemApps/Microhard.Winbows.FileExplorer/app/dist/FilePicker.js');
 
                 return new Promise((res, rej) => {
                     channel.on('data', (e) => {
@@ -113,7 +114,7 @@ export default async function init() {
     }, 'explorer');
     timer.mark('API registration');
 
-    const explorerSecret = crypto.randomUUID();
+    const explorerSecret = randomUUID();
     let started = false;
 
     // The desktop shell now boots from Explorer's own WRT entry point.  This
@@ -122,28 +123,28 @@ export default async function init() {
         if (!ctx || ctx?.process?.env?.SECRET !== explorerSecret || started) return;
         started = true;
 
-        loading.textWithProgress('Initializing Taskbar...', 30);
+        loading.textWithProgress('Initializing Taskbar...', 50);
         taskbar = await Taskbar();
         Explorer.taskbar = taskbar;
 
-        loading.textWithProgress('Initializing Desktop...', 36);
+        loading.textWithProgress('Initializing Desktop...', 58);
         await desktop.init(ctx);
         desktop.update();
         timer.mark('Desktop');
 
         // Copilot
-        //loading.textWithProgress('Loading Copilot...', 42);
+        //loading.textWithProgress('Loading Copilot...', 60);
         //timer.group('Copilot');
         //const copilot = await Copilot();
         //window.copilot = copilot;
         //timer.groupEnd();
 
-        loading.textWithProgress('Loading Fonts...', 48);
+        loading.textWithProgress('Loading Fonts...', 66);
 
         await (async () => {
             try {
                 const fontName = 'WINBOWS_FONT_' + [...Array(12)].map(() => Math.floor(Math.random() * 16).toString(16)).join('');
-                const fontURL = await getFileURL(fs, 'C:/Winbows/fonts/Segoe Fluent Icons.ttf');
+                const fontURL = await createFileURL(fs, 'C:/Winbows/Fonts/Segoe Fluent Icons.ttf');
                 const myFont = new FontFace(fontName, `url(${fontURL})`);
                 await myFont.load();
 
@@ -157,7 +158,7 @@ export default async function init() {
             return;
         })();
 
-        loading.textWithProgress('Loading Background Image...', 60);
+        loading.textWithProgress('Loading Background Image...', 72);
 
         try {
             const d = Date.now() - SystemInformation.startTime;
@@ -165,7 +166,7 @@ export default async function init() {
             if (d < r) {
                 await delay(r - d);
             }
-            await backgroundImage.set(localStorage.getItem('WINBOWS_BACKGROUND_IMAGE') || 'C:/Winbows/bg/img0.jpg');
+            await backgroundImage.set(localStorage.getItem('WINBOWS_BACKGROUND_IMAGE') || 'C:/Winbows/Web/Wallpaper/img0.jpg');
             await delay(200);
             logger.info("Background image has been set successfully");
         } catch (e) {
@@ -177,13 +178,13 @@ export default async function init() {
         logger.info('Initializing lock screen...');
         viewport.root.appendChild(lockScreen.container);
 
-        loading.textWithProgress('Almost done!', 88);
+        loading.textWithProgress('Almost done!', 84);
 
         try {
-            await getFileURL(fs, 'C:/Winbows/icons/user.png').then(url => {
+            await createFileURL(fs, 'C:/Winbows/System32/icons/user.png').then(url => {
                 lockScreen.avatar.style.backgroundImage = `url(${url})`;
             })
-            await getFileURL(fs, 'C:/Winbows/bg/img100.jpg').then(url => {
+            await createFileURL(fs, 'C:/Winbows/Web/Screen/img100.jpg').then(url => {
                 if (!url) {
                     lockScreen.background.style.backgroundImage = 'linear-gradient(to right, #000)';
                 } else {
@@ -275,7 +276,6 @@ export default async function init() {
             // shell.execCommand('"C:/User/Documents/sdk-v1/examples/bad-apple/script.wrt"');
             //shell.execCommand('debuglog-parser');
 
-            //fs.downloadFile('C:/User/Documents/sdk-v1/examples/calculator.wrt');
 
             // WinbowsDebugLog.export();
         })

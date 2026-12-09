@@ -1,0 +1,2 @@
+//! $RTH={"type":"gui","icon":"../../favicon.ico"}
+"use strict";module.exports=async function(){const{app:e,BrowserWindow:t}=WApplication;let o;process.title="Paint",e.on("ready",(()=>{o=new t({title:"Paint"}),o.load("../dist/index.js"),o.on("closed",(()=>{o=null}))}));try{await e.executeAsync()}catch(e){console.error("App crashed:",e)}},await module.exports();

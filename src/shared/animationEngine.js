@@ -123,11 +123,11 @@ export const animationProfiles = Object.freeze({
     }),
     'taskbar-icon-reorder': Object.freeze({
         easing: cubicBezier(.22, .89, .34, 1),
-        duration: 160
+        duration: 240
     }),
     'taskbar-icon-bounce-out': Object.freeze({
         easing: cubicBezier(.22, .89, .34, 1),
-        duration: 160
+        duration: 240
     }),
     'taskbar-icon-bounce-in': Object.freeze({
         easing: cubicBezier(.42, 0, .58, 1),

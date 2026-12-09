@@ -1,0 +1,199 @@
+import type { PackageManager } from "./packageManager";
+import type { PackageInstallProgress } from "./types";
+import { SHA256_RE, PACKAGE_INDEX_SCHEMA_VERSION } from "../../shared/packages/constants";
+
+const PROVISION_CONCURRENCY = 2;
+const PROGRESS_INTERVAL = 50;
+
+interface SystemPackageIndexEntry {
+    name: string;
+    version: string;
+    url: string;
+    archiveSha256: string;
+}
+
+interface SystemPackageIndex {
+    schemaVersion: number;
+    packages: SystemPackageIndexEntry[];
+}
+
+export interface SystemPackageProvisionProgress {
+    progress: number;
+    completed: number;
+    total: number;
+}
+
+export type SystemPackageProvisionProgressHandler = (progress: SystemPackageProvisionProgress) => void;
+
+function getInstallProgress(event: PackageInstallProgress): number {
+    const progress = Math.max(0, Math.min(event.progress, 1));
+
+    switch (event.stage) {
+        case "metadata":
+            return progress * 0.05;
+        case "download":
+            return 0.05 + progress * 0.5;
+        case "verify":
+            return 0.55 + progress * 0.15;
+        case "extract":
+            return 0.7 + progress * 0.1;
+        case "write":
+            return 0.8 + progress * 0.15;
+        case "commit":
+            return 0.95 + progress * 0.05;
+        case "complete":
+            return 1;
+        default:
+            return 0;
+    }
+}
+
+async function runConcurrent<T>(items: T[], concurrency: number, handler: (item: T) => Promise<void>): Promise<void> {
+    let nextIndex = 0;
+
+    const worker = async () => {
+        while (true) {
+            const index = nextIndex++;
+            if (index >= items.length) {
+                return;
+            }
+            await handler(items[index]);
+        }
+    };
+
+    await Promise.all(Array.from({ length: Math.min(concurrency, items.length) },() => worker()));
+}
+
+export async function provisionSystemPackages(packageManager: PackageManager, onProgress?: SystemPackageProvisionProgressHandler): Promise<void> {
+    const response = await fetch("/packages/system-packages.json", { cache: "no-store" });
+    if (!response.ok) {
+        throw new Error(`Failed to load system package index: ${response.status} ${response.statusText}`);
+    }
+
+    const index = await response.json() as SystemPackageIndex;
+    if (index.schemaVersion !== PACKAGE_INDEX_SCHEMA_VERSION || !Array.isArray(index.packages)) {
+        throw new Error("Invalid system package index");
+    }
+
+    for (const pkg of index.packages) {
+        if (
+            typeof pkg.name !== "string" ||
+            typeof pkg.version !== "string" ||
+            typeof pkg.url !== "string" ||
+            typeof pkg.archiveSha256 !== "string" ||
+            !SHA256_RE.test(pkg.archiveSha256)
+        ) {
+            throw new Error(`Invalid system package index entry: ${pkg.name ?? "unknown"}`);
+        }
+    }
+
+    const progressMap = new Map<string, number>(
+        index.packages.map(pkg => [pkg.name, 0])
+    );
+
+    let lastProgressEmit = 0;
+    let progressTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const flushProgress = () => {
+        if (!onProgress) return;
+
+        const values = [...progressMap.values()];
+        const total = values.length;
+        const completed = values.filter(value => value >= 1).length;
+        const progress = total === 0 ? 1 : values.reduce((sum, value) => sum + value, 0) / total;
+
+        lastProgressEmit = Date.now();
+
+        onProgress({
+            progress,
+            completed,
+            total
+        });
+    };
+
+    const emitProgress = (force = false) => {
+        if (!onProgress) return;
+
+        const elapsed = Date.now() - lastProgressEmit;
+
+        if (force || elapsed >= PROGRESS_INTERVAL) {
+            if (progressTimer !== null) {
+                clearTimeout(progressTimer);
+                progressTimer = null;
+            }
+
+            flushProgress();
+            return;
+        }
+
+        if (progressTimer !== null) {
+            return;
+        }
+
+        progressTimer = setTimeout(() => {
+            progressTimer = null;
+            flushProgress();
+        }, PROGRESS_INTERVAL - elapsed);
+    };
+
+    const setPackageProgress = (name: string, progress: number, force = false) => {
+        const current = progressMap.get(name) ?? 0;
+        const next = Math.max(current, Math.min(Math.max(progress, 0), 1));
+
+        if (next === current) {
+            return;
+        }
+
+        progressMap.set(name, next);
+        emitProgress(force);
+    };
+
+    emitProgress(true);
+
+    await runConcurrent(index.packages, PROVISION_CONCURRENCY, async pkg => {
+        const installed = await packageManager.get(pkg.name);
+        let needsInstall = !installed;
+
+        setPackageProgress(pkg.name, 0.05);
+
+        if (installed && installed.version !== pkg.version) {
+            needsInstall = true;
+        }
+
+        if (installed && !needsInstall) {
+            const verification = await packageManager.verify(pkg.name);
+            setPackageProgress(pkg.name, 0.35);
+            if (
+                !verification.valid ||
+                !verification.receiptValid ||
+                !verification.trusted ||
+                verification.role !== "system" ||
+                verification.packageType !== "system"
+            ) {
+                needsInstall = true;
+            } else {
+                const reader = await packageManager.openSystemPackage(pkg.name);
+                setPackageProgress(pkg.name, 0.65);
+                if (reader.metadata.archive.sha256 !== pkg.archiveSha256) {
+                    needsInstall = true;
+                }
+            }
+        }
+
+        if (needsInstall) {
+            const startProgress = progressMap.get(pkg.name) ?? 0;
+
+            await packageManager.install(pkg.url, event => {
+                const installProgress = getInstallProgress(event);
+                const progress = startProgress + (0.95 - startProgress) * installProgress;
+
+                setPackageProgress(pkg.name, progress);
+            });
+        }
+
+        await packageManager.requireTrustedSystemPackage(pkg.name);
+        setPackageProgress(pkg.name, 1, true);
+    });
+
+    emitProgress(true);
+}

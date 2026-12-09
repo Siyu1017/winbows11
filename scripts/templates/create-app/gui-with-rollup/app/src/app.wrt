@@ -1,0 +1,33 @@
+async function main() {
+    const { app, BrowserWindow } = WApplication;
+
+    let mainWindow = null;
+
+    process.title = "My App";
+
+    app.on("window-all-closed", () => {
+        app.quit();
+    });
+
+    app.on("ready", async () => {
+        mainWindow = new BrowserWindow({
+            width: 800,
+            height: 600,
+            title: process.title
+        });
+
+        mainWindow.on("closed", () => {
+            mainWindow = null;
+        });
+
+        await mainWindow.load("../dist/index.js");
+    });
+
+    try {
+        await app.executeAsync();
+    } catch (error) {
+        console.error("App crashed:", error);
+    }
+}
+
+export default main;
