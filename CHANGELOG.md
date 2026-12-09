@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+## v1.1.0-beta.5 (2026-12-09)
+
 ### Added
 
 - Added signed package support for applications and system packages, including package signing, verification, installation, and loading
