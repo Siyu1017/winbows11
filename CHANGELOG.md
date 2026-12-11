@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+### Added
+
+- Added **FPS Meter** as an installable package (`Microhard.FPSMeter`).
+
 ## v1.1.0-beta.6 (2026-12-09)
 
 ### Fixed
