@@ -4,6 +4,8 @@
 declare class Process extends EventEmitter {
     constructor(options?: {
         cwd?: string; name?: string; ppid?: number; type?: 'cli' | 'gui';
+        isTTY?: boolean | Partial<Record<'stdin' | 'stdout' | 'stderr', boolean>>;
+        user?: { username: string; profile: string };
         env?: { [key: string]: string | undefined };
         stdin?: stdio.InputStream; stdout?: stdio.OutputStream; stderr?: stdio.OutputStream;
     });
@@ -14,7 +16,12 @@ declare class Process extends EventEmitter {
     readonly state: 'running' | 'stopped' | 'exiting' | 'exited' | 'killed';
     readonly startedAt: number;
 
-    env: { [key: string]: string; };
+    env: { [key: string]: string | undefined; };
+    readonly type: 'cli' | 'gui';
+    readonly user: { username: string; profile: string };
+    exitCode: number | null | undefined;
+    arch: string;
+    version: string;
     argv0: string;
     argv: string[];
     args: { [key: string]: unknown; };

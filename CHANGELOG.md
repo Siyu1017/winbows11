@@ -9,6 +9,7 @@ All notable changes to this project will be documented in this file.
 - Added **FPS Meter** as an installable package (`Microhard.FPSMeter`).
 - Added shell input and stderr redirection (`<`, `2>`, and `2>>`) and the `&` command separator
 - Added regression coverage for command parsing, shell execution, and WRT standard streams
+- Added WRT type declarations for the `child_process` module and missing process, terminal, and shell APIs
 
 ### Changed
 
@@ -33,6 +34,10 @@ All notable changes to this project will be documented in this file.
 - Improved file management commands, including wildcard directory listings, destination handling, and directory removal checks
 - Improved File Picker footer layout and selected item display
 - Serialized filesystem append operations to prevent concurrent writes from overwriting each other
+
+### Fixed
+
+- Fixed duplicate WRT declarations causing the TypeScript type check to fail
 
 ### Removed
 

@@ -113,6 +113,8 @@ declare class PipeServer {
 declare class Process extends EventEmitter {
     constructor(options?: {
         cwd?: string; name?: string; ppid?: number; type?: 'cli' | 'gui';
+        isTTY?: boolean | Partial<Record<'stdin' | 'stdout' | 'stderr', boolean>>;
+        user?: { username: string; profile: string };
         env?: { [key: string]: string | undefined };
         stdin?: stdio.InputStream; stdout?: stdio.OutputStream; stderr?: stdio.OutputStream;
     });
@@ -123,7 +125,12 @@ declare class Process extends EventEmitter {
     readonly state: 'running' | 'stopped' | 'exiting' | 'exited' | 'killed';
     readonly startedAt: number;
 
-    env: { [key: string]: string; };
+    env: { [key: string]: string | undefined; };
+    readonly type: 'cli' | 'gui';
+    readonly user: { username: string; profile: string };
+    exitCode: number | null | undefined;
+    arch: string;
+    version: string;
     argv0: string;
     argv: string[];
     args: { [key: string]: unknown; };
@@ -150,6 +157,9 @@ declare class Process extends EventEmitter {
 
 declare namespace stdio {
     interface InputStream extends EventEmitter {
+        readonly isTTY?: true;
+        readonly isRaw?: boolean;
+        setRawMode?(mode: boolean): void;
         readonly readableEnded: boolean;
         readonly destroyed: boolean;
         readonly readableHighWaterMark: number;
@@ -163,6 +173,7 @@ declare namespace stdio {
     }
 
     interface OutputStream extends EventEmitter {
+        readonly isTTY?: true;
         readonly writableEnded: boolean;
         readonly destroyed: boolean;
         readonly writableHighWaterMark: number;
@@ -195,6 +206,42 @@ declare namespace stdio {
             getWindowSize(): [number, number];
         }
     }
+}
+
+/** WRT child processes run WRT scripts; host shells and Node IPC are unavailable. */
+declare namespace child_process {
+    type Signal = 'SIGINT' | 'SIGKILL' | 'SIGTERM' | 'SIGSTOP' | 'SIGCONT';
+    type StdioMode = 'pipe' | 'ignore' | 'inherit';
+    interface SpawnOptions {
+        cwd?: string;
+        env?: Record<string, string | undefined>;
+        stdio?: StdioMode | Array<StdioMode | number | null | undefined>;
+        shell?: boolean | string;
+    }
+    type ExecCallback = (error: Error | null, stdout: string, stderr: string) => void;
+    class ChildProcess extends EventEmitter {
+        connected: boolean;
+        signalCode: Signal | null;
+        exitCode: number | null;
+        killed: boolean;
+        pid: number | undefined;
+        spawnfile: string | null;
+        spawnargs: string[];
+        stdin: stdio.InputStream | null;
+        stdout: stdio.OutputStream | null;
+        stderr: stdio.OutputStream | null;
+        kill(signal?: Signal | number): boolean;
+    }
+    function spawn(file: string, args?: string[], options?: SpawnOptions): ChildProcess;
+    function spawn(file: string, options?: SpawnOptions): ChildProcess;
+    function fork(modulePath: string, args?: string[], options?: SpawnOptions): ChildProcess;
+    function fork(modulePath: string, options?: SpawnOptions): ChildProcess;
+    function exec(command: string, callback?: ExecCallback): ChildProcess;
+    function exec(command: string, options: SpawnOptions, callback?: ExecCallback): ChildProcess;
+    function execFile(file: string, callback?: ExecCallback): ChildProcess;
+    function execFile(file: string, options: SpawnOptions, callback?: ExecCallback): ChildProcess;
+    function execFile(file: string, args: string[], callback?: ExecCallback): ChildProcess;
+    function execFile(file: string, args: string[], options: SpawnOptions, callback?: ExecCallback): ChildProcess;
 }
 
 /** Node.js-compatible asynchronous filesystem API backed by Winbows VFS. */
@@ -325,13 +372,15 @@ declare class ShellInstance extends EventEmitter {
     readonly lastExitCode: number;
 
     write(data: string): void;
+    input(promptText: string, type?: string, streams?: { stdin: stdio.InputStream; stdout: stdio.OutputStream }): Promise<string>;
     execCommand(command: string, options?: { waitForExit?: boolean }): Promise<any>;
     getPwd(): string;
+    setCwd(directory: string): void;
     setEnv(key: string, value: string): void;
     unsetEnv(key: string): void;
     getEnv(key: string): string | undefined;
     getAllEnv(): { [key: string]: string; };
-    dispose(code?: number): void;
+    dispose(code?: number): Promise<void>;
 }
 
 interface CommandConfig {
@@ -448,6 +497,8 @@ declare namespace WApplication {
     function requireAsync(id: 'fs' | 'node:fs'): Promise<typeof fs>;
     function requireAsync(id: 'fs/promises' | 'node:fs/promises'): Promise<typeof fs.promises>;
     function requireAsync(id: 'path' | 'node:path'): Promise<typeof path>;
+    function requireAsync(id: 'process' | 'node:process'): Promise<typeof process>;
+    function requireAsync(id: 'child_process' | 'node:child_process'): Promise<typeof child_process>;
     function requireAsync(id: string): Promise<any>;
 
     /**

@@ -26,11 +26,13 @@ declare class ShellInstance extends EventEmitter {
     readonly lastExitCode: number;
 
     write(data: string): void;
+    input(promptText: string, type?: string, streams?: { stdin: stdio.InputStream; stdout: stdio.OutputStream }): Promise<string>;
     execCommand(command: string, options?: { waitForExit?: boolean }): Promise<any>;
     getPwd(): string;
+    setCwd(directory: string): void;
     setEnv(key: string, value: string): void;
     unsetEnv(key: string): void;
     getEnv(key: string): string | undefined;
     getAllEnv(): { [key: string]: string; };
-    dispose(code?: number): void;
+    dispose(code?: number): Promise<void>;
 }

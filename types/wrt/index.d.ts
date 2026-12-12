@@ -3,6 +3,7 @@
 /// <reference path="./namespaces/fs.d.ts" />
 /// <reference path="./namespaces/path.d.ts" />
 /// <reference path="./namespaces/process.d.ts" />
+/// <reference path="./namespaces/child_process.d.ts" />
 /// <reference path="./namespaces/kernel/IPC.d.ts" />
 /// <reference path="./namespaces/System/System.d.ts" />
 /// <reference path="./namespaces/System/appRegistry.d.ts" />
@@ -32,6 +33,8 @@ declare global {
     function requireAsync(id: 'fs' | 'node:fs'): Promise<typeof fs>;
     function requireAsync(id: 'fs/promises' | 'node:fs/promises'): Promise<typeof fs.promises>;
     function requireAsync(id: 'path' | 'node:path'): Promise<typeof path>;
+    function requireAsync(id: 'process' | 'node:process'): Promise<typeof process>;
+    function requireAsync(id: 'child_process' | 'node:child_process'): Promise<typeof child_process>;
     function requireAsync(id: string): Promise<any>;
 
     /**

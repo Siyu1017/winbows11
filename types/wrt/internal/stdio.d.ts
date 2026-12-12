@@ -2,6 +2,9 @@
 
 declare namespace stdio {
     interface InputStream extends EventEmitter {
+        readonly isTTY?: true;
+        readonly isRaw?: boolean;
+        setRawMode?(mode: boolean): void;
         readonly readableEnded: boolean;
         readonly destroyed: boolean;
         readonly readableHighWaterMark: number;
@@ -15,6 +18,7 @@ declare namespace stdio {
     }
 
     interface OutputStream extends EventEmitter {
+        readonly isTTY?: true;
         readonly writableEnded: boolean;
         readonly destroyed: boolean;
         readonly writableHighWaterMark: number;
