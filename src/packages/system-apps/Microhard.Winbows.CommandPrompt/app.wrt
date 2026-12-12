@@ -6,7 +6,9 @@ let mainWindow;
 
 function quoteCommandArgument(value) {
     const text = String(value);
-    return /[\s"']/g.test(text) ? `"${text.replaceAll('"', '\\"')}"` : text;
+    return !text || /[\s"'|;&<>^\\]/.test(text)
+        ? `"${text.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`
+        : text;
 }
 
 function getCommandInvocation() {
@@ -46,7 +48,7 @@ function getCommandInvocation() {
         }
         return {
             mode,
-            command: commandArgs.map(quoteCommandArgument).join(' '),
+            command: commandArgs.length === 1 ? commandArgs[0] : commandArgs.map(quoteCommandArgument).join(' '),
             options
         };
     }
@@ -60,10 +62,6 @@ function getCommandInvocation() {
 }
 
 process.title = 'Command Prompt'
-
-app.on('window-all-closed', () => {
-    app.quit();
-});
 
 app.on('ready', async () => {
     const invocation = getCommandInvocation();
@@ -104,9 +102,12 @@ app.on('ready', async () => {
         });
     }
 
-    await mainWindow.load(useContainer ? './app/dist/container.js' : './app/dist/index.js');
-
-    const childWrt = mainWindow.wrt;
+    try {
+        await mainWindow.load(useContainer ? './app/dist/container.js' : './app/dist/index.js');
+    } catch (error) {
+        console.error('Unable to load Command Prompt:', error);
+        process.exit(1);
+    }
 });
 
 try {
@@ -115,4 +116,4 @@ try {
     console.error('App crashed:', err);
 }
 
-process.exit();
+process.exit(mainWindow?.wrt?.process.exitCode ?? 0);

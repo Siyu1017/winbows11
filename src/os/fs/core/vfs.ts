@@ -582,7 +582,11 @@ export class VFS {
         return this.serializeMutation(() => this.writeUnlocked(path, data));
     }
 
-    private async writeUnlocked(path: string, data: Uint8Array) {
+    async append(path: string, data: Uint8Array) {
+        return this.serializeMutation(() => this.writeUnlocked(path, data, true));
+    }
+
+    private async writeUnlocked(path: string, data: Uint8Array, append = false) {
         this.assertWritable('write', path);
         if (!(data instanceof Uint8Array)) throw new TypeError('VFS.write data must be a Uint8Array');
         path = '/' + normalizePath(path).join("/");
@@ -598,6 +602,15 @@ export class VFS {
         if (existing) {
             if (existing.type !== "file") {
                 throwVFSError(ErrorCodes.IS_A_DIRECTORY, 'write', path);
+            }
+            if (append) {
+                if (!data.length) return;
+                const previous = await this.driver.read(`data:${existing.id}`);
+                if (!previous) throwVFSError(ErrorCodes.PATH_NOT_FOUND, 'read', path);
+                const combined = new Uint8Array(previous.length + data.length);
+                combined.set(previous);
+                combined.set(data, previous.length);
+                data = combined;
             }
             await this.driver.write(`data:${existing.id}`, data);
             existing.mtime = Date.now();
@@ -1033,6 +1046,11 @@ export class FS {
     async write(path: string, data: Uint8Array) {
         const absolutePath = this.resolveInternal(path);
         return this.withVolumePath(() => this.vfs.write(absolutePath, data));
+    }
+
+    async append(path: string, data: Uint8Array) {
+        const absolutePath = this.resolveInternal(path);
+        return this.withVolumePath(() => this.vfs.append(absolutePath, data));
     }
 
     async read(path: string): Promise<Uint8Array> {

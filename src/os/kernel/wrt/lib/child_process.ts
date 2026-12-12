@@ -1,14 +1,15 @@
 import { EventEmitter } from "../../../../shared/utils";
-import stdio from "../../../lib/stdio";
+import type { InputStream, OutputStream } from "../../../lib/stdio";
 import { Process, type ProcessSignal } from "../process";
 
 type StdioMode = "pipe" | "ignore" | "inherit";
-type Stream = stdio.InputStream | stdio.OutputStream | stdio.tty.InputStream | stdio.tty.OutputStream;
 
 export type ChildRuntime = { process: Process; main: () => Promise<unknown> };
 export type ChildRuntimeFactory = (request: {
     file: string; args: string[]; cwd: string; env: Record<string, string | undefined>; parent: Process;
-    stdin?: Stream; stdout?: Stream; stderr?: Stream;
+    stdin?: InputStream;
+    stdout?: OutputStream;
+    stderr?: OutputStream;
 }) => Promise<ChildRuntime>;
 
 type SpawnOptions = {
@@ -56,9 +57,9 @@ export function child_process(parent: Process, createRuntime: ChildRuntimeFactor
         pid: number | undefined;
         spawnfile: string | null = null;
         spawnargs: string[] = [];
-        stdin: stdio.InputStream | stdio.tty.InputStream | null = null;
-        stdout: stdio.OutputStream | stdio.tty.OutputStream | null = null;
-        stderr: stdio.OutputStream | stdio.tty.OutputStream | null = null;
+        stdin: InputStream | null = null;
+        stdout: OutputStream | null = null;
+        stderr: OutputStream | null = null;
         private closed = false;
         private requestedSignal: ProcessSignal | null = null;
 
@@ -83,19 +84,27 @@ export function child_process(parent: Process, createRuntime: ChildRuntimeFactor
 
         private async start(file: string, args: string[], options: SpawnOptions) {
             try {
+                if (!parent.alive) throw new Error('Cannot spawn from an exited process');
                 if (options.shell) throw new Error('WRT child_process does not provide a host shell; spawn a .wrt or .js program directly');
                 const cwd = options.cwd ? resolveVfsPath(parent.cwd(), options.cwd) : parent.cwd();
-                const inherited = makeStdio(parent, normalizeStdio(options.stdio));
+                const [stdinMode, stdoutMode, stderrMode] = normalizeStdio(options.stdio);
                 const runtime = await createRuntime({
                     file: resolveVfsPath(cwd, file), args, cwd, env: { ...parent.env, ...options.env }, parent,
-                    ...inherited.streams
+                    stdin: stdinMode === 'inherit' ? parent.stdin : undefined,
+                    stdout: stdoutMode === 'inherit' ? parent.stdout : undefined,
+                    stderr: stderrMode === 'inherit' ? parent.stderr : undefined
                 });
                 this._handle = runtime.process;
                 this.pid = runtime.process.pid;
-                this.stdin = inherited.public.stdin ?? runtime.process.stdin;
-                this.stdout = inherited.public.stdout ?? runtime.process.stdout;
-                this.stderr = inherited.public.stderr ?? runtime.process.stderr;
-                runtime.process.on('exit', (code: number, signal: ProcessSignal | null) => this.finish(code, signal));
+                this.stdin = runtime.process.stdin;
+                this.stdout = runtime.process.stdout;
+                this.stderr = runtime.process.stderr;
+                if (stdinMode === 'ignore') this.stdin.end();
+                runtime.process.once('exit', (code: number, signal: ProcessSignal | null) => this.finish(code, signal));
+                if (!parent.alive) {
+                    runtime.process.signal('SIGTERM');
+                    return;
+                }
                 this.emit('spawn');
                 if (this.requestedSignal) runtime.process.signal(this.requestedSignal);
                 if (runtime.process.alive) {
@@ -196,20 +205,4 @@ function normalizeStdio(value: SpawnOptions['stdio']): [StdioMode, StdioMode, St
         if (channel === 'pipe' || channel === 'ignore' || channel === 'inherit') return channel;
         throw new TypeError(`Invalid stdio channel at index ${index}`);
     }) as [StdioMode, StdioMode, StdioMode];
-}
-
-function makeStdio(parent: Process, modes: [StdioMode, StdioMode, StdioMode]) {
-    const streams: { stdin?: Stream; stdout?: Stream; stderr?: Stream } = {};
-    const exposed: { stdin?: stdio.InputStream | stdio.tty.InputStream; stdout?: stdio.OutputStream | stdio.tty.OutputStream; stderr?: stdio.OutputStream | stdio.tty.OutputStream } = {};
-    const keys = ['stdin', 'stdout', 'stderr'] as const;
-    for (let index = 0; index < keys.length; index++) {
-        const key = keys[index];
-        if (modes[index] === 'inherit') {
-            streams[key] = parent[key] as Stream;
-        } else if (modes[index] === 'ignore') {
-            streams[key] = key === 'stdin' ? new stdio.InputStream() : new stdio.OutputStream();
-            if (key === 'stdin') (streams[key] as stdio.InputStream).end();
-        }
-    }
-    return { streams, public: exposed };
 }

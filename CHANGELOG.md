@@ -7,6 +7,8 @@ All notable changes to this project will be documented in this file.
 ### Added
 
 - Added **FPS Meter** as an installable package (`Microhard.FPSMeter`).
+- Added shell input and stderr redirection (`<`, `2>`, and `2>>`) and the `&` command separator
+- Added regression coverage for command parsing, shell execution, and WRT standard streams
 
 ### Changed
 
@@ -20,6 +22,17 @@ All notable changes to this project will be documented in this file.
 - Updated default process environment variables, including `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `PATH` and `PATHEXT`
 - Made reserved environment variables process-specific
 - Added support for launching WRT processes with a console window through `--with-console-window`
+- Reworked WRT process and child process standard streams, terminal connections, and lifecycle handling
+- Updated Command Prompt and its console container to share terminal handling and run foreground programs through the shell
+- Reorganized File Explorer and File Picker around shared navigation, selection, layout, and filesystem components
+- Updated bundled application packages and generated build assets
+
+### Improved
+
+- Improved shell command parsing, executable lookup through `PATH`, session environment handling, pipelines, and exit status propagation
+- Improved file management commands, including wildcard directory listings, destination handling, and directory removal checks
+- Improved File Picker footer layout and selected item display
+- Serialized filesystem append operations to prevent concurrent writes from overwriting each other
 
 ### Removed
 

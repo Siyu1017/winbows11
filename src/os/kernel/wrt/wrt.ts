@@ -1,7 +1,7 @@
 import path from "../../fs/path";
 import { initializeSystemFS } from "../../fs/systemFs";
 import type { NodeFS } from "../../fs/nodeFs";
-import { Process, UserContext } from "./process";
+import { Process, type ProcessOptions, type StdioTTY } from "./process";
 import * as utils from "../../../shared/utils";
 import Console from "../../../lib/winbows-devtool/dist/index.js";
 import raiseBSOD from "../../errors/raiseBSOD.js";
@@ -24,17 +24,11 @@ interface WRTOptions {
     withConsoleWindow?: boolean;
 }
 
-interface WRTProcessOptions {
-    cwd?: string;
-    name?: string;
-    type?: WRTType;
-    ppid?: number;
-    user?: UserContext;
-    env?: Record<string, string>;
-    isTTY?: boolean;
-    stdin?: any;
-    stdout?: any;
-    stderr?: any;
+interface WRTProcessOptions extends Pick<ProcessOptions,
+    'cwd' | 'name' | 'type' | 'ppid' | 'user' | 'env' | 'isTTY' | 'stdin' | 'stdout' | 'stderr'> {
+    shellCwd?: string;
+    shellEnv?: Record<string, string>;
+    terminal?: StdioTTY | 'auto';
 }
 
 interface WRTConstructorOptions {
@@ -328,20 +322,24 @@ class WRT extends EventEmitter {
         const runtimeHeader = parseRuntimeHeader(code);
 
         this.type = type ?? runtimeHeader.type ?? "cli";
-        this.runInBackground = runInBackground ?? runtimeHeader.runInBackground ?? true;
+        const terminal = processOptions.terminal;
+        this.runInBackground = runInBackground ?? runtimeHeader.runInBackground ??
+            (terminal === undefined || terminal === 'auto');
 
         if (this.type === "gui") {
             this.runInBackground = false;
         }
 
+        const terminalTTY = terminal === 'auto' ? (!this.runInBackground ? true : undefined) :
+            terminal && { ...terminal, stdin: !this.runInBackground && terminal.stdin };
         const process = new Process({
-            cwd: processOptions.cwd ?? this.__dirname,
+            cwd: processOptions.cwd ?? (this.type === 'cli' ? processOptions.shellCwd : undefined) ?? this.__dirname,
             name: processOptions.name ?? path.basename(this.__filename),
             type: processOptions.type ?? this.type,
             ppid: processOptions.ppid ?? (parentProcess as any)?.pid ?? 0,
             user: processOptions.user,
-            env: processOptions.env,
-            isTTY: processOptions.isTTY,
+            env: this.type === 'cli' ? { ...processOptions.shellEnv, ...processOptions.env } : processOptions.env,
+            isTTY: processOptions.isTTY ?? (this.type === 'cli' ? terminalTTY : undefined),
             stdin: processOptions.stdin,
             stdout: processOptions.stdout,
             stderr: processOptions.stderr
@@ -452,7 +450,7 @@ class WRT extends EventEmitter {
                 }
 
                 return await new Promise(resolve => {
-                    this.process.on("exit", (code: number) => {
+                    this.process.once("exit", (code: number) => {
                         resolve({
                             exitCode: code ?? 0,
                             evaluation: result.evaluation ?? null
@@ -461,20 +459,22 @@ class WRT extends EventEmitter {
                 });
             }
 
-            this.process.exit(0);
+            await this.process.exit(0);
 
             return {
-                exitCode: 0,
+                exitCode: this.process.exitCode ?? 0,
                 evaluation: result.evaluation ?? null
             };
         } catch (error) {
             console.error(error);
-            this.process.exit(1);
+            const message = error instanceof Error ? error.message : String(error);
+            if (this.type === 'cli') this.process.stderr.write(message + "\n");
+            await this.process.exit(1);
 
             return {
-                exitCode: 1,
+                exitCode: this.process.exitCode ?? 1,
                 evaluation: null,
-                error: error instanceof Error ? error.message : String(error)
+                error: message
             };
         }
     }
@@ -551,7 +551,7 @@ class WRT extends EventEmitter {
                 stdin,
                 stdout,
                 stderr
-            }: any) => {
+            }) => {
                 const childFS = await getProcessFS(cwd);
                 const resolvedFile = path.resolve(cwd, file);
 

@@ -1,4 +1,4 @@
-const quickAccessData = require('../quickaccess.json');
+const quickAccessData = require('./quickaccess.json');
 
 module.exports = function main(router) {
     var home = document.createElement('div');

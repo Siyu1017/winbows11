@@ -19,6 +19,12 @@
 
 input {
     font-family: inherit;
+    color: inherit;
+}
+
+button {
+    font-family: inherit;
+    color: inherit;
 }
 
 .tabview {

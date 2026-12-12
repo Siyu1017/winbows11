@@ -1,7 +1,7 @@
 // Winbows Runtime Process Wrapper Implementation
 
 import { EventEmitter } from "../../../shared/utils";
-import stdio from "../../lib/stdio";
+import stdio, { connectInput, connectOutput, type InputStream, type OutputStream } from "../../lib/stdio";
 import { processes, type ProcessSignal, type ProcessState } from "./ProcessManager";
 
 function createNextTick() {
@@ -25,8 +25,8 @@ function createNextTick() {
 const fallbackNextTick = createNextTick();
 
 export const defaultUser: UserContext = {
-    username: 'ADMIN',
-    profile: 'C:/User/ADMIN'
+    username: 'Admin',
+    profile: 'C:/Users/Admin'
 };
 
 export interface UserContext {
@@ -95,12 +95,14 @@ export function generateEnv(user: UserContext): ProcessEnvironment {
     };
 }
 
+export type StdioTTY = Partial<Record<'stdin' | 'stdout' | 'stderr', boolean>>;
+
 export type ProcessOptions = {
     argv0?: string;
     cwd?: string;
     encoding?: string;
     env?: Record<string, string | undefined>;
-    isTTY?: boolean;
+    isTTY?: boolean | StdioTTY;
     killSignal?: string | number;
     maxBuffer?: number;
     shell?: string;
@@ -110,9 +112,9 @@ export type ProcessOptions = {
     name?: string;
     ppid?: number;
     type?: 'cli' | 'gui';
-    stdin?: stdio.InputStream | stdio.tty.InputStream;
-    stdout?: stdio.OutputStream | stdio.tty.OutputStream;
-    stderr?: stdio.OutputStream | stdio.tty.OutputStream;
+    stdin?: InputStream;
+    stdout?: OutputStream;
+    stderr?: OutputStream;
     user?: UserContext;
 }
 
@@ -126,7 +128,7 @@ const _startTime = Symbol('startTime');
 const _title = Symbol('title');
 const _env = Symbol('env');
 const _state = Symbol('state');
-const _ownedStreams = Symbol('ownedStreams');
+const _closeStdio = Symbol('closeStdio');
 
 class Process extends EventEmitter {
     [key: symbol]: any;
@@ -138,7 +140,7 @@ class Process extends EventEmitter {
     private [_title]: string = 'Winbows Node.js Runtime';
     private [_env]: Record<string, any>;
     private [_state]: ProcessState = 'running';
-    private [_ownedStreams]: Array<{ destroy?: () => void }> = [];
+    private [_closeStdio]: () => void;
 
     get alive() {
         return this[_exitCode] === undefined && ['running', 'stopped'].includes(this[_state]);
@@ -169,9 +171,9 @@ class Process extends EventEmitter {
     readonly user: UserContext;
     name: string;
     report?: Object;
-    stderr: stdio.OutputStream | stdio.tty.OutputStream;
-    stdin: stdio.InputStream | stdio.tty.InputStream;
-    stdout: stdio.OutputStream | stdio.tty.OutputStream;
+    stderr: OutputStream;
+    stdin: InputStream;
+    stdout: OutputStream;
     throwDeprecation: boolean = false;
     get title(): string {
         return this[_title];
@@ -214,18 +216,23 @@ class Process extends EventEmitter {
         this.noDeprecation = this.argv.includes('--no-deprecation');
         this.pid = processes.allocatePid();
 
-        if (options?.isTTY === true) {
-            this.stdin = options.stdin ?? new stdio.tty.InputStream();
-            this.stdout = options.stdout ?? new stdio.tty.OutputStream();
-            this.stderr = options.stderr ?? new stdio.tty.OutputStream();
-        } else {
-            this.stdin = options.stdin ?? new stdio.InputStream();
-            this.stdout = options.stdout ?? new stdio.OutputStream();
-            this.stderr = options.stderr ?? new stdio.OutputStream();
-        }
-        if (!options.stdin) this[_ownedStreams].push(this.stdin);
-        if (!options.stdout) this[_ownedStreams].push(this.stdout);
-        if (!options.stderr) this[_ownedStreams].push(this.stderr);
+        const isTTY = (key: keyof StdioTTY) => options.isTTY === true ||
+            (typeof options.isTTY === 'object' && options.isTTY[key] === true) ||
+            (options[key] != null && 'isTTY' in options[key]);
+        const stdin = this.stdin = isTTY('stdin') ? new stdio.tty.InputStream() : new stdio.InputStream();
+        const stdout = this.stdout = isTTY('stdout') ? new stdio.tty.OutputStream() : new stdio.OutputStream();
+        const stderr = this.stderr = isTTY('stderr') ? new stdio.tty.OutputStream() : new stdio.OutputStream();
+        const disconnect = [
+            options.stdin && connectInput(options.stdin, stdin),
+            options.stdout && connectOutput(stdout, options.stdout),
+            options.stderr && connectOutput(stderr, options.stderr)
+        ];
+        this[_closeStdio] = () => {
+            disconnect.forEach(close => close?.());
+            stdin.destroy();
+            stdout.destroy();
+            stderr.destroy();
+        };
 
         if (options?.cwd) {
             this[_cwd] = normalizeVfsPath(options.cwd);
@@ -323,7 +330,9 @@ class Process extends EventEmitter {
 
             await Promise.race([allPromises.then(), timeoutPromise]);
         }
-        this[_ownedStreams].forEach(stream => stream.destroy?.());
+        const closeStdio = this[_closeStdio];
+        this[_closeStdio] = () => {};
+        closeStdio();
         this[_state] = signal === 'SIGKILL' ? 'killed' : 'exited';
         this._emit('exit', this[_exitCode], signal);
         processes.remove(this.pid);
@@ -354,7 +363,7 @@ class Process extends EventEmitter {
         }
         this._emit('signal', signal);
         this._emit(signal);
-        void this.exit(signal === 'SIGKILL' ? 137 : 0, signal);
+        void this.exit({ SIGINT: 130, SIGKILL: 137, SIGTERM: 143 }[signal], signal);
         return true;
     }
     kill(pid: number, signal?: string | number) {

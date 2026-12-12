@@ -1,5 +1,6 @@
 import { FitAddon } from '@xterm/addon-fit';
 import "xterm/css/xterm.css";
+import { connectTerminal, writeHexColor } from './terminalIO.js';
 
 const style = document.createElement('style');
 style.innerHTML = `.window-content * {color: #fff;font: 1rem monospace;white-space:pre-wrap;line-height: 1.12;} .window-content,.window-toolbar{background:rgb(18, 18, 18) !important;} *::selection{ background:#fff;color:#000} .xterm { height: inherit;}`;
@@ -16,78 +17,6 @@ container.style = `height: 100%;`;
 document.body.appendChild(container);
 
 process.title = 'Command Prompt';
-
-function hexToRgb(hex) {
-    const bigint = parseInt(hex.replace('#', ''), 16);
-    const r = (bigint >> 16) & 255;
-    const g = (bigint >> 8) & 255;
-    const b = bigint & 255;
-    return [r, g, b];
-}
-
-function writeHexColor(term, text, hex) {
-    const [r, g, b] = hexToRgb(hex);
-    term.write(`\x1b[38;2;${r};${g};${b}m${text}\x1b[0m`);
-}
-
-function countVisibleChars(input) {
-    let visibleCount = 0;
-    let i = 0;
-
-    const isVisibleChar = ch => {
-        const code = ch.codePointAt(0);
-        if (code <= 0x1F || (code >= 0x7F && code <= 0x9F)) return false;
-        if ([0x200B, 0x200C, 0x200D, 0xFEFF].includes(code)) return false;
-        if (code >= 0x0300 && code <= 0x036F) return false; // combining marks
-        return true;
-    };
-
-    while (i < input.length) {
-        // === C0 or C1 ===
-        const code = input.charCodeAt(i);
-        if ((code <= 0x1F && code !== 0x1B) || (code >= 0x7F && code <= 0x9F)) {
-            i++;
-            continue;
-        }
-
-        // === ESC sequences ===
-        if (code === 0x1B) {
-            const next = input[i + 1];
-            if (next === '[') {
-                // CSI
-                i += 2;
-                while (i < input.length && !/[A-Za-z]/.test(input[i])) i++;
-                i++; // skip final letter
-                continue;
-            } else if (next === ']') {
-                // OSC - terminated by BEL or ST (\x07 or ESC \)
-                i += 2;
-                while (i < input.length && input[i] !== '\x07') {
-                    if (input[i] === '\x1B' && input[i + 1] === '\\') { i += 2; break; }
-                    i++;
-                }
-                i++;
-                continue;
-            } else if (next === 'P') {
-                // DCS - terminated by ESC \
-                i += 2;
-                while (i < input.length && !(input[i] === '\x1B' && input[i + 1] === '\\')) i++;
-                i += 2;
-                continue;
-            } else {
-                // Single ESC cmds
-                i += 2;
-                continue;
-            }
-        }
-
-        const chStr = input[i];
-        if (isVisibleChar(chStr)) visibleCount++;
-        i++;
-    }
-
-    return visibleCount;
-}
 
 const deleteSequence = /^\x1B\[3(?:;\d+)?~$/;
 
@@ -127,95 +56,27 @@ term.open(container);
 fitAddon.fit();
 observer.observe(container);
 
-let wrt = null;
-const completedCommand = {
-    alive: false,
-    kill() { },
-    main() { },
-    process: {
-        stdin: { isRaw: false, write() { } },
-        stdout: { on() { } },
-        stderr: { on() { } },
-        on() { }
-    }
-};
-if (process.env.pipe) {
-    const pipe = process.env.pipe;
-    const ipc = IPC.connect(pipe);
-
-    wrt = await (async () => {
-        return new Promise(resolve => {
-            ipc.on('data', (e) => {
-                const dt = e.data;
-                if (dt.type == 'check') {
-                    console.log(token.value, dt.data, token)
-                    if (dt.data !== token.value || !token.isTrusted) {
-                        return process.exit();
-                    }
-                    ipc.send({
-                        type: 'ready'
-                    })
-                }
-                if (dt.type == 'data') {
-                    const wrt = dt.data;
-                    resolve(wrt);
-
-                    browserWindow.changeTitle(wrt.__filename);
-                    // console.info('Got WRT:', wrt)
-                }
-            })
-            ipc.send({
-                type: 'ready'
-            })
-            // ipc.send({
-            //     type: 'check'
-            // })
-        })
-    })();
-} else {
-    const shell = new ShellInstance(process, {
-        isTTY: true
-    });
-    const command = process.env.command || process.args.c || process.args.k;
-    if (!command) throw new Error('cmd container requires a command to execute.');
-    const evaluation = await shell.execCommand(command);
-    if (evaluation?.type !== 'cli' || !evaluation.data?.process) {
-        // Built-ins and GUI apps have no terminal streams to bridge. The
-        // command has already been started by ShellInstance; only CLI WRTs
-        // need this container's keyboard and stdout wiring.
-        wrt = completedCommand;
-        if (process.env.closeAfterCommand === '1') process.exit();
-    } else {
-        wrt = evaluation.data;
-        browserWindow.changeTitle(wrt.__filename);
-    }
-}
-
-let cursorPos = [0, 0];
-let alive = true;
+const shell = new ShellInstance(process, { isTTY: true, killOnDispose: true });
+connectTerminal(shell, term, observer);
+let completed = false;
 let cursor = 0;
 let inputBuffer = '';
-let _waiting = null;
-
-wrt.process.stdout.on('data', dt => {
-    term.write(dt);
-})
-wrt.process.stderr.on('data', dt => {
-    writeHexColor(term, dt, '#ff796d');
-})
-wrt.process.on('exit', () => {
-    if (alive === false) return;
-    term.write('\r\r\nPress any key to continue...');
-    alive = false;
-
-    if (process.env.closeAfterCommand === '1' || process.args.c) {
-        process.exit();
-    }
-})
-process.on('exit', () => {
-    alive = false;
-    wrt.kill();
-})
+let promptStdin = null;
+shell.on('foreground', () => {
+    cursor = 0;
+    inputBuffer = '';
+    const program = shell.foregroundProcess;
+    if (program) browserWindow.changeTitle(program.argv[1]);
+});
+shell.on('input', ({ stdin }) => {
+    cursor = 0;
+    inputBuffer = '';
+    promptStdin = stdin;
+});
+shell.once('dispose', code => {
+    promptStdin = null;
+    process.exit(code);
+});
 
 function updateCursor(term, prompt, current, target) {
     const len = prompt.length;
@@ -264,7 +125,7 @@ function redrawInput(previousBuffer, previousCursor) {
     updateCommandInput(0, cursor, inputBuffer);
 }
 
-async function handleInput(data) {
+function handleInput(data, stdin) {
     if (data.length == 0) return;
 
     switch (data) {
@@ -300,7 +161,8 @@ async function handleInput(data) {
 
     // Enter
     if (data === '\r') {
-        wrt.process.stdin.write(inputBuffer + '\n');
+        stdin.write(promptStdin ? inputBuffer : inputBuffer + '\n');
+        promptStdin = null;
         cursor = 0;
         inputBuffer = '';
         term.write('\r');
@@ -338,9 +200,10 @@ term.onKey(async ({ domEvent }) => {
     if (e.ctrlKey && e.key.toLowerCase() === 'c') {
         e.preventDefault();
         const selection = term.getSelection();
-        if (!selection && wrt.alive) {
+        const foreground = shell.foregroundProcess;
+        if (!selection && foreground) {
             writeHexColor(term, '^C', '#ff3232');
-            _waiting = 'kill';
+            foreground.signal('SIGINT');
         } else {
             await navigator.clipboard.writeText(selection);
         }
@@ -350,20 +213,54 @@ term.onKey(async ({ domEvent }) => {
     // Not to handle ctrl+v
 });
 
-term.onData(async (data) => {
-    // console.info("Received data:", data, countVisibleChars(data));
-
-    if (_waiting == 'kill') {
-        wrt.kill();
-        _waiting = null;
-    } else if (wrt.alive == false) {
-        process.exit();
-    } else if (data === '\x03') {
-        return;
-    }
-    if (wrt.process.stdin.isRaw) return wrt.process.stdin.write(data);
-
-    handleInput(data);
+term.onData(data => {
+    if (completed) return process.exit();
+    if (data === '\x03') return;
+    const stdin = shell.foregroundProcess?.stdin ?? promptStdin;
+    if (stdin?.isRaw) return stdin.write(data);
+    if (stdin) handleInput(data, stdin);
 });
 
-wrt.main();
+function receiveProgram(pipe) {
+    const ipc = IPC.connect(pipe);
+    return new Promise((resolve, reject) => {
+        const cleanup = () => {
+            ipc.off('data', onData);
+            ipc.off('close', onClose);
+        };
+        const onData = ({ data }) => {
+            if (data.type !== 'data') return;
+            cleanup();
+            resolve(data.data);
+        };
+        const onClose = () => {
+            cleanup();
+            reject(new Error('The terminal connection closed before the program arrived'));
+        };
+        ipc.on('data', onData);
+        ipc.on('close', onClose);
+        ipc.send({ type: 'ready' });
+    });
+}
+
+if (process.env.pipe) {
+    const wrt = await receiveProgram(process.env.pipe);
+    await shell.runCLI(wrt);
+} else {
+    const command = process.env.command || process.args.c || process.args.k;
+    if (!command) throw new Error('cmd container requires a command to execute.');
+    try {
+        await shell.execCommand(command, { waitForExit: true });
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+if (shell.active) {
+    if (process.env.closeAfterCommand === '1' || process.args.c) {
+        process.exit(shell.lastExitCode);
+    } else {
+        completed = true;
+        term.write('\r\r\nPress any key to continue...');
+    }
+}

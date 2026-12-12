@@ -31,6 +31,7 @@ export class InputStream extends EventEmitter {
     private paused = true;
     private closed = false;
     private ended = false;
+    private endEmitted = false;
     readonly readableHighWaterMark: number;
 
     constructor(options: StreamOptions = {}) {
@@ -45,6 +46,19 @@ export class InputStream extends EventEmitter {
     on(eventName: string, handler: Function) {
         super.on(eventName, handler);
         if (eventName === 'data') this.resume();
+        // Finite input may have drained synchronously when a data listener
+        // was installed. Let a subsequently registered EOF listener finish.
+        if (eventName === 'end' && this.endEmitted && !this.closed) {
+            queueMicrotask(() => {
+                if (!this._list('end').includes(handler)) return;
+                this.off('end', handler);
+                try {
+                    handler();
+                } catch (error) {
+                    console.error('Error in handler for end:', error);
+                }
+            });
+        }
         return this;
     }
 
@@ -54,6 +68,10 @@ export class InputStream extends EventEmitter {
             this._emit('pause');
         }
         return this;
+    }
+
+    pauseIfIdle() {
+        if (this._list('data').length === 0) this.pause();
     }
 
     resume() {
@@ -124,6 +142,7 @@ export class InputStream extends EventEmitter {
         this.bufferedBytes = 0;
         if (error) this._emit('error', error);
         this._emit('close');
+        this._clearListeners();
         return this;
     }
 
@@ -142,7 +161,10 @@ export class InputStream extends EventEmitter {
     }
 
     private emitEndIfReady() {
-        if (this.ended && this.chunks.length === 0 && !this.closed) this._emit('end');
+        if (this.ended && this.chunks.length === 0 && !this.closed && !this.endEmitted) {
+            this.endEmitted = true;
+            this._emit('end');
+        }
     }
 }
 
@@ -213,6 +235,7 @@ export class OutputStream extends EventEmitter {
         this.closed = true;
         if (error) this._emit('error', error);
         this._emit('close');
+        this._clearListeners();
         return this;
     }
 
@@ -244,11 +267,19 @@ export class OutputStream extends EventEmitter {
 
 class TTYInputStream extends InputStream {
     private raw = false;
+    private consumers = new Set<TTYInputStream>();
     get isTTY() { return true as const; }
-    get isRaw() { return this.raw; }
+    get isRaw(): boolean {
+        return this.raw || [...this.consumers].some(consumer => consumer.isRaw);
+    }
     setRawMode(mode: boolean) {
         this.raw = Boolean(mode);
         return this;
+    }
+
+    connectRawMode(consumer: TTYInputStream) {
+        this.consumers.add(consumer);
+        return () => this.consumers.delete(consumer);
     }
 }
 
@@ -294,5 +325,46 @@ class TTYOutputStream extends OutputStream {
 }
 
 export const tty = { InputStream: TTYInputStream, OutputStream: TTYOutputStream };
+
+export function connectInput(source: InputStream, destination: InputStream) {
+    const disconnectRawMode = source instanceof TTYInputStream && destination instanceof TTYInputStream
+        ? source.connectRawMode(destination)
+        : undefined;
+    const forward = (chunk: string) => destination.write(chunk);
+    const end = () => destination.end();
+    const disconnect = () => {
+        source.off('data', forward);
+        source.off('end', end);
+        source.off('close', end);
+        destination.off('close', disconnect);
+        disconnectRawMode?.();
+        source.pauseIfIdle();
+    };
+    destination.on('close', disconnect);
+    source.on('end', end);
+    source.on('close', end);
+    source.on('data', forward);
+    if (source.readableEnded || source.destroyed) end();
+    return disconnect;
+}
+
+export function connectOutput(source: OutputStream, destination: OutputStream) {
+    const forward = (chunk: string) => destination.write(chunk);
+    const clear = () => destination.clear();
+    source.on('data', forward);
+    source.on('clear', clear);
+    const resize = source instanceof TTYOutputStream && destination instanceof TTYOutputStream
+        ? () => source.resize(destination.columns, destination.rows)
+        : undefined;
+    if (resize) {
+        resize();
+        destination.on('resize', resize);
+    }
+    return () => {
+        source.off('data', forward);
+        source.off('clear', clear);
+        if (resize) destination.off('resize', resize);
+    };
+}
 
 export default { InputStream, OutputStream, tty };

@@ -2,19 +2,25 @@ import minimist from "minimist";
 import fsUtils from "../../fs/path.ts";
 import { getSystemFS } from "../../fs/systemFs.ts";
 import { commandRegistry } from "./commandRegistry.js";
-import stdio from "../../lib/stdio.ts";
+import stdio, { connectInput, connectOutput } from "../../lib/stdio.ts";
 import { EventEmitter, randomID } from "../../../shared/utils.ts";
 import { generateEnv } from "../../kernel/wrt/process.ts";
 import ModuleManager from "../../moduleManager.js";
 import { CommandParseError, expandEnvironmentVariables, parseCommandLine } from './commandParser.js';
+import { findExecutablePaths, resolveShellPath } from './shellUtils.js';
 
 const _queue = new WeakMap();
 const _queueRunning = new WeakMap();
-const _handleCLI = Symbol('handleCLI');
+const MAX_CAPTURE = 16 * 1024 * 1024;
+const MAX_BATCH_DEPTH = 32;
 
 export class ShellInstance extends EventEmitter {
+    #foreground = null;
+    #disconnect = new Set();
+
     constructor(process, {
-        isTTY = false
+        isTTY = false,
+        killOnDispose = false
     } = {}) {
         super();
 
@@ -28,10 +34,9 @@ export class ShellInstance extends EventEmitter {
         this.process = process;
         this.root = (disk || 'C').toUpperCase() + ':/';
         this.pwd = fsUtils.toDirFormat(path);
-        this.env = {
-            ...process.env
-        };
+        this.env = Object.assign(Object.create(null), process.env);
         this.isTTY = isTTY != false;
+        this.killOnDispose = killOnDispose;
         const StreamInput = this.isTTY ? stdio.tty.InputStream : stdio.InputStream;
         const StreamOutput = this.isTTY ? stdio.tty.OutputStream : stdio.OutputStream;
         this.stdin = new StreamInput();
@@ -39,15 +44,17 @@ export class ShellInstance extends EventEmitter {
         this.stderr = new StreamOutput();
         this.stdinBuffer = '';
         this.active = true;
-        this._pendingDispose = false;
-        this._exitCode = 0;
+        this.lastExitCode = 0;
         this.fs = getSystemFS().fork(initialCwd);
         this.id = randomID(24);
-        this.reservedEnvKeys = Object.keys(generateEnv(process.user))
+        this.reservedEnvKeys = new Set(Object.keys(generateEnv(process.user)).map(key => key.toUpperCase()));
+        this.reservedEnvKeys.delete('PATH');
+        this.reservedEnvKeys.add('PWD');
+        this.reservedEnvKeys.add('ERRORLEVEL');
 
-        this.process.on('exit', (code) => {
-            this.dispose(code);
-        })
+        const onExit = code => this.dispose(code);
+        this.process.on('exit', onExit);
+        this.#disconnect.add(() => this.process.off('exit', onExit));
 
         // Define pwd
         Object.defineProperty(this.env, 'pwd', {
@@ -62,65 +69,145 @@ export class ShellInstance extends EventEmitter {
         this.stdout.on('clear', () => this._emit('clear'));
     }
 
-    async [_handleCLI](wrt) {
-        if (wrt.type !== 'cli') return;
-        const start = performance.now();
-        if (!wrt.runInBackground && !this.isTTY) {
-            const System = ModuleManager.get('System');
-            const wrtLauncher = ModuleManager.get('WRTLauncher');
-            const pipeName = `system://shell-service/` + randomID(64);
-            const ipc = System.processAPIs.IPC.listen(pipeName);
-
-            if (!wrtLauncher) {
-                throw new Error('WRTLauncher is not registered');
-            }
-
-            const { runtime: cmdWRT } = await wrtLauncher.createPackage('Microhard.Winbows.CommandPrompt');
-            cmdWRT.process.env.pipe = pipeName;
-            cmdWRT.main();
-
-            ipc.on('data', (e) => {
-                // if (e.data.type === 'check') {
-                //     ipc.send({
-                //         type: 'check',
-                //         data: token
-                //     })
-                // }
-                if (e.data.type === 'ready') {
-                    ipc.send({
-                        type: 'data',
-                        data: wrt
-                    })
-                    setTimeout(() => {
-                        ipc.close();
-                    })
-                }
-            })
-
-            if (this.getEnv("SHOW_EXEC_TIME") == "1" && this.active != false) {
-                const end = performance.now();
-                this.stdout.write(`Execution completed, took ${(end - start).toFixed(2)}ms\n`);
-            }
-
-            return null;
-        } else {
-            wrt.main();
-
-            return wrt;
-        }
+    get foregroundProcess() {
+        return this.#foreground?.alive ? this.#foreground : null;
     }
 
-    input(promptText, type = 'normal') {
-        this.stdout.write(promptText);
+    /** Start the CLI handed to a dedicated terminal window. */
+    runCLI(wrt) {
+        return this.#runProgram(wrt, this, true).finished;
+    }
+
+    #runProgram(wrt, { stdin, stdout, stderr }, foreground) {
+        const process = wrt.process;
+        if (!this.active || !process.alive || (foreground && this.#foreground)) {
+            throw new Error('Unable to start the program in this shell');
+        }
+
+        const disconnect = [
+            connectOutput(process.stdout, stdout),
+            connectOutput(process.stderr, stderr)
+        ];
+        // Terminal input belongs to the foreground command. A later pipeline
+        // stage has its own finite input regardless of its foreground status.
+        if (foreground || (wrt.type === 'cli' && stdin !== this.stdin)) {
+            disconnect.push(connectInput(stdin, process.stdin));
+        }
+
+        let finish;
+        const finished = new Promise(resolve => { finish = resolve; });
+        const detach = (code = null) => {
+            this.#disconnect.delete(onDispose);
+            process.off('exit', detach);
+            disconnect.forEach(close => close());
+            if (this.#foreground === process) {
+                this.#foreground = null;
+                this._emit('foreground');
+            }
+            finish(code);
+        };
+        const onDispose = () => {
+            detach();
+            if (this.killOnDispose && wrt.type === 'cli') wrt.kill();
+        };
+        this.#disconnect.add(onDispose);
+        process.on('exit', detach);
+        if (foreground) {
+            this.#foreground = process;
+            this._emit('foreground');
+        }
+        const evaluation = Promise.resolve().then(() => {
+            if (process.alive) return wrt.main();
+        }).catch(error => {
+            process.stderr.write(`${error.message || error}\n`);
+            return process.exit(1);
+        });
+        return { finished, evaluation };
+    }
+
+    async #openTerminal(wrt, wrtLauncher) {
+        const { runtime: cmdWRT } = await wrtLauncher.createPackage('Microhard.Winbows.CommandPrompt');
+        if (!this.active || !wrt.process.alive) {
+            cmdWRT.kill();
+            throw new Error('Unable to open a terminal for this program');
+        }
+        const pipeName = 'system://shell-service/' + randomID(64);
+        const ipc = ModuleManager.get('System').processAPIs.IPC.listen(pipeName);
+        let closed = false;
+        const close = () => {
+            if (closed) return;
+            closed = true;
+            this.#disconnect.delete(cancel);
+            cmdWRT.process.off('exit', cancel);
+            wrt.process.off('exit', close);
+            ipc.off('data', ready);
+            ipc.close();
+        };
+        const cancel = () => {
+            close();
+            wrt.kill();
+        };
+        const ready = event => {
+            if (event.data?.type !== 'ready') return;
+            try {
+                ipc.send({ type: 'data', data: wrt }, event.clientId);
+            } catch (error) {
+                cancel();
+                throw error;
+            }
+            close();
+        };
+        this.#disconnect.add(cancel);
+        cmdWRT.process.on('exit', cancel);
+        wrt.process.on('exit', close);
+        ipc.on('data', ready);
+        cmdWRT.process.env.pipe = pipeName;
+        void cmdWRT.main();
+    }
+
+    #waitForExit(process) {
+        if (!this.active) return Promise.resolve(null);
+        if (process.state === 'exited' || process.state === 'killed') return Promise.resolve(process.exitCode);
         return new Promise(resolve => {
-            const stdin = this.stdin;
-            // Subscribe before notifying the terminal. A terminal integration
-            // may answer synchronously when it receives the input event.
-            stdin.once('data', dt => {
+            const onExit = code => {
+                process.off('exit', onExit);
+                this.#disconnect.delete(cancel);
+                resolve(code);
+            };
+            const cancel = () => onExit(null);
+            this.#disconnect.add(cancel);
+            process.on('exit', onExit);
+        });
+    }
+
+    input(promptText, type = 'normal', { stdin, stdout } = this) {
+        (stdin === this.stdin ? this.stdout : stdout).write(promptText);
+        return new Promise((resolve, reject) => {
+            const cleanup = () => {
+                stdin.off('data', onData);
+                stdin.off('close', onClose);
+                stdin.off('end', onEnd);
+            };
+            const onData = data => {
+                cleanup();
                 stdin.pause();
-                resolve(dt);
-            });
-            stdin.resume();
+                resolve(data);
+            };
+            const onClose = () => {
+                cleanup();
+                reject(new Error('Shell input is closed'));
+            };
+            const onEnd = () => {
+                cleanup();
+                resolve('');
+            };
+            stdin.on('close', onClose);
+            stdin.on('end', onEnd);
+            stdin.on('data', onData);
+            if (stdin.destroyed) return onClose();
+            if (stdin.readableEnded) return onEnd();
+            // Buffered input may have answered during subscription.
+            if (stdin.isPaused()) return;
             this._emit('input', {
                 promptText,
                 type,
@@ -135,7 +222,7 @@ export class ShellInstance extends EventEmitter {
             const lines = this.stdinBuffer.split('\n');
             this.stdinBuffer = lines.pop();
             for (const line of lines) {
-                this.execCommand(line.trim());
+                void this.execCommand(line.replace(/\r$/, '')).catch(() => {});
             }
         }
     }
@@ -154,11 +241,11 @@ export class ShellInstance extends EventEmitter {
         this.process.chdir(this.getPwd());
     }
 
-    async execCommand(command) {
+    async execCommand(command, { waitForExit = false } = {}) {
         if (!this.active) return Promise.reject(new Error('Shell is not active'));
         if (command.trim() === '') return;
-        return new Promise(async (resolve, reject) => {
-            _queue.get(this).push({ command, resolve, reject });
+        return new Promise((resolve, reject) => {
+            _queue.get(this).push({ command, resolve, reject, waitForExit });
             this.processQueue();
         });
     }
@@ -168,27 +255,13 @@ export class ShellInstance extends EventEmitter {
         _queueRunning.set(this, true);
 
         while (_queue.get(this).length > 0) {
-            const { command, resolve, reject } = _queue.get(this).shift();
+            const { command, resolve, reject, waitForExit } = _queue.get(this).shift();
             try {
-                const groups = parseCommandLine(command.trim());
-                let lastResult;
-                let lastSucceeded = true;
-
-                for (const group of groups) {
-                    if ((group.connector === '&&' && !lastSucceeded) ||
-                        (group.connector === '||' && lastSucceeded)) continue;
-
-                    const pipeline = await this.executePipeline(group.commands);
-                    lastResult = pipeline.result;
-                    lastSucceeded = pipeline.succeeded;
-                }
-                // A command can return false as an expected status (for
-                // example, findstr returns false when it has no matches).
-                // Built-ins already write actionable diagnostics themselves,
-                // so only propagate an unhandled exception here.
-                if (!lastSucceeded && lastResult instanceof Error) throw lastResult;
-                resolve(lastResult);
+                const { result } = await this.#executeLine(command, waitForExit);
+                if (result instanceof Error) throw result;
+                resolve(result);
             } catch (err) {
+                if (err instanceof CommandParseError) this.lastExitCode = 2;
                 const message = err.reported ? null : err instanceof CommandParseError
                     ? `Invalid command syntax: ${err.message}\n`
                     : `${err.message || err}\n`;
@@ -200,186 +273,235 @@ export class ShellInstance extends EventEmitter {
         _queueRunning.set(this, false);
     }
 
+    async #executeLine(command, waitForExit, streams = this, batchDepth = 0) {
+        const groups = parseCommandLine(command);
+        let outcome = { result: undefined, exitCode: 0 };
+        // Conditional execution needs a real exit status even for a CLI that
+        // would ordinarily start asynchronously in a noninteractive shell.
+        const wait = waitForExit || groups.some(group => group.connector === '&&' || group.connector === '||');
+        for (const group of groups) {
+            if (!this.active) break;
+            if ((group.connector === '&&' && outcome.exitCode !== 0) ||
+                (group.connector === '||' && outcome.exitCode === 0)) continue;
+            outcome = await this.executePipeline(group.commands, wait, streams, batchDepth);
+            this.lastExitCode = outcome.exitCode;
+        }
+        return outcome;
+    }
+
+    #expand(token) {
+        const expanded = expandEnvironmentVariables(token, name => this.getEnv(name));
+        if (this.getEnv('CMD_DELAYED_EXPANSION') !== '1') return expanded;
+        return expanded.replace(/!([^!]+)!/g, (match, name) => this.getEnv(name) ?? match);
+    }
+
+    #stageShell(streams) {
+        return new Proxy(this, {
+            get: (target, property) => {
+                if (Object.hasOwn(streams, property)) return streams[property];
+                if (property === 'input') return (prompt, type) => target.input(prompt, type, streams);
+                const value = Reflect.get(target, property, target);
+                return typeof value === 'function' ? value.bind(target) : value;
+            },
+            set: (target, property, value) => Reflect.set(target, property, value, target)
+        });
+    }
+
+    async #redirectOutput(redirect, files) {
+        const path = resolveShellPath(this, this.#expand(redirect.target));
+        let stream = files.get(path);
+        if (!stream) {
+            stream = new stdio.OutputStream({ maxBuffer: MAX_CAPTURE });
+            files.set(path, stream);
+        }
+        // Open redirects before execution. Append-mode opens preserve any
+        // existing content, and stdout/stderr aimed at one file keep order.
+        if (redirect.mode === 'overwrite') await this.fs.writeFile(path, '');
+        else await this.fs.appendFile(path, '');
+        return stream;
+    }
+
     /** Execute one or more commands connected with `|`. */
-    async executePipeline(commands) {
+    async executePipeline(commands, waitForExit, destination = this, batchDepth = 0) {
         let input = '';
         let result;
-        let succeeded = true;
-        let continuePipeline = true;
+        let exitCode = 0;
 
         for (let index = 0; index < commands.length; index++) {
             const isLast = index === commands.length - 1;
             const command = commands[index];
-            // The first command reads from the terminal just like a normal
-            // shell command. Only later pipeline stages receive the captured
-            // output of the preceding command, which is finite and can end.
-            const stdin = index === 0 ? this.stdin : new stdio.InputStream();
-            if (index > 0) {
-                if (input) stdin.write(input);
-                stdin.end();
-            }
-            const stdout = command.redirect || !isLast
-                ? new stdio.OutputStream({ maxBuffer: 16 * 1024 * 1024 })
-                : this.stdout;
-            const shell = new Proxy(this, {
-                get: (target, property) => {
-                    if (property === 'stdin') return stdin;
-                    if (property === 'stdout') return stdout;
-                    if (property === 'stderr') return target.stderr;
-                    return Reflect.get(target, property);
-                },
-                set: (target, property, value) => Reflect.set(target, property, value)
-            });
-
+            const hasRedirect = Boolean(command.redirect || command.inputRedirect || command.errorRedirect);
+            const pipedOutput = !isLast && !command.redirect
+                ? new stdio.OutputStream({ maxBuffer: MAX_CAPTURE })
+                : null;
+            const files = new Map();
+            const streams = { stdin: destination.stdin, stdout: pipedOutput ?? destination.stdout, stderr: destination.stderr };
+            let finiteInput;
             try {
-                result = await this.executeStage(command.tokens, shell);
-                if (command.redirect) await this.writeRedirect(command.redirect, stdout.toString(), shell);
-                const status = result?.__shellPipelineStatus;
-                succeeded = status ? status.succeeded : result !== false;
-                continuePipeline = succeeded || status?.continuePipeline === true;
-                if (!succeeded && commands.length > 1 && !status?.silentFailure) {
-                    this.stderr.write(`Pipeline stage ${index + 1} failed: ${command.tokens.join(' ')}\n`);
+                if (!this.active) throw new Error('Shell is not active');
+                if (command.inputRedirect || index > 0) {
+                    const content = command.inputRedirect
+                        ? await this.fs.readFile(resolveShellPath(this, this.#expand(command.inputRedirect)), 'utf8')
+                        : input;
+                    finiteInput = new stdio.InputStream();
+                    finiteInput.end(content || undefined);
+                    streams.stdin = finiteInput;
                 }
-            } catch (error) {
-                result = error;
-                succeeded = false;
-                continuePipeline = false;
-                const detail = error instanceof Error ? error.message : String(error);
-                if (commands.length > 1) {
-                    this.stderr.write(`Pipeline stage ${index + 1} failed: ${command.tokens.join(' ')}\n${detail}\n`);
-                    if (error && typeof error === 'object') error.reported = true;
-                }
-            }
-            if (!continuePipeline || isLast) break;
-            // A redirect takes precedence over the pipe; the next stage gets
-            // an empty input stream, matching normal shell behaviour.
-            input = command.redirect ? '' : stdout.toString();
-        }
-        return { result, succeeded };
-    }
+                if (command.redirect) streams.stdout = await this.#redirectOutput(command.redirect, files);
+                if (command.errorRedirect) streams.stderr = await this.#redirectOutput(command.errorRedirect, files);
 
-    async writeRedirect(redirect, content, shell) {
-        const target = fsUtils.resolveEnvPath(expandEnvironmentVariables(redirect.target, name => shell.getEnv(name)));
-        const path = fsUtils.resolve(fsUtils.normalize(shell.root + shell.pwd), target);
-        if (!path?.toUpperCase().startsWith(shell.root)) {
-            throw new Error(`Access denied: ${redirect.target}`);
+                try {
+                    result = await this.executeStage(command.tokens, this.#stageShell(streams), {
+                        waitForExit: waitForExit || commands.length > 1 || hasRedirect,
+                        allowTerminal: commands.length === 1 && !hasRedirect &&
+                            destination.stdin === this.stdin && destination.stdout === this.stdout &&
+                            destination.stderr === this.stderr,
+                        batchDepth
+                    });
+                } catch (error) {
+                    result = error instanceof Error ? error : new Error(String(error));
+                    if (!result.reported) {
+                        const prefix = result instanceof CommandParseError ? 'Invalid command syntax: ' : '';
+                        streams.stderr.write(prefix + result.message + '\n');
+                        result.reported = true;
+                    }
+                }
+                const status = result?.__shellPipelineStatus;
+                exitCode = status?.exitCode ??
+                    (result === false || result instanceof Error || status?.succeeded === false ? 1 : 0);
+                if (exitCode !== 0 && commands.length > 1 && !status?.silentFailure) {
+                    streams.stderr.write(`Pipeline stage ${index + 1} failed: ${command.tokens.join(' ')}\n`);
+                }
+                for (const [path, output] of files) {
+                    if (output.isTruncated) throw new Error(`Redirection output exceeded the capture limit: ${path}`);
+                    const content = output.toString();
+                    if (content) await this.fs.appendFile(path, content);
+                }
+                if (pipedOutput?.isTruncated) throw new Error('Pipeline output exceeded the capture limit.');
+                if (!this.active || (exitCode !== 0 && !status?.continuePipeline)) break;
+                input = pipedOutput?.toString() ?? '';
+            } catch (error) {
+                result = error instanceof Error ? error : new Error(String(error));
+                destination.stderr.write(result.message + '\n');
+                result.reported = true;
+                exitCode = 1;
+                break;
+            } finally {
+                finiteInput?.destroy();
+                pipedOutput?.destroy();
+                for (const output of files.values()) output.destroy();
+            }
         }
-        if (await shell.fs.exists(path) && (await shell.fs.stat(path)).isDirectory()) {
-            throw new Error(`Cannot redirect output to a directory: ${redirect.target}`);
-        }
-        const previous = redirect.mode === 'append' && await shell.fs.exists(path)
-            ? await shell.fs.readFile(path)
-            : null;
-        await shell.fs.writeFile(path, new Blob(previous ? [previous, content] : [content], {
-            type: 'text/plain;charset=utf-8'
-        }));
+        return { result, exitCode, succeeded: exitCode === 0 };
     }
 
     /** Execute one already-tokenized command against the supplied streams. */
-    async executeStage(tokens, shell) {
+    async executeStage(tokens, shell, { waitForExit = false, allowTerminal = true, batchDepth = 0 } = {}) {
         const start = performance.now();
-        const argsArr = tokens.map(token => {
-            const expanded = expandEnvironmentVariables(token, name => shell.getEnv(name));
-            if (shell.getEnv('CMD_DELAYED_EXPANSION') !== '1') return expanded;
-            return expanded.replace(/!([^!]+)!/g, (match, name) => shell.getEnv(name) ?? match);
-        });
-        const argv = minimist(argsArr);
-        const cmdName = argv._[0];
-        const args = argv._.slice(1);
-        const commandInfo = commandRegistry.get(String(cmdName).toLowerCase());
+        const [cmdName, ...programArgv] = tokens.map(token => this.#expand(token));
+        const commandInfo = commandRegistry.get(cmdName.toLowerCase());
         const handler = commandInfo?.handler;
 
-        const applicationCatalog = ModuleManager.get("ApplicationCatalog");
-        const wrtLauncher = ModuleManager.get('WRTLauncher');
-        if (!wrtLauncher) {
-            throw new Error('WRTLauncher is not registered');
-        }
-
         if (handler) {
-            if (args.includes('/?')) {
+            if (programArgv.length === 1 && programArgv[0] === '/?') {
                 shell.stdout.write(`${commandInfo.description}\n\n${commandInfo.usage}\n`);
                 for (const [option, description] of Object.entries(commandInfo.options)) {
                     shell.stdout.write(`  ${option}${description ? `  ${description}` : ''}\n`);
                 }
                 return true;
             }
-            const result = await handler({ args, flags: argv }, shell);
+            const flags = minimist([cmdName, ...programArgv], { string: ['_'] });
+            const args = commandInfo.literalArguments ? programArgv : flags._.slice(1);
+            const result = await handler({ args, flags }, shell);
             if (shell.getEnv("SHOW_EXEC_TIME") == "1" && shell.active != false) {
                 shell.stdout.write(`Command executed in ${(performance.now() - start).toFixed(2)}ms\n`);
             }
             return result;
         }
 
-        const programArgv = argsArr.slice(1);
-        let wrt;
-        let path;
-        if (/.+\.(wrt|wbsf|js)$/i.test(cmdName)) {
-            path = fsUtils.resolveEnvPath(cmdName);
-            path = fsUtils.resolve(fsUtils.normalize(shell.root + shell.pwd), path);
-
-            if (cmdName.toLowerCase().endsWith('wbsf')) {
-                const code = await shell.fs.readFile(path, 'utf-8');
-                wrt = wrtLauncher.createSource({
-                    code: '',
-                    filename: path,
-                    argv: programArgv
-                });
-
-                const shell = new ShellInstance(wrt.process);
-                for (const line of code.split('\n')) {
-                    await shell.execCommand(line);
-                }
-            } else {
-                wrt = await wrtLauncher.createFile(path, {
-                    argv: programArgv
-                });
-            }
-        } else {
-            const app = applicationCatalog.resolveCommand(cmdName);
-            if (app) {
-                const result = await wrtLauncher.createPackage(app.packageName, {
-                    argv: programArgv
-                });
-                wrt = result.runtime;
-            }
+        const wrtLauncher = ModuleManager.get('WRTLauncher');
+        if (!wrtLauncher) throw new Error('WRTLauncher is not registered');
+        const applicationCatalog = ModuleManager.get('ApplicationCatalog');
+        const terminal = this.isTTY ? {
+            stdin: Boolean(shell.stdin.isTTY),
+            stdout: Boolean(shell.stdout.isTTY),
+            stderr: Boolean(shell.stderr.isTTY)
+        } : allowTerminal ? 'auto' : undefined;
+        const launchOptions = {
+            argv: programArgv,
+            shellCwd: shell.getPwd(),
+            shellEnv: shell.getAllEnv(),
+            user: this.process.user,
+            ppid: this.process.pid,
+            terminal
+        };
+        const explicitFile = /[\\/:]|\.(wrt|wbsf|js)$/i.test(cmdName);
+        const app = explicitFile ? null : applicationCatalog?.resolveCommand(cmdName);
+        const [path] = app ? [] : await findExecutablePaths(shell, cmdName);
+        if (!app && !path) {
+            throw new Error(`'${cmdName}' is not recognized as an internal or external command, operable program or batch file.`);
         }
-        if (!wrt) {
-            const error = new Error(`'${cmdName}' is not recognized as an internal or external command, operable program or batch file.`);
-            error.reported = true;
-            shell.stderr.write(error.message + '\n');
-            throw error;
+        if (path?.toLowerCase().endsWith('.wbsf')) {
+            if (batchDepth >= MAX_BATCH_DEPTH) throw new Error('Batch nesting limit exceeded.');
+            const code = await shell.fs.readFile(path, 'utf8');
+            let exitCode = 0;
+            for (const line of code.split(/\r?\n/)) {
+                if (!this.active) break;
+                if (!line.trim()) continue;
+                const outcome = await this.#executeLine(line, true, shell, batchDepth + 1);
+                if (outcome.result instanceof Error) throw outcome.result;
+                exitCode = outcome.exitCode;
+            }
+            return { __shellPipelineStatus: { exitCode } };
         }
+        const wrt = app
+            ? (await wrtLauncher.createPackage(app.packageName, launchOptions)).runtime
+            : await wrtLauncher.createFile(path, launchOptions);
 
         try {
-            // Programs receive the same streams as built-ins, so their output
-            // can participate in a pipeline as well.
-            wrt.process.stdin = shell.stdin;
-            wrt.process.stdout = shell.stdout;
-            wrt.process.stderr = shell.stderr;
-            const data = wrt.type === 'cli' ? await shell[_handleCLI](wrt) : wrt.main();
+            const isCLI = wrt.type === 'cli';
+            const foreground = isCLI && !wrt.runInBackground;
+            let data = wrt;
+            let exitCode;
+            if (foreground && !this.isTTY && allowTerminal) {
+                await this.#openTerminal(wrt, wrtLauncher);
+                if (waitForExit) exitCode = (await this.#waitForExit(wrt.process)) ?? 1;
+            } else {
+                const run = this.#runProgram(wrt, shell, foreground && shell.stdin === this.stdin);
+                if (!isCLI) data = run.evaluation;
+                if (isCLI && (foreground || waitForExit)) {
+                    exitCode = (await run.finished) ?? 1;
+                }
+            }
             if (shell.getEnv("SHOW_EXEC_TIME") == "1" && shell.active != false) {
                 shell.stdout.write(`Execution completed, took ${(performance.now() - start).toFixed(2)}ms\n`);
             }
-            return { type: wrt.type === 'cli' ? 'cli' : 'gui', data: data ?? wrt };
+            const status = exitCode === undefined ? undefined : { exitCode, succeeded: exitCode === 0 };
+            return { type: wrt.type, data, __shellPipelineStatus: status };
         } catch (error) {
-            shell.stderr.write(`${error.message}\n`);
-            error.reported = true;
+            wrt.kill();
             throw error;
         }
     }
 
+    #envKey(key) {
+        if (Object.hasOwn(this.env, key)) return key;
+        const normalized = key.toUpperCase();
+        return Object.keys(this.env).find(name => name.toUpperCase() === normalized) ?? key;
+    }
+
     setEnv(key, value) {
-        if (this.reservedEnvKeys.includes(key) || ['pwd'].includes(key)) {
+        if (this.reservedEnvKeys.has(key.toUpperCase())) {
             throw new Error(`Cannot modify reserved variable: ${key}`);
         }
-        this.env[key] = value;
+        this.env[this.#envKey(key)] = value;
     }
 
     unsetEnv(key) {
-        if (this.reservedEnvKeys.includes(key) || ['pwd'].includes(key)) {
+        if (this.reservedEnvKeys.has(key.toUpperCase())) {
             throw new Error(`Cannot delete reserved variable: ${key}`);
         }
-        delete this.env[key];
+        delete this.env[this.#envKey(key)];
     }
 
     /**
@@ -388,7 +510,8 @@ export class ShellInstance extends EventEmitter {
      * @returns {string|undefined}
      */
     getEnv(key) {
-        const value = this.env[key];
+        if (key.toUpperCase() === 'ERRORLEVEL') return String(this.lastExitCode);
+        const value = this.env[this.#envKey(key)];
         return value != null ? String(value) : undefined;
     }
 
@@ -399,13 +522,17 @@ export class ShellInstance extends EventEmitter {
     async dispose(exitCode) {
         if (!this.active) return;
         exitCode = exitCode || 0;
+        this.lastExitCode = exitCode;
+        this.active = false;
+        for (const close of this.#disconnect) close();
+        this.#disconnect.clear();
+        for (const { reject } of _queue.get(this).splice(0)) reject(new Error('Shell is not active'));
 
         this.stderr.destroy();
         this.stdin.destroy();
         this.stdout.destroy();
 
-        this.active = false;
-        // this.stdout.write?.(`ShellInstance exited with code ${exitCode}\n`);
         this._emit('dispose', exitCode);
+        this._clearListeners();
     }
 }

@@ -216,20 +216,7 @@ export class NodeFS {
 
         return callbackify(async () => {
             const encoding = typeof options === 'object' ? options?.encoding : options;
-            const addition = await encode(data, encoding);
-            let original: Uint8Array;
-
-            try {
-                original = await this.view.read(path);
-            } catch (error) {
-                if (isVFSError(error, 'ENOENT')) original = new Uint8Array();
-                else throw error;
-            }
-
-            const combined = new Uint8Array(original.length + addition.length);
-            combined.set(original);
-            combined.set(addition, original.length);
-            await this.view.write(path, combined);
+            await this.view.append(path, await encode(data, encoding));
         }, callback);
     }
 

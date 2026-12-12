@@ -1,5 +1,6 @@
 import { FitAddon } from '@xterm/addon-fit';
 import "xterm/css/xterm.css";
+import { connectTerminal, hexToRgb } from './terminalIO.js';
 
 const style = document.createElement('style');
 style.innerHTML = `.window-content * {color: #fff;font: 1rem monospace;white-space:pre-wrap;line-height: 1.12;} .window-content,.window-toolbar{background:rgb(18, 18, 18) !important;} *::selection{ background:#fff;color:#000} .xterm { height: inherit;}`;
@@ -16,19 +17,6 @@ container.style = `height: 100%;`;
 document.body.appendChild(container);
 
 process.title = 'Command Prompt';
-
-function hexToRgb(hex) {
-    const bigint = parseInt(hex.replace('#', ''), 16);
-    const r = (bigint >> 16) & 255;
-    const g = (bigint >> 8) & 255;
-    const b = bigint & 255;
-    return [r, g, b];
-}
-
-function writeHexColor(term, text, hex) {
-    const [r, g, b] = hexToRgb(hex);
-    term.write(`\x1b[38;2;${r};${g};${b}m${text}\x1b[0m`);
-}
 
 function applyHexColor(term, hex) {
     if (!hex) {
@@ -83,7 +71,6 @@ let lastCols = term.cols;
 let inputHistory = [];
 let inputHistoryIndex = 0;
 let selection = '';
-let cli = {};
 
 let normalBuffer = '';
 let promptBuffer = '';
@@ -283,38 +270,13 @@ async function handleNormalInput(data) {
 
             // Execute command
             try {
-                const res = await shell.execCommand(normalBuffer);
-                if (res.type === 'cli') {
-                    inputType = 'cli';
-                    cliBuffer = '';
-                    cursor = 0;
-
-                    cli = res;
-
-                    res.stdout.on('data', dt => {
-                        term.write(dt);
-                    })
-                    res.stderr.on('data', dt => {
-                        writeHexColor(term, dt, '#ff796d');
-                    })
-                    res.process.on('exit', () => {
-                        term.write('\r\r\n');
-
-                        startInNewLine = true;
-                        beginningText = `${path.normalize(shell.root + shell.pwd)}>`;
-                        term.write(beginningText);
-                        cursor = 0;
-                        normalBuffer = '';
-                        inputType = 'normal';
-                    })
-
-                    return;
-                }
+                await shell.execCommand(normalBuffer);
             } catch (e) {
                 console.error(e);
             }
         }
 
+        if (!shell.active) return;
         // Start a new command line
         if (startInNewLine == true) {
             term.write(`\r\n`);
@@ -403,23 +365,30 @@ term.onKey(async ({ domEvent }) => {
     // Not to handle ctrl+v
 });
 
-shell.on('dispose', code => {
-    browserWindow.close();
-})
-
 fitAddon.fit();
 const observer = new ResizeObserver(() => {
     fitAddon.fit();
 })
 observer.observe(container);
+connectTerminal(shell, term, observer, () => { startInNewLine = false; });
+shell.once('dispose', code => {
+    promptStdin = null;
+    process.exit(code);
+});
+
+shell.on('foreground', () => {
+    cliBuffer = '';
+    cursor = 0;
+});
 
 term.onData(async (data) => {
-    if (inputType === 'cli') {
-        if (cli.stdin.isRaw) return cli.stdin.write(data);
+    const stdin = shell.foregroundProcess?.stdin;
+    if (stdin) {
+        if (stdin.isRaw) return stdin.write(data);
         if (isDeleteSequence(data)) return;
         if (data == '\r') {
             cliBuffer += '\n';
-            cli.stdin.write(cliBuffer);
+            stdin.write(cliBuffer);
             cliBuffer = '';
             cursor = 0;
             term.write('\r');
@@ -443,23 +412,11 @@ term.onData(async (data) => {
     if (inputType === 'prompt') return handlePromptInput(data);
 });
 
-shell.stdout.on('data', dt => {
-    term.write(dt);
-    return;
-})
-shell.stderr.on('data', dt => {
-    writeHexColor(term, dt, '#ff796d');
-    return;
-})
 shell.on('input', (e) => {
     promptBuffer = '';
     promptStdin = e.stdin || shell.stdin;
     inputType = 'prompt';
     promptType = e.type;
-})
-shell.stdout.on('clear', () => {
-    term.clear();
-    startInNewLine = false;
 })
 
 term.write(`Winbows11 [Version ${System.information.version}]\n(c) Microhard Corporation. All rights reserved.\n\nType \"help\" for available commands.\n`);
@@ -471,6 +428,8 @@ if (process.env.command) {
         console.error(error);
     }
 }
-beginningText = `${path.normalize(shell.root + shell.pwd)}>`;
-term.write('\r\n' + beginningText);
-inputType = 'normal';
+if (shell.active) {
+    beginningText = `${path.normalize(shell.root + shell.pwd)}>`;
+    term.write('\r\n' + beginningText);
+    inputType = 'normal';
+}

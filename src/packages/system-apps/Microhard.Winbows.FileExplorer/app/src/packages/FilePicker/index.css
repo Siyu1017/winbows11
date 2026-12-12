@@ -24,6 +24,8 @@
 
 .explorer-footer {
     min-height: fit-content;
+    height: auto;
+    flex-shrink: 0;
     padding: 1rem 1.25rem;
     width: -webkit-fill-available;
     border-top: 1.5px solid var(--border-color);
@@ -35,7 +37,9 @@
 }
 
 .explorer-footer-left {
-    height: -webkit-fill-available;
+    height: auto;
+    flex: 1;
+    min-width: 0;
     padding: 0 .75rem;
     display: flex;
     align-items: center;
@@ -43,19 +47,25 @@
     gap: .5rem;
 }
 
-.explorer-footer-page-items {
-    font-size: .825rem;
-    line-height: 1;
-}
-
 .explorer-footer-page-size {
     font-size: .825rem;
     line-height: 1;
+    white-space: nowrap;
 }
 
-.explorer-footer-selected-items {}
+.explorer-footer-selected-items {
+    order: -1;
+    min-width: 0;
+    max-height: 2.8em;
+    overflow: auto;
+    overflow-wrap: anywhere;
+    font-size: .825rem;
+    line-height: 1.4;
+}
 
-.explorer-footer-right {}
+.explorer-footer-right {
+    flex-shrink: 0;
+}
 
 .explorer-footer-button-group {
     display: flex;
@@ -70,6 +80,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
+    font-family: inherit;
 }
 
 .explorer-footer-button.cancel {}
@@ -79,6 +90,7 @@
     color: #fff;
 }
 
+[data-theme="dark"] .explorer-footer-button.cancel,
 [data-theme="dark"] .explorer-footer-button.confirm {
     color: #000;
 }

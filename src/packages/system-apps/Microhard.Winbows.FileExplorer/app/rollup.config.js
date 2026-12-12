@@ -64,7 +64,7 @@ export default apps.map(name => {
         postcss({ minimize: true, extract: false })
     ]
 }))).concat([{
-    input: resolvePath("src/packages/shared/_router.js"),
+    input: resolvePath("src/packages/shared/explorer/_router.js"),
     output: {
         file: resolvePath("dist/_router.js"),
         format: "cjs",
@@ -114,7 +114,7 @@ export default apps.map(name => {
 //         ]
 //     },
 //     {
-//         input: resolvePath("src/packages/shared/_router.js"),
+//         input: resolvePath("src/packages/shared/explorer/_router.js"),
 //         output: {
 //             file: resolvePath("dist/_router.js"),
 //             format: "cjs",

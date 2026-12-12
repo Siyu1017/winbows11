@@ -5,7 +5,7 @@
  * Represents a shell instance in WRT
  */
 declare class ShellInstance extends EventEmitter {
-    constructor(process: Process);
+    constructor(process: Process, options?: { isTTY?: boolean; killOnDispose?: boolean });
 
     /**
      * Disk (e.g. C:/, D:/, etc.)
@@ -22,9 +22,11 @@ declare class ShellInstance extends EventEmitter {
     stderr: stdio.OutputStream;
     active: boolean;
     id: string;
+    readonly foregroundProcess: Process | null;
+    readonly lastExitCode: number;
 
     write(data: string): void;
-    execCommand(command: string): Promise<any>
+    execCommand(command: string, options?: { waitForExit?: boolean }): Promise<any>;
     getPwd(): string;
     setEnv(key: string, value: string): void;
     unsetEnv(key: string): void;

@@ -270,4 +270,8 @@ export class EventEmitter {
         const ls = this.listeners.get(eventName);
         return ls ? [...ls] : [];
     }
+
+    protected _clearListeners() {
+        this.listeners.clear();
+    }
 }

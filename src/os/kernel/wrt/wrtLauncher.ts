@@ -5,13 +5,19 @@ import type { PackageManager } from "../../packages/packageManager";
 import type { PackageReader } from "../../packages/packageReader";
 import { createPackageModuleLoader } from "./packageModuleLoader";
 import type { WRTModuleLoader } from "./moduleLoader";
+import type { StdioTTY, UserContext } from "./process";
 
 export interface WRTLaunchOptions {
     argv?: string[];
     env?: Record<string, string>;
     cwd?: string;
+    shellCwd?: string;
+    shellEnv?: Record<string, string>;
+    user?: UserContext;
+    ppid?: number;
     keepAlive?: boolean;
     allowedConsoleOutput?: boolean;
+    terminal?: StdioTTY | 'auto';
 }
 
 export interface WRTSourceLaunchOptions extends WRTLaunchOptions {
@@ -109,7 +115,12 @@ export class WRTLauncher {
             },
             processOptions: {
                 cwd: options.cwd,
-                env: options.env
+                shellCwd: options.shellCwd,
+                shellEnv: options.shellEnv,
+                user: options.user,
+                ppid: options.ppid,
+                env: options.env,
+                terminal: options.terminal
             },
             moduleLoader: options.moduleLoader,
             packageReader: options.packageReader

@@ -1,6 +1,6 @@
 import fsUtils from "../../fs/path.ts";
-import { capitalizeFirstLetter, parseKeyValueArgs } from "../../../shared/utils.ts";
-import { formatTwoColumns, parseURI, terminalTable } from "./shellUtils.js";
+import { capitalizeFirstLetter } from "../../../shared/utils.ts";
+import { findExecutablePaths, formatTwoColumns, parseURI, resolveShellPath, terminalTable } from "./shellUtils.js";
 import SystemInformation from "../../runtime/systemInformation.ts";
 import ModuleManager from "../../moduleManager.js";
 import { processes } from "../../kernel/wrt/process.ts";
@@ -10,21 +10,16 @@ import { stat } from "../../runtime/systemState.js";
 const INTERNAL_COMMAND_PREFIX = 'internal:';
 const INTERNAL_CATEGORY = '@internal';
 
-function resolveShellPath(shell, input) {
-    let path = fsUtils.resolve(
-        fsUtils.normalize(shell.root + shell.pwd),
-        fsUtils.resolveEnvPath(input)
-    );
-    // Keep the canonical drive root spelling for FS IO.
-    if (/^[A-Za-z]:$/.test(path)) path += '/';
-    if (!path?.toUpperCase().startsWith(shell.root)) {
-        throw new Error(`Access denied: ${input}`);
-    }
-    return path;
-}
-
 function resolveShellDirectory(shell, input) {
     return fsUtils.toDirFormat(resolveShellPath(shell, input));
+}
+
+async function resolveDestination(shell, input, source) {
+    const destination = resolveShellPath(shell, input);
+    if (await shell.fs.exists(destination) && (await shell.fs.stat(destination)).isDirectory()) {
+        return fsUtils.resolve(destination, fsUtils.basename(source));
+    }
+    return destination;
 }
 
 function readStdin(shell) {
@@ -90,6 +85,7 @@ function wildcardToRegExp(value) {
  * @property {string} usage
  * @property {Object} options
  * @property {string} category
+ * @property {boolean} [literalArguments]
  * @property {CommandHandler} handler
  */
 
@@ -116,6 +112,7 @@ class CommandRegistry {
                     usage: config.usage ?? n,
                     options: config.options ?? {},
                     category: config.category ?? 'general',
+                    literalArguments: config.literalArguments ?? false,
                     handler: config.handler ?? (() => true)
                 });
             })
@@ -125,6 +122,7 @@ class CommandRegistry {
                 usage: config.usage ?? name,
                 options: config.options ?? {},
                 category: config.category ?? 'general',
+                literalArguments: config.literalArguments ?? false,
                 handler: config.handler ?? (() => true)
             });
         }
@@ -174,41 +172,28 @@ commandRegistry.addCategory('system', { title: 'System commands' });
 // Change directory
 commandRegistry.register(['cd', 'chdir'], {
     description: 'Displays the name of the current directory or changes the current directory.',
-    usage: 'cd|chdir [..]',
+    usage: 'cd|chdir [path]',
     options: {
-        '[..]': 'Specifies that you want to change to the parent folder.'
+        '[path]': 'Changes to this directory. Use .. for the parent directory.'
     },
     category: 'built-in',
     handler: async ({ args }, shell) => {
-        let target = args[0];
+        const target = args[0];
         if (!target) {
             shell.stdout.write(shell.getPwd() + '\n');
             return true;
         }
 
-        target = fsUtils.resolveEnvPath(target);
-        const resolvedDir = fsUtils.resolve(fsUtils.normalize(shell.root + shell.pwd), target);
-        const dir = fsUtils.toDirFormat(resolvedDir);
-
-        if (!fsUtils.isValidAbsolutePath(dir)) {
-            shell.stderr.write(`Invalid directory: ${target}\n`);
+        try {
+            const dir = resolveShellPath(shell, target);
+            if (!await shell.fs.exists(dir)) throw new Error(`Directory not found: ${target}`);
+            if (!(await shell.fs.stat(dir)).isDirectory()) throw new Error(`Not a directory: ${target}`);
+            shell.setCwd(dir);
+            return true;
+        } catch (error) {
+            shell.stderr.write(error.message + '\n');
             return false;
         }
-        if (!await shell.fs.exists(dir)) {
-            shell.stderr.write(`Directory not found: ${target}\n`);
-            return false;
-        }
-        if (!dir?.toUpperCase().startsWith(shell.root)) {
-            shell.stderr.write(`Access denied: ${target}\n`);
-            return false;
-        }
-
-        if (!(await shell.fs.stat(dir)).isDirectory()) {
-            shell.stderr.write(`Not a directory: ${target}\n`);
-            return false;
-        }
-        shell.setCwd(dir);
-        return true;
     }
 });
 
@@ -234,10 +219,20 @@ commandRegistry.register('dir', {
         const target = args.find(arg => !/^\/(?:a(?::)?-?d?|o(?::)?-?n?|s|b)$/i.test(arg)) || '.';
 
         let directory;
+        let namePattern;
         try {
-            directory = resolveShellDirectory(shell, target);
-            if (!await shell.fs.exists(directory) || !(await shell.fs.stat(directory)).isDirectory()) {
-                throw new Error(`Directory not found: ${target}`);
+            const path = resolveShellPath(shell, target);
+            const name = fsUtils.basename(path);
+            if (/[*?]/.test(name)) {
+                namePattern = new RegExp(`^${wildcardToRegExp(name)}$`, 'i');
+                directory = fsUtils.dirname(path);
+            } else {
+                if (!await shell.fs.exists(path)) throw new Error(`Path not found: ${target}`);
+                if ((await shell.fs.stat(path)).isDirectory()) directory = path;
+                else {
+                    namePattern = new RegExp(`^${escapeRegExp(name)}$`, 'i');
+                    directory = fsUtils.dirname(path);
+                }
             }
         } catch (error) {
             shell.stderr.write(error.message + '\n');
@@ -246,6 +241,7 @@ commandRegistry.register('dir', {
         // Stream entries as they are discovered.  Collecting a recursive
         // `readdir()` result first makes `dir C:/ /s` appear frozen until the
         // whole disk has been traversed.
+        let matched = false;
         const printDirectory = async (currentDirectory) => {
             const entries = await shell.fs.readdir(currentDirectory);
             entries.sort((left, right) => reverseNameOrder ? right.localeCompare(left) : left.localeCompare(right));
@@ -257,7 +253,12 @@ commandRegistry.register('dir', {
                     ? await shell.fs.stat(path)
                     : null;
 
-                if ((directoriesOnly && !stat.isDirectory()) || (filesOnly && stat.isDirectory())) continue;
+                if ((namePattern && !namePattern.test(name)) ||
+                    (directoriesOnly && !stat.isDirectory()) || (filesOnly && stat.isDirectory())) {
+                    if (displaySubdir && stat.isDirectory()) await printDirectory(path);
+                    continue;
+                }
+                matched = true;
 
                 if (displayMinimally) {
                     shell.stdout.write((displaySubdir ? path : name) + '\n');
@@ -281,7 +282,10 @@ commandRegistry.register('dir', {
         };
 
         await printDirectory(directory);
-
+        if (namePattern && !matched) {
+            shell.stderr.write(`File not found: ${target}\n`);
+            return false;
+        }
         return true;
     }
 })
@@ -295,31 +299,14 @@ commandRegistry.register(['md', 'mkdir'], {
     },
     category: 'built-in',
     handler: async ({ args }, shell) => {
-        let dirname = args[0];
+        const dirname = args[0];
         if (!dirname) {
             shell.stderr.write('Usage: md|mkdir <path>\n');
             return false;
         }
 
-        dirname = fsUtils.resolveEnvPath(dirname);
-        const resolvedDir = fsUtils.resolve(fsUtils.normalize(shell.root + shell.pwd), dirname);
-        const dir = fsUtils.toDirFormat(resolvedDir);
-
-        // if (!fsUtils.isValidAbsolutePath(dir)) {
-        //     shell.stderr.write(`Invalid directory: ${dirname}\n`);
-        //     return false;
-        // }
-        // if (await shell.fs.exists(dir)) {
-        //     shell.stderr.write(`Directory already exists: ${dirname}\n`);
-        //     return false;
-        // }
-        // if (!dir?.toUpperCase().startsWith(shell.root)) {
-        //     shell.stderr.write(`Access denied: ${dirname}\n`);
-        //     return false;
-        // }
-
         try {
-            await shell.fs.mkdir(dir);
+            await shell.fs.mkdir(resolveShellPath(shell, dirname), { recursive: true });
             return true;
         } catch (e) {
             shell.stderr.write(e.message + '\n');
@@ -339,53 +326,28 @@ commandRegistry.register(['rd', 'rmdir'], {
     },
     category: 'built-in',
     handler: async ({ args }, shell) => {
-        let dirname = args[0];
-        if (!dirname) {
+        const [dirname, ...options] = args;
+        if (!dirname || options.some(option => !/^\/[sq]$/i.test(option))) {
             shell.stderr.write('Usage: rd|rmdir <path> [/s [/q]]\n');
             return false;
         }
 
-        dirname = fsUtils.resolveEnvPath(dirname);
-        const resolvedDir = fsUtils.resolve(fsUtils.normalize(shell.root + shell.pwd), dirname);
-        const dir = fsUtils.toDirFormat(resolvedDir);
-
-        if (!fsUtils.isValidAbsolutePath(dir)) {
-            shell.stderr.write(`Invalid directory: ${dirname}\n`);
-            return false;
-        }
-        if (!await shell.fs.exists(dir)) {
-            shell.stderr.write(`Directory not found: ${dirname}\n`);
-            return false;
-        }
-        if (!dir?.toUpperCase().startsWith(shell.root)) {
-            shell.stderr.write(`Access denied: ${dirname}\n`);
-            return false;
-        }
-
-        let argString = args.slice(1).join(' ');
-        let recursive = false;
-        let quietMode = false;
-
-        // Subitems
-        if (/\/[sS]/i.test(argString)) recursive = true;
-
-        // Quiet mode
-        if (/\/[qQ]/i.test(argString)) quietMode = true;
-
-        // Show prompt
-        if (quietMode == false) {
-            const confirm = await shell.input(`Confirm to remove the directory ${dir} (y/n)?`, 'normal');
-            if (confirm.search(/[yY]/i) == -1) {
-                shell.stderr.write('Operation cancelled by user.\n');
-                return true;
-            }
-        }
-
         try {
-            await shell.fs.rm(dir, {
-                recursive,
-                force: quietMode
-            });
+            const dir = resolveShellPath(shell, dirname);
+            const cwd = shell.getPwd().toUpperCase();
+            if (dir === shell.root || cwd === dir.toUpperCase() || cwd.startsWith(dir.toUpperCase() + '/')) {
+                throw new Error(`Cannot remove the current directory or one of its parents: ${dir}`);
+            }
+            if (!(await shell.fs.stat(dir)).isDirectory()) throw new Error(`Not a directory: ${dirname}`);
+            const recursive = options.some(option => /^\/s$/i.test(option));
+            const quiet = options.some(option => /^\/q$/i.test(option));
+            if (recursive && !quiet && !/^y(?:es)?$/i.test((await shell.input(
+                `Confirm to remove the directory ${dir} (y/n)?`
+            )).trim())) {
+                shell.stderr.write('Operation cancelled by user.\n');
+                return false;
+            }
+            await shell.fs.rmdir(dir, { recursive });
             shell.stdout.write('Directory removed successfully\n');
             return true;
         } catch (e) {
@@ -406,35 +368,21 @@ commandRegistry.register(['del', 'erase'], {
     },
     category: 'built-in',
     handler: async ({ args }, shell) => {
-        let path = args[0];
-        if (!path) {
+        const [path, ...options] = args;
+        if (!path || options.some(option => !/^\/[pq]$/i.test(option))) {
             shell.stderr.write('Usage: del|erase <path> [/p] [/q]\n');
             return false;
         }
 
-        path = fsUtils.resolveEnvPath(path);
-        const resolvedPath = fsUtils.resolve(fsUtils.normalize(shell.root + shell.pwd), path);
-
-        if (!resolvedPath?.toUpperCase().startsWith(shell.root)) {
-            shell.stderr.write(`Access denied: ${path}\n`);
-            return false;
-        }
-
-        let argString = args.slice(1).join(' ');
-        const prompt = /\/[pP]/i.test(argString) && !/\/[qQ]/i.test(argString);
-
-        // Show prompt
-        if (prompt) {
-            const confirm = await shell.input(`Are you sure (y/n)?`, 'normal');
-            if (confirm.search(/[yY]/i) == -1) return true;
-        }
-
         try {
+            const resolvedPath = resolveShellPath(shell, path);
             if ((await shell.fs.stat(resolvedPath)).isDirectory()) throw new Error('Access is denied. Use rd or rmdir to delete a directory.');
+            const prompt = options.some(option => /^\/p$/i.test(option)) && !options.some(option => /^\/q$/i.test(option));
+            if (prompt && !/^y(?:es)?$/i.test((await shell.input('Are you sure (y/n)?')).trim())) return false;
             await shell.fs.rm(resolvedPath);
             shell.stdout.write('Removed successfully\n');
         } catch (e) {
-            shell.stderr.write(`Could not delete ${resolvedPath}: ${e.message}\n`);
+            shell.stderr.write(`Could not delete ${path}: ${e.message}\n`);
             return false;
         }
 
@@ -453,11 +401,12 @@ commandRegistry.register(['copy', 'cp'], {
         }
         try {
             const source = resolveShellPath(shell, args[0]);
-            const destination = resolveShellPath(shell, args[1]);
+            const destination = await resolveDestination(shell, args[1], source);
             if (!await shell.fs.exists(source) || (await shell.fs.stat(source)).isDirectory()) {
                 throw new Error(`File not found: ${args[0]}`);
             }
-            await shell.fs.writeFile(destination, await shell.fs.readFile(source));
+            if (source === destination) throw new Error('Cannot copy a file onto itself.');
+            await shell.fs.copyFile(source, destination);
             shell.stdout.write('        1 file(s) copied.\n');
             return true;
         } catch (error) {
@@ -478,8 +427,11 @@ commandRegistry.register(['move', 'mv'], {
         }
         try {
             const source = resolveShellPath(shell, args[0]);
-            const destination = resolveShellPath(shell, args[1]);
+            const destination = await resolveDestination(shell, args[1], source);
             if (!await shell.fs.exists(source)) throw new Error(`Path not found: ${args[0]}`);
+            if (source === shell.root || destination.startsWith(fsUtils.toDirFormat(source))) {
+                throw new Error('Cannot move a directory into itself.');
+            }
             await shell.fs.rename(source, destination);
             shell.stdout.write('        1 item(s) moved.\n');
             return true;
@@ -495,7 +447,7 @@ commandRegistry.register(['ren', 'rename'], {
     usage: 'ren <path> <new-name>',
     category: 'file',
     handler: async ({ args }, shell) => {
-        if (args.length !== 2 || /[\\/]/.test(args[1])) {
+        if (args.length !== 2 || !args[1] || /^[.]{1,2}$/.test(args[1]) || /[\\/:]/.test(args[1])) {
             shell.stderr.write('Usage: ren <path> <new-name>\n');
             return false;
         }
@@ -514,18 +466,20 @@ commandRegistry.register(['ren', 'rename'], {
 
 commandRegistry.register(['type', 'cat'], {
     description: 'Displays the contents of one or more text files.',
-    usage: 'type|cat <file> [file...]',
+    usage: 'type|cat [file...]',
     category: 'text',
     handler: async ({ args }, shell) => {
         if (!args.length) {
+            if (shell.stdin.readableEnded) {
+                shell.stdout.write(readStdin(shell));
+                return true;
+            }
             shell.stderr.write('Usage: type|cat <file> [file...]\n');
             return false;
         }
         try {
             for (const file of args) {
-                const content = await readTextFile(shell, file);
-                shell.stdout.write(content);
-                if (content && !content.endsWith('\n')) shell.stdout.write('\n');
+                shell.stdout.write(await readTextFile(shell, file));
             }
             return true;
         } catch (error) {
@@ -673,7 +627,7 @@ commandRegistry.register('tasklist', {
 })
 
 commandRegistry.register('shutdown', {
-    description: 'Enables you to shut down or restart local or remote computers, one at a time.',
+    description: 'Closes the local Winbows session, or reloads it with /r.',
     usage: 'shutdown [/r]',
     options: {
         '/r': 'Restarts the computer after shutdown.'
@@ -697,7 +651,7 @@ commandRegistry.register('shutdown', {
 })
 
 commandRegistry.register('taskkill', {
-    description: 'Ends one or more tasks or processes. Processes can be ended by process ID or image name. You can use the tasklist command command to determine the process ID (PID) for the process to be ended.',
+    description: 'Terminates Winbows processes by process ID or image name.',
     usage: 'taskkill {/pid <processID> | /im <imagename>} [/f]',
     options: {
         '/pid <processID>': 'Specifies the process ID of the process to be terminated.',
@@ -708,23 +662,24 @@ commandRegistry.register('taskkill', {
     handler: ({ args }, shell) => {
         const selector = args.findIndex(arg => /^\/(?:pid|im)$/i.test(arg));
         const value = selector >= 0 ? args[selector + 1] : undefined;
-        if (!typeof value === 'number' && !value || selector < 0) {
+        const byPid = /^\/pid$/i.test(args[selector]);
+        if (!value || (byPid && !/^\d+$/.test(value))) {
             shell.stderr.write('Usage: taskkill {/pid <processID> | /im <imagename>} [/f]\n');
             return false;
         }
-        const candidates = /^\/pid$/i.test(args[selector])
+        const pattern = byPid ? null : new RegExp(`^${value.split('*').map(escapeRegExp).join('.*')}$`, 'i');
+        const candidates = byPid
             ? [processes.get(Number(value))].filter(Boolean)
             : processes.list().filter(process => {
-                const image = fsUtils.basename(process.name || process.argv0 || '').toLowerCase();
-                const pattern = value.toLowerCase().replace(/[.+^${}()|[\]\\]/g, '\\$&').replaceAll('*', '.*');
-                return new RegExp(`^${pattern}$`, 'i').test(image);
+                const image = fsUtils.basename(process.name || process.argv0 || '');
+                return pattern.test(image);
             });
-        if (!candidates.length) {
+        const terminated = candidates.filter(process => processes.kill(process.pid, 'SIGKILL'));
+        if (!terminated.length) {
             shell.stderr.write(`ERROR: The process '${value}' was not found.\n`);
             return false;
         }
-        for (const process of candidates) {
-            processes.kill(process.pid, 'SIGKILL');
+        for (const process of terminated) {
             shell.stdout.write(`SUCCESS: Process with PID ${process.pid} has been terminated.\n`);
         }
         return true;
@@ -732,20 +687,21 @@ commandRegistry.register('taskkill', {
 })
 
 commandRegistry.register('start', {
-    description: 'Starts a separate Command Prompt window to run a specified program.',
-    usage: 'start <program>',
+    description: 'Opens a URI with its registered Winbows app.',
+    usage: 'start <URI> [--new-window]',
     options: {
-        '<program>': 'Specifies the program to start.'
+        '<URI>': 'Specifies the URI to open.',
+        '--new-window': 'Opens an HTTP or HTTPS URI in the browser.'
     },
     category: 'built-in',
     handler: async ({ flags, args }, shell) => {
-        const uri = parseURI(args[0]);
+        const uri = parseURI(args[0] ?? '');
         if (!uri.scheme) {
             shell.stderr.write(`Invalid URI: ${args[0]}\n`);
             return false;
         }
 
-        if (uri.scheme.startsWith('http') && flags['new-window']) {
+        if (['http', 'https'].includes(uri.scheme) && flags['new-window']) {
             window.open(args[0], '_blank');
             return true;
         }
@@ -773,33 +729,49 @@ commandRegistry.register('start', {
 
 // Set env variable
 commandRegistry.register('set', {
-    description: 'Set an env variable.',
-    usage: 'set <name>=<value>',
+    description: 'Displays or sets environment variables in this shell.',
+    usage: 'set [name[=value]]',
     options: {
         '<name>': 'Specifies the env variable name to set.',
         '<value>': 'Specifies the value to set.'
     },
     category: 'built-in',
+    literalArguments: true,
     handler: ({ args }, shell) => {
-        if (!args.length) {
-            const env = shell.getAllEnv();
-            for (const [key, value] of Object.entries(env)) shell.stdout.write(`${key}=${value}\n`);
-            return true;
-        }
-        const kv = parseKeyValueArgs(args);
-        if (Object.keys(kv).length === 0) {
-            shell.stderr.write('Usage: set <name>=<value>\n');
+        if (!args[0]?.includes('=')) {
+            const prefix = args.join(' ').toUpperCase();
+            const matches = Object.entries(shell.getAllEnv()).filter(([key]) => key.toUpperCase().startsWith(prefix));
+            for (const [key, value] of matches) shell.stdout.write(`${key}=${value}\n`);
+            if (matches.length) return true;
+            shell.stderr.write(`Environment variable not found: ${args.join(' ')}\n`);
             return false;
         }
         try {
-            for (const [key, val] of Object.entries(kv)) {
-                shell.setEnv(key, val);
+            const assignments = [];
+            for (const arg of args) {
+                const match = /^([^=\s]+)=(.*)$/s.exec(arg);
+                if (match) assignments.push([match[1], match[2]]);
+                else if (assignments.length) assignments.at(-1)[1] += ' ' + arg;
+                else throw new Error('Usage: set [name[=value]]');
             }
+            for (const [key, value] of assignments) shell.setEnv(key, value);
             return true;
         } catch (e) {
             shell.stderr.write(e.message + '\n');
             return false;
         }
+    }
+});
+
+commandRegistry.register('path', {
+    description: 'Displays or sets the executable search path.',
+    usage: 'path ["directory[;directory...]"]',
+    category: 'built-in',
+    literalArguments: true,
+    handler: ({ args }, shell) => {
+        if (args.length) shell.setEnv('PATH', args.join(' '));
+        else shell.stdout.write(`PATH=${shell.getEnv('PATH') ?? ''}\n`);
+        return true;
     }
 });
 
@@ -869,7 +841,7 @@ commandRegistry.register('pwd', {
 // Print Winbows Version
 commandRegistry.register('ver', {
     description: 'Print Winbows version.',
-    usage: 'version',
+    usage: 'ver',
     category: 'built-in',
     handler: (_, shell) => {
         shell.stdout.write(`Winbows11 [Version ${SystemInformation.version}]\n`);
@@ -886,9 +858,13 @@ commandRegistry.register('exit', {
     },
     category: 'built-in',
     handler: ({ args }, shell) => {
-        const exitCode = args[0] || 0;
+        const exitCode = Number(args[0] ?? 0);
+        if (args.length > 1 || (args.length && !/^[+-]?\d+$/.test(args[0])) || !Number.isSafeInteger(exitCode)) {
+            shell.stderr.write('Usage: exit [code]\n');
+            return false;
+        }
         shell.dispose(exitCode);
-        return true;
+        return { __shellPipelineStatus: { exitCode } };
     }
 })
 
@@ -902,6 +878,7 @@ commandRegistry.register('title', {
         '<string>': 'Specifies the text to appear as the title of the Command Prompt window.'
     },
     category: 'built-in',
+    literalArguments: true,
     handler: ({ args }, shell) => {
         shell.process.title = args.join(' ');
         return true;
@@ -910,12 +887,13 @@ commandRegistry.register('title', {
 
 // Echo
 commandRegistry.register('echo', {
-    description: 'Displays messages or turns on or off the command echoing feature.',
+    description: 'Displays a message.',
     usage: 'echo [<message>]',
     options: {
         '<message>': 'Specifies the message to display.'
     },
     category: 'built-in',
+    literalArguments: true,
     handler: ({ args, flag }, shell) => {
         if (args.length === 0) {
             shell.stdout.write('\n');
@@ -951,7 +929,7 @@ commandRegistry.register('sort', {
     handler: async ({ args }, shell) => {
         try {
             const reverse = args.some(arg => /^\/r$/i.test(arg));
-            const file = args.find(arg => !/^\//.test(arg));
+            const file = args.find(arg => !/^\/r$/i.test(arg));
             const content = file ? await readTextFile(shell, file) : readStdin(shell);
             const lines = content.split(/\r?\n/).filter((line, index, all) => line || index < all.length - 1);
             lines.sort((a, b) => a.localeCompare(b));
@@ -975,6 +953,7 @@ commandRegistry.register('find', {
         '/i': 'Performs a case-insensitive search.'
     },
     category: 'text',
+    literalArguments: true,
     handler: async ({ args }, shell) => {
         const ignoreCase = args.some(arg => /^\/i$/i.test(arg));
         const showLineNumbers = args.some(arg => /^\/n$/i.test(arg));
@@ -987,10 +966,6 @@ commandRegistry.register('find', {
         }
         try {
             const [needle, ...files] = values;
-            if (shell.stdin.readableEnded && files.length > 0) {
-                shell.stderr.write('FIND: Parameter format incorrect\n');
-                return reportedFailure();
-            }
             const matchNeedle = ignoreCase ? needle.toLocaleLowerCase() : needle;
             let count = 0;
             const inputs = files.length
@@ -1035,12 +1010,13 @@ commandRegistry.register('findstr', {
         '/c:<string>': 'Uses the specified text as one literal search string.'
     },
     category: 'text',
+    literalArguments: true,
     handler: async ({ args }, shell) => {
         const optionPattern = /^\/(?:b|e|l|r|i|x|v|n|m|o)$/i;
         const literalToken = args.find(arg => /^\/c:/i.test(arg));
         const values = args.filter(arg => !optionPattern.test(arg) && arg !== literalToken);
         const needle = literalToken ? literalToken.slice(3) : values.shift();
-        if (!needle) {
+        if (needle === undefined) {
             shell.stderr.write('Usage: findstr [/b] [/e] [/l | /r] [/i] [/x] [/v] [/n] [/m] [/o] <pattern> [file...]\n');
             return reportedFailure();
         }
@@ -1117,7 +1093,7 @@ commandRegistry.register('fc', {
                     shell.stdout.write(`***** ${args[1]}\n${rightLines[index] ?? ''}\n`);
                 }
             }
-            return true;
+            return false;
         } catch (error) {
             shell.stderr.write(error.message + '\n');
             return false;
@@ -1126,7 +1102,7 @@ commandRegistry.register('fc', {
 });
 
 commandRegistry.register('where', {
-    description: 'Locates registered commands, apps, or files in the current directory.',
+    description: 'Locates built-ins, registered apps, or executables in the current directory and PATH.',
     usage: 'where <name>',
     category: 'file',
     handler: async ({ args }, shell) => {
@@ -1135,35 +1111,42 @@ commandRegistry.register('where', {
             return false;
         }
         const name = args[0].toLowerCase();
-        const matches = [];
-        if (commandRegistry.has(name)) matches.push(`${name} (built-in command)`);
+        const matches = new Set();
+        if (commandRegistry.has(name)) matches.add(`${name} (built-in command)`);
 
         const applicationCatalog = ModuleManager.get("ApplicationCatalog");
-        const app = applicationCatalog.resolveCommand(args[0]);
+        const app = applicationCatalog?.resolveCommand(args[0]);
         if (app) {
-            matches.push(app.entryPath);
+            matches.add(app.entryPath);
         }
 
-        const cwd = fsUtils.normalize(shell.root + shell.pwd);
-        const entries = await shell.fs.readdir(cwd);
-        for (const entry of entries) {
-            if (fsUtils.basename(entry).toLowerCase() === name) matches.push(entry);
+        if (/[*?]/.test(name)) {
+            const path = resolveShellPath(shell, args[0]);
+            const directory = fsUtils.dirname(path);
+            const pattern = new RegExp(`^${wildcardToRegExp(fsUtils.basename(path))}$`, 'i');
+            for (const entry of await shell.fs.readdir(directory)) {
+                if (pattern.test(entry)) matches.add(fsUtils.resolve(directory, entry));
+            }
+        } else {
+            for (const path of await findExecutablePaths(shell, args[0])) matches.add(path);
+            const path = resolveShellPath(shell, args[0]);
+            if (await shell.fs.exists(path)) matches.add(path);
         }
-        if (!matches.length) {
+        if (!matches.size) {
             shell.stderr.write(`INFO: Could not find files for the given pattern(s).\n`);
             return false;
         }
-        shell.stdout.write(matches.join('\n') + '\n');
+        shell.stdout.write([...matches].join('\n') + '\n');
         return true;
     }
 });
 
 commandRegistry.register('pause', {
-    description: 'Pauses execution until a key is entered.',
+    description: 'Pauses execution until Enter is pressed.',
     usage: 'pause',
     category: 'built-in',
     handler: async (_, shell) => {
-        await shell.input('Press any key to continue...', 'normal');
+        await shell.input('Press Enter to continue...', 'normal');
         shell.stdout.write('\n');
         return true;
     }
@@ -1232,7 +1215,7 @@ commandRegistry.register('help', {
     category: 'built-in',
     handler: ({ args, flag }, shell) => {
         if (args.length !== 0) {
-            const cmd = commandRegistry.commands.get(args[0]);
+            const cmd = commandRegistry.get(args[0].toLowerCase());
             if (cmd) {
                 shell.stdout.write(cmd.description + '\n\n');
                 shell.stdout.write(cmd.usage + '\n');
