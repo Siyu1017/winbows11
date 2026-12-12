@@ -24,23 +24,74 @@ function createNextTick() {
 }
 const fallbackNextTick = createNextTick();
 
-export function generateEnv() {
+export const defaultUser: UserContext = {
+    username: 'ADMIN',
+    profile: 'C:/User/ADMIN'
+};
+
+export interface UserContext {
+    username: string;
+    profile: string;
+}
+
+export interface ProcessEnvironment {
+    // System
+    OS: string;
+    SystemDrive: string;
+    SystemRoot: string;
+    windir: string;
+
+    // User
+    USERNAME: string;
+    USERPROFILE: string;
+    HOMEDRIVE: string;
+    HOMEPATH: string;
+
+    // Application Data
+    APPDATA: string;
+    LOCALAPPDATA: string;
+
+    // Temporary Files
+    TEMP: string;
+    TMP: string;
+
+    // Executable Search
+    PATH: string;
+
+    // Executable Extensions
+    PATHEXT: string;
+}
+
+export function generateEnv(user: UserContext): ProcessEnvironment {
+    const userProfile = user.profile;
+    const systemRoot = 'C:/Winbows';
+
     return {
-        APPDATA: 'C:/User/AppData/Local',
-        COMPUTERNAME: 'SUPERCOMPUTER',
-        LOCALAPPDATA: 'C:/User/AppData/Local',
-        NUMBER_OF_PROCESSORS: `${navigator.hardwareConcurrency}`,
+        // System
         OS: 'Winbows_NT',
-        ProgramFiles: 'C:/Program Files',
         SystemDrive: 'C:',
-        SystemRoot: 'C:/Winbows',
-        TEMP: 'C:/User/AppData/Local/Temp',
-        TMP: 'C:/User/AppData/Local/Temp',
-        USERDOMAIN: 'SUPERCOMPUTER',
-        USERDOMAIN_ROAMINGPROFILE: 'SUPERCOMPUTER',
-        USERNAME: 'ADMIN',
-        USERPROFILE: 'C:/User',
-        windir: 'C:/Winbows',
+        SystemRoot: systemRoot,
+        windir: systemRoot,
+
+        // User
+        USERNAME: user.username,
+        USERPROFILE: userProfile,
+        HOMEDRIVE: 'C:',
+        HOMEPATH: userProfile.slice(2),
+
+        // Application Data
+        APPDATA: `${userProfile}/AppData/Roaming`,
+        LOCALAPPDATA: `${userProfile}/AppData/Local`,
+
+        // Temporary Files
+        TEMP: `${userProfile}/AppData/Local/Temp`,
+        TMP: `${userProfile}/AppData/Local/Temp`,
+
+        // Executable Search
+        PATH: [`${systemRoot}/System32`, systemRoot,].join(';'),
+
+        // Executable Extensions
+        PATHEXT: ['.WRT', '.WBSF'].join(';'),
     };
 }
 
@@ -48,7 +99,7 @@ export type ProcessOptions = {
     argv0?: string;
     cwd?: string;
     encoding?: string;
-    env?: Record<string, string>;
+    env?: Record<string, string | undefined>;
     isTTY?: boolean;
     killSignal?: string | number;
     maxBuffer?: number;
@@ -62,6 +113,7 @@ export type ProcessOptions = {
     stdin?: stdio.InputStream | stdio.tty.InputStream;
     stdout?: stdio.OutputStream | stdio.tty.OutputStream;
     stderr?: stdio.OutputStream | stdio.tty.OutputStream;
+    user?: UserContext;
 }
 
 // disconnect, send, -> IPC
@@ -114,6 +166,7 @@ class Process extends EventEmitter {
     readonly ppid: number;
     readonly startedAt: number = this[_startTime];
     readonly type: 'cli' | 'gui';
+    readonly user: UserContext;
     name: string;
     report?: Object;
     stderr: stdio.OutputStream | stdio.tty.OutputStream;
@@ -136,11 +189,14 @@ class Process extends EventEmitter {
     constructor(options: ProcessOptions = {}) {
         super();
 
-        this[_env] = { ...generateEnv(), ...options.env };
+        const user = options.user ?? defaultUser;
+
+        this[_env] = { ...generateEnv(user), ...options.env };
 
         this.argv0 = options.argv0 ?? '~wrt';
         this.argv = [this.argv0];
         this.name = options.name ?? this.argv0;
+        this.user = user;
         this.ppid = options.ppid ?? 0;
         this.type = options.type ?? 'cli';
         this.env = new Proxy(this[_env], {

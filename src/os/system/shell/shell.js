@@ -8,7 +8,6 @@ import { generateEnv } from "../../kernel/wrt/process.ts";
 import ModuleManager from "../../moduleManager.js";
 import { CommandParseError, expandEnvironmentVariables, parseCommandLine } from './commandParser.js';
 
-const reservedEnvKeys = Object.keys(generateEnv());
 const _queue = new WeakMap();
 const _queueRunning = new WeakMap();
 const _handleCLI = Symbol('handleCLI');
@@ -44,6 +43,7 @@ export class ShellInstance extends EventEmitter {
         this._exitCode = 0;
         this.fs = getSystemFS().fork(initialCwd);
         this.id = randomID(24);
+        this.reservedEnvKeys = Object.keys(generateEnv(process.user))
 
         this.process.on('exit', (code) => {
             this.dispose(code);
@@ -369,14 +369,14 @@ export class ShellInstance extends EventEmitter {
     }
 
     setEnv(key, value) {
-        if (reservedEnvKeys.includes(key) || ['pwd'].includes(key)) {
+        if (this.reservedEnvKeys.includes(key) || ['pwd'].includes(key)) {
             throw new Error(`Cannot modify reserved variable: ${key}`);
         }
         this.env[key] = value;
     }
 
     unsetEnv(key) {
-        if (reservedEnvKeys.includes(key) || ['pwd'].includes(key)) {
+        if (this.reservedEnvKeys.includes(key) || ['pwd'].includes(key)) {
             throw new Error(`Cannot delete reserved variable: ${key}`);
         }
         delete this.env[key];

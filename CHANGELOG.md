@@ -16,6 +16,14 @@ All notable changes to this project will be documented in this file.
 - Refactored BrowserWindow default stylesheet loading to use a build-time generated Data URL
 - Removed the runtime dependency on `C:/Winbows/System/styles/app.css`
 - Updated Webpack CSS handling to support raw CSS imports through a custom loader
+- Refactored process environment generation to support user-specific contexts
+- Updated default process environment variables, including `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `PATH` and `PATHEXT`
+- Made reserved environment variables process-specific
+- Added support for launching WRT processes with a console window through `--with-console-window`
+
+### Removed
+
+- Removed the legacy Command Prompt implementation and its standalone build configuration
 
 ## v1.1.0-beta.6 (2026-12-09)
 

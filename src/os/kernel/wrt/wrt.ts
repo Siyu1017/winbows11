@@ -1,7 +1,7 @@
 import path from "../../fs/path";
 import { initializeSystemFS } from "../../fs/systemFs";
 import type { NodeFS } from "../../fs/nodeFs";
-import { Process } from "./process";
+import { Process, UserContext } from "./process";
 import * as utils from "../../../shared/utils";
 import Console from "../../../lib/winbows-devtool/dist/index.js";
 import raiseBSOD from "../../errors/raiseBSOD.js";
@@ -29,6 +29,7 @@ interface WRTProcessOptions {
     name?: string;
     type?: WRTType;
     ppid?: number;
+    user?: UserContext;
     env?: Record<string, string>;
     isTTY?: boolean;
     stdin?: any;
@@ -333,19 +334,12 @@ class WRT extends EventEmitter {
             this.runInBackground = false;
         }
 
-        this.options = {
-            allowedConsoleOutput: options.allowedConsoleOutput ?? SystemInformation.mode === "development",
-            keepAlive: options.keepAlive ?? false,
-            withConsoleWindow: options.withConsoleWindow ?? runtimeHeader.withConsoleWindow ?? false
-        };
-
-        this.proxyConsole = this.createConsoleProxy();
-
         const process = new Process({
             cwd: processOptions.cwd ?? this.__dirname,
             name: processOptions.name ?? path.basename(this.__filename),
             type: processOptions.type ?? this.type,
             ppid: processOptions.ppid ?? (parentProcess as any)?.pid ?? 0,
+            user: processOptions.user,
             env: processOptions.env,
             isTTY: processOptions.isTTY,
             stdin: processOptions.stdin,
@@ -427,6 +421,14 @@ class WRT extends EventEmitter {
         if (runtimeHeader.icon && !this.icon) {
             void this.loadHeaderIcon(runtimeHeader.icon);
         }
+
+        this.options = {
+            allowedConsoleOutput: options.allowedConsoleOutput ?? SystemInformation.mode === "development",
+            keepAlive: options.keepAlive ?? false,
+            withConsoleWindow: options.withConsoleWindow ?? this.process.argv.includes('--with-console-window') ?? runtimeHeader.withConsoleWindow ?? false
+        };
+
+        this.proxyConsole = this.createConsoleProxy();
 
         if (this.options.withConsoleWindow) {
             void this.openConsoleWindow();
@@ -720,9 +722,13 @@ class WRT extends EventEmitter {
             const fs = await this.processFSPromise;
             const code = await fs.readFile(file, "utf8");
 
+            const WRT = ModuleManager.get('WRT');
             const wrt = new WRT({
                 code,
-                __filename: file
+                __filename: file,
+                options: {
+                    withConsoleWindow: false
+                }
             });
 
             wrt.process.env.pipe = pipeName;
