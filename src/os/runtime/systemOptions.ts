@@ -1,5 +1,5 @@
-import Logger from "./log.js";
-import SystemInformation from "./sysInfo";
+import Logger from "./logger.js";
+import SystemInformation from "./systemInformation";
 
 type Option = {
     name: string;

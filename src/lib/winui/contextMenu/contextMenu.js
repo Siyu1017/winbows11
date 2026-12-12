@@ -1,4 +1,4 @@
-import { viewport } from '../../../os/core/viewport.js';
+import { viewport } from '../../../os/ui/viewport.js';
 import './contextMenu.css';
 
 var icons = {

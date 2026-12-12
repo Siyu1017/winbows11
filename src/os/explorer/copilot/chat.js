@@ -1,6 +1,6 @@
 import * as ort from 'onnxruntime-web';
 import { env, AutoTokenizer } from '@huggingface/transformers';
-import timer from '../../core/timer.js';
+import timer from '../../runtime/timer.js';
 
 env.localModelPath = '/dev/copilot/onnx_model/';
 env.allowRemoteModels = false;

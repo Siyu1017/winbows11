@@ -3,9 +3,9 @@ import { createFileURL } from "../../fs/fileUrl.ts";
 import WinUI from "../../../lib/winui/winui.js";
 import * as utils from "../../../shared/utils.ts";
 import ModuleManager from "../../moduleManager.js";
-import { viewport } from "../../core/viewport.js";
-import lockScreenObj from "../../core/lockScreen.js";
-import timer from "../../core/timer.js";
+import { viewport } from "../../ui/viewport.js";
+import lockScreenObj from "../../ui/lockScreen.js";
+import timer from "../../runtime/timer.js";
 // import i18n from "../../i18n/i18n.js";
 
 export default function StartMenu(icon) {

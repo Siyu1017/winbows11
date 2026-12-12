@@ -1,5 +1,5 @@
-import SystemInformation from "./sysInfo.ts";
-import raiseBSOD from "./raiseBSOD.js";
+import SystemInformation from "./systemInformation.ts";
+import raiseBSOD from "../errors/raiseBSOD.js";
 
 const flags = {
     disableConsoleOutput: false

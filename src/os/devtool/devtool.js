@@ -1,13 +1,13 @@
 import * as utils from "../../shared/utils.ts";
 import WinbowsDevtool from "../../lib/winbows-devtool/dist/index.js";
 import "../../lib/winbows-devtool/dist/index.css";
-import { viewport } from "../core/viewport.js";
+import { viewport } from "../ui/viewport.js";
 import { Tabview } from "./components/tabview.ts";
 import storage from "./storage.js";
 import performanceMonitor from "./performance-monitor.js";
 import tasks from "./tasks.js";
 import terminal from "./terminal.js";
-import Logger from "../core/log.js";
+import Logger from "../runtime/logger.js";
 import { UserData, UserPreference } from "./userData.ts";
 import Network from "./panels/network.ts";
 // import i18n from "../i18n/i18n.js";

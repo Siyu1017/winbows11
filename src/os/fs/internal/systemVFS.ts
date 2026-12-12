@@ -2,7 +2,7 @@ import { VFS, VFSCorruptionError } from "../core/vfs";
 import { IndexedDBDriver } from "../drivers/IndexedDBDriver";
 import { MemoryDriver } from "../drivers/memoryDriver";
 import type { Driver } from "../drivers/driver";
-import raiseBSOD from "../../core/raiseBSOD.js";
+import raiseBSOD from "../../errors/raiseBSOD.js";
 
 /** The boot volume is configured here; no other filesystem layer selects C:. */
 export const SYSTEM_VOLUME = Object.freeze({ id: 'C', storeName: 'volume_C' });

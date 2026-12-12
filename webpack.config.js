@@ -23,7 +23,7 @@ export default (env = {}, argv = {}) => {
 
     return [{
         name: "kernel",
-        entry: "./src/os/core/boot.js",
+        entry: "./src/os/startup/boot.js",
         output: {
             path: path.resolve("public/assets/scripts/"),
             filename: "kernel.js"

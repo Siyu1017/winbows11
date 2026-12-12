@@ -1,5 +1,5 @@
 import { EventEmitter } from "../shared/utils.ts";
-import Logger from "./core/log.js";
+import Logger from "./runtime/logger.js";
 
 const modules = new Map();
 const logger = new Logger({

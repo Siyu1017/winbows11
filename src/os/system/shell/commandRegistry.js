@@ -1,11 +1,11 @@
 import fsUtils from "../../fs/path.ts";
 import { capitalizeFirstLetter, parseKeyValueArgs } from "../../../shared/utils.ts";
 import { formatTwoColumns, parseURI, terminalTable } from "./shellUtils.js";
-import SystemInformation from "../../core/sysInfo.ts";
+import SystemInformation from "../../runtime/systemInformation.ts";
 import ModuleManager from "../../moduleManager.js";
 import { processes } from "../../kernel/wrt/process.ts";
-import { viewport } from "../../core/viewport.js";
-import { stat } from "../../core/stat.js";
+import { viewport } from "../../ui/viewport.js";
+import { stat } from "../../runtime/systemState.js";
 
 const INTERNAL_COMMAND_PREFIX = 'internal:';
 const INTERNAL_CATEGORY = '@internal';

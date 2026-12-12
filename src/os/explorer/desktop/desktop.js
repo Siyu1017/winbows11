@@ -1,12 +1,12 @@
 import { desktopEl, desktopItemsEl } from "./init.js";
 import * as utils from "../../../shared/utils.ts";
-import { fallbackImage } from "../../core/fallback.js";
+import { fallbackImage } from "../../ui/fallbackImage.js";
 import { getSystemFS } from "../../fs/systemFs.ts";
 import { createFileURL } from "../../fs/fileUrl.ts";
 import fsUtils from "../../fs/path.ts";
 import WinUI from "../../../lib/winui/winui.js";
 import ModuleManager from "../../moduleManager.js";
-import { viewport } from "../../core/viewport.js";
+import { viewport } from "../../ui/viewport.js";
 import DropHandler from "./dropHandler.js";
 import { Link } from "../../system/link/index.ts";
 

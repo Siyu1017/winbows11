@@ -1,4 +1,4 @@
-import { viewport } from "../../core/viewport.js";
+import { viewport } from "../../ui/viewport.js";
 
 const { appWrapper } = viewport;
 

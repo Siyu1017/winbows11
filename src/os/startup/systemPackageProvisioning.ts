@@ -1,5 +1,5 @@
-import type { PackageManager } from "./packageManager";
-import type { PackageInstallProgress } from "./types";
+import type { PackageManager } from "../packages/packageManager";
+import type { PackageInstallProgress } from "../packages/types";
 import { SHA256_RE, PACKAGE_INDEX_SCHEMA_VERSION } from "../../shared/packages/constants";
 
 const PROVISION_CONCURRENCY = 2;

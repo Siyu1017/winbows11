@@ -1,5 +1,5 @@
-import { viewport } from "./viewport.js";
-import SystemInformation from "./sysInfo.ts";
+import { viewport } from "../ui/viewport.js";
+import SystemInformation from "../runtime/systemInformation.ts";
 import { safeEscape, getStackTrace, randomID } from "../../shared/utils.ts";
 import ModuleManager from "../moduleManager.js";
 

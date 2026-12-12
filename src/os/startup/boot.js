@@ -1,23 +1,21 @@
 import ModuleManager from "../moduleManager.js";
-import timer from "./timer.js";
-import { loading, viewport } from "./viewport.js";
+import timer from "../runtime/timer.js";
+import { loading, viewport } from "../ui/viewport.js";
 import { initializeSystemFS } from "../fs/systemFs.ts";
 import { createFileURL } from "../fs/fileUrl.ts";
 import { hasLegacyFilesystem, migrateLegacyFilesystem, showMigrationUI } from "../fs/legacyMigration.ts";
 import main from "../kernel/kernel.js";
-import Logger, { WinbowsDebugLog } from "./log.js";
-import { codes } from "../../shared/events.js";
+import Logger, { WinbowsDebugLog } from "../runtime/logger.js";
 import { PackageManager } from "../packages/packageManager.ts";
-import { loadPackage } from "../packages/loader.ts";
-import { provisionSystemPackages } from "../packages/systemPackageProvisioner.ts";
+import { provisionSystemPackages } from "../startup/systemPackageProvisioning.ts";
 import { WRTLauncher } from "../kernel/wrt/wrtLauncher.ts";
 import { ApplicationCatalog } from "../packages/applicationCatalog.ts";
-import "./stat.js";
-import raiseBSOD from "./raiseBSOD.js";
+import { ensureSystemResources } from "../startup/systemResourceIntegrity.ts";
+import "../runtime/systemState.js";
+import raiseBSOD from "../errors/raiseBSOD.js";
 import { getJsonFromURL } from "../../shared/utils.ts";
-import SystemInformation from "./sysInfo.ts";
-import path from "../fs/path.ts"
-import options from "./options.ts";
+import SystemInformation from "../runtime/systemInformation.ts";
+import options from "../runtime/systemOptions.ts";
 
 async function boot() {
     ModuleManager.register('Logger', Logger, 'original');
@@ -63,88 +61,14 @@ async function boot() {
     logger.info('Starting Winbows11...');
 
     const checkIntegrityText = loading.textWithProgress('Checking resource integrity...', 0);
-    const requires = [
-        "C:/Winbows/System/styles/app.css"
-    ];
-    for (const file of requires) {
-        if (!await fs.exists(file) || options.get('Resources.IntegrityCheck.OverrideLocalCriticalResources')) {
-            try {
-                if (/^c:\//i.test(file)) {
-                    await fetch(`/${file.replace(/^c:\//i, '')}`).then(res => res.blob()).then(async blob => {
-                        await fs.mkdir(path.dirname(file), { recursive: true });
-                        await fs.writeFile(file, blob);
-                        logger.info(`Critical system file ${file} was missing and has been restored.`);
-                    })
-                    continue;
-                }
-            } catch (e) {
-                logger.error(e instanceof Error ? e.message : String(e));
-            }
-            localStorage.removeItem("WINBOWS_BUILD_ID");
-
-            let events;
-            try {
-                events = JSON.parse(localStorage.getItem("WINBOWS_EVENTS") || '[]');
-            } catch {
-                events = [];
-            }
-
-            if (!Array.isArray(events)) {
-                events = [];
-            }
-
-            events.push({
-                evt: 'CRASH',
-                code: codes['CORRUPTED_INSTALLATION'],
-                msg: 'A corrupted Windows installation has been detected',
-                ts: Date.now()
-            });
-            localStorage.setItem("WINBOWS_EVENTS", JSON.stringify(events));
-            throw new Error(`Critical system file not found: ${file}`);
+    await ensureSystemResources({
+        fs, logger,
+        forceRestoreCriticalResources: options.get('Resources.IntegrityCheck.OverrideLocalCriticalResources'),
+        onProgress: ({ completed, total }) => {
+            checkIntegrityText.update(`Checking resource integrity (${completed}/${total})`);
+            loading.setProgress(completed / total * 10);
         }
-    }
-
-    const resources = [
-        "C:/Winbows/Fonts/Segoe Fluent Icons.ttf",
-        "C:/Winbows/System32/icons/applications/start.ico",
-        "C:/Winbows/System32/icons/applications/start2.ico",
-        "C:/Winbows/System32/icons/applications/taskview.ico",
-        "C:/Winbows/System32/icons/applications/taskview2.ico",
-        "C:/Winbows/System32/icons/controls/close.png",
-        "C:/Winbows/System32/icons/controls/minimize.png",
-        "C:/Winbows/System32/icons/controls/maxmin.png",
-        "C:/Winbows/System32/icons/controls/maximize.png",
-        "C:/Winbows/System32/icons/emblems/shortcut.ico",
-        "C:/Winbows/System32/icons/files/executable.ico",
-        "C:/Winbows/System32/icons/files/font.ico",
-        "C:/Winbows/System32/icons/files/generic.ico",
-        "C:/Winbows/System32/icons/files/image.ico",
-        "C:/Winbows/System32/icons/files/program.ico",
-        "C:/Winbows/System32/icons/folders/folder.ico",
-        "C:/Winbows/System32/icons/author.ico",
-        "C:/Winbows/System32/icons/github.png",
-        "C:/Winbows/System32/icons/user.png",
-        "C:/Winbows/Web/Screen/img100.jpg",
-        "C:/Winbows/Web/Wallpaper/img0.jpg",
-    ]
-    for (let i = 0; i < resources.length; i++) {
-        const file = resources[i];
-        if (!await fs.exists(file)) {
-            try {
-                if (/^c:\//i.test(file)) {
-                    await fetch(`/${file.replace(/^c:\//i, '')}`).then(res => res.blob()).then(async blob => {
-                        await fs.mkdir(path.dirname(file), { recursive: true });
-                        await fs.writeFile(file, blob);
-                        logger.info(`System resource file ${file} was missing and has been restored.`);
-                    })
-                }
-            } catch (e) {
-                logger.error(e instanceof Error ? e.message : String(e));
-            }
-        }
-        checkIntegrityText.update(`Checking resource integrity (${i + 1}/${resources.length})`);
-        loading.setProgress((i + 1) / resources.length * 10)
-    }
+    });
 
     timer.mark('Checking resource integrity');
 

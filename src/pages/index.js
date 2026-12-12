@@ -1,5 +1,5 @@
 import { getJsonFromURL } from '../shared/utils.ts';
-import rom from '../os/core/rom.js';
+import rom from '../os/storage/rom.js';
 
 console.log(`winbows11 v${__VERSION__}`);
 

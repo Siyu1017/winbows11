@@ -1,5 +1,5 @@
 import { safeEscape } from "../../../shared/utils.ts";
-import { viewport } from "../../core/viewport.js";
+import { viewport } from "../../ui/viewport.js";
 import ModuleManager from "../../moduleManager.js";
 import { desktopEl } from "../desktop/init.js";
 

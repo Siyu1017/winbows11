@@ -1,9 +1,9 @@
-import { viewport } from "../../core/viewport.js";
+import { viewport } from "../../ui/viewport.js";
 import ModuleManager from "../../moduleManager.js";
 import WinUI from "../../../lib/winui/winui.js";
 import { EventEmitter, getPosition } from "../../../shared/utils.ts";
 import { ControlPanel } from "./controlPanel.js";
-import timer from "../../core/timer.js";
+import timer from "../../runtime/timer.js";
 import IconManager from "./iconManager.js";
 
 async function Taskbar() {

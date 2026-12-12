@@ -8,6 +8,12 @@ All notable changes to this project will be documented in this file.
 
 - Added **FPS Meter** as an installable package (`Microhard.FPSMeter`).
 
+### Changed
+
+- Reorganized OS internal modules into dedicated runtime, UI, storage, and error-handling directories.
+- Refactored the startup process by separating system resource integrity checks and package provisioning from the boot entry point.
+- Updated internal module dependencies and build configuration to reflect the new architecture.
+
 ## v1.1.0-beta.6 (2026-12-09)
 
 ### Fixed

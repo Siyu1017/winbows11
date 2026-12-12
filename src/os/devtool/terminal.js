@@ -1,7 +1,7 @@
 import WinUI from "../../lib/winui/winui.js";
 import { FitAddon } from '@xterm/addon-fit';
 import "xterm/css/xterm.css";
-import SystemInformation from "../core/sysInfo.ts";
+import SystemInformation from "../runtime/systemInformation.ts";
 import "./terminal.css";
 import ModuleManager from "../moduleManager.js";
 import path from "../fs/path.ts";

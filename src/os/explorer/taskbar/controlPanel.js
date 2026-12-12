@@ -1,5 +1,5 @@
-import timer from "../../core/timer.js";
-import { viewport } from "../../core/viewport.js";
+import timer from "../../runtime/timer.js";
+import { viewport } from "../../ui/viewport.js";
 import ModuleManager from "../../moduleManager.js";
 
 export function ControlPanel(taskbarControls) {

@@ -1,6 +1,6 @@
 import { getScheme } from "./shell/shellUtils.js";
 import fsUtils from "../fs/path.ts";
-import Logger from "../core/log.js";
+import Logger from "../runtime/logger.js";
 
 const logger = new Logger({
     module: 'AppRegistry'

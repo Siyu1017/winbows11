@@ -1,7 +1,7 @@
 import { getSystemFS } from "../../fs/systemFs.ts";
 import { createFileURL } from "../../fs/fileUrl.ts";
 import ModuleManager from "../../moduleManager.js";
-import { viewport } from "../../core/viewport.js";
+import { viewport } from "../../ui/viewport.js";
 import { getImageTheme } from "../../../shared/utils.ts";
 import { desktopEl } from "./init.js";
 
