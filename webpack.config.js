@@ -40,7 +40,17 @@ export default (env = {}, argv = {}) => {
                 },
                 {
                     test: /\.css$/,
-                    use: ["style-loader", "css-loader"]
+                    oneOf: [
+                        {
+                            resourceQuery: /raw/,
+                            use: [
+                                path.resolve("./loaders/css-to-string-loader.js")
+                            ]
+                        },
+                        {
+                            use: ["style-loader", "css-loader"]
+                        }
+                    ]
                 }
             ]
         },

@@ -2,9 +2,7 @@ import { codes } from "../../shared/events";
 import type { NodeFS } from "../fs/nodeFs";
 import path from "../fs/path";
 
-const CRITICAL_SYSTEM_RESOURCES = [
-    "C:/Winbows/System/styles/app.css"
-];
+const CRITICAL_SYSTEM_RESOURCES: string[] = [];
 
 const STARTUP_SYSTEM_RESOURCES = [
     "C:/Winbows/Fonts/Segoe Fluent Icons.ttf",

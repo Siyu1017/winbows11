@@ -10,15 +10,18 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
-- Reorganized OS internal modules into dedicated runtime, UI, storage, and error-handling directories.
-- Refactored the startup process by separating system resource integrity checks and package provisioning from the boot entry point.
-- Updated internal module dependencies and build configuration to reflect the new architecture.
+- Reorganized OS internal modules into dedicated runtime, UI, storage, and error-handling directories
+- Refactored the startup process by separating system resource integrity checks and package provisioning from the boot entry point
+- Updated internal module dependencies and build configuration to reflect the new architecture
+- Refactored BrowserWindow default stylesheet loading to use a build-time generated Data URL
+- Removed the runtime dependency on `C:/Winbows/System/styles/app.css`
+- Updated Webpack CSS handling to support raw CSS imports through a custom loader
 
 ## v1.1.0-beta.6 (2026-12-09)
 
 ### Fixed
 
-- Fixed font loading failure caused by incorrect directory casing.
+- Fixed font loading failure caused by incorrect directory casing
 
 ## v1.1.0-beta.5 (2026-12-09)
 

@@ -10,6 +10,7 @@ import { fallbackImage } from "../../ui/fallbackImage.js";
 import raiseBSOD from "../../errors/raiseBSOD.js";
 import ModuleManager from "../../moduleManager.js";
 import WindowManager from "./windowManager.js";
+import { defaultStyleDataURL } from "./styles.js";
 // import i18n from "../../i18n/i18n.js";
 
 const fs = getSystemFS();
@@ -114,10 +115,6 @@ const icons = {
     maxmin: 'C:/Winbows/System32/icons/controls/maxmin.png',
     maximize: 'C:/Winbows/System32/icons/controls/maximize.png'
 };
-
-// This module is imported before boot. Do not touch IndexedDB here: resource
-// URLs are resolved after the system volume has passed the migration gate.
-const defaultStyle = await createFileURL(fs, 'C:/Winbows/System/styles/app.css');
 
 const resizerConfig = {
     'browser-window-resizer-top': 'vertical',
@@ -462,7 +459,7 @@ export class BrowserWindow extends EventEmitter {
         const style = document.createElement('link');
         style.rel = 'stylesheet';
         style.type = 'text/css';
-        style.href = defaultStyle;
+        style.href = defaultStyleDataURL;
         this.shadowRoot.appendChild(style);
 
         // Mica Effect
