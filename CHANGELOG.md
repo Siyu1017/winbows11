@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+## v1.1.0-beta.9 (2026-12-13)
+
 ### Added
 
 - Added boot-time updates for Info (`Microhard.Winbows.Info`), including same-version builds with a different archive hash. Startup continues with the installed copy if an update fails or its download times out
