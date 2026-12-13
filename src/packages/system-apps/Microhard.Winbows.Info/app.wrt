@@ -9,11 +9,13 @@ let mainWindow;
 app.on('ready', () => {
     mainWindow = new BrowserWindow({
         title: 'Info',
-        width: 320,
-        height: 450,
+        width: 360,
+        height: 510,
         maximizable: false,
         mica: true,
-        theme: 'system'
+        theme: 'system',
+        x: 'center',
+        y: 'center'
     });
     mainWindow.load('./window.js');
 

@@ -377,13 +377,18 @@ function readPackageManifest(files: Map<string, Uint8Array>, metadata: PackageMe
     return manifest;
 }
 
-export async function loadPackage(packageUrl: string, onProgress?: PackageInstallProgressHandler, expected?: PackageRelease): Promise<LoadedPackage> {
+export async function loadPackage(
+    packageUrl: string,
+    onProgress?: PackageInstallProgressHandler,
+    expected?: PackageRelease,
+    signal?: AbortSignal
+): Promise<LoadedPackage> {
     onProgress?.({
         stage: "metadata",
         progress: 0
     });
 
-    const metadataResponse = await fetch(packageUrl, { cache: "no-store" });
+    const metadataResponse = await fetch(packageUrl, { cache: "no-store", signal });
     if (!metadataResponse.ok) {
         throw new Error(`Failed to fetch package metadata: ${metadataResponse.status}`);
     }
@@ -409,7 +414,7 @@ export async function loadPackage(packageUrl: string, onProgress?: PackageInstal
         throw new Error(`Unexpected package type for ${expected.name}`);
     }
     const archiveUrl = new URL(metadata.archive.file, new URL(packageUrl, location.href));
-    const archiveResponse = await fetch(archiveUrl, { cache: "no-store" });
+    const archiveResponse = await fetch(archiveUrl, { cache: "no-store", signal });
     if (!archiveResponse.ok) {
         throw new Error(`Failed to fetch package archive: ${archiveResponse.status}`);
     }

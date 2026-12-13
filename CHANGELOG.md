@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+### Added
+
+- Added boot-time updates for Info (`Microhard.Winbows.Info`), including same-version builds with a different archive hash. Startup continues with the installed copy if an update fails or its download times out
+
+### Changed
+
+- Enlarged and centered the Info window and added guidance on running WRT scripts and terminal commands safely
+
 ## v1.1.0-beta.8 (2026-12-13)
 
 ### Added

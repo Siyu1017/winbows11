@@ -1,6 +1,6 @@
 document.documentElement.style = `
-    width: 320px;
-    height: 450px;
+    width: 360px;
+    height: 510px;
 `
 
 process.title = 'Info';
@@ -17,6 +17,8 @@ style.href = URL.createObjectURL(new Blob([await fs.readFile('./window.css')]));
 document.head.appendChild(style);
 
 document.body.innerHTML = `<div style="width:100%;height:100%;display:flex;align-items: center;justify-content: center;"><div style="padding: 1.5rem;overflow: auto;height: 100%;">
+<div style="font-weight: 600; margin-bottom: .75rem;font-size: 1.5rem;">Stay safe</div>
+<p style="margin: 0 0 1.5rem;"><b>Do not run WRT scripts from unknown or untrusted sources, or execute commands you do not understand in Command Prompt or any other terminal.</b> Scripts and commands can modify or delete your Winbows11 files and data. Check the source and understand what they do before running them.</p>
 <div style="
     font-weight: 600;
     font-size: 1.5rem;
@@ -60,7 +62,7 @@ document.body.innerHTML = `<div style="width:100%;height:100%;display:flex;align
     margin-block-start: 1em;
     margin-inline-start: 0px;
     margin-inline-end: 0px;
-    font-weight: 600;
+    font-weight: bold;
 ">Microsoft, Windows and other demonstration products included in this project are trademarks of the Microsoft Corporation.</div>
 <div style="
     margin-block-start: 1em;

@@ -100,7 +100,7 @@ async function boot() {
         completed = progress.completed;
         packageLoadingText.update(`Preparing system packages (${progress.completed}/${progress.total})`);
         loading.setProgress(baseProgress + (progress.completed / progress.total) * 50);
-    });
+    }, (message, error) => logger.warn(message, error));
     timer.mark('provision system packages');
     await installStartupPackages(packageManager, STARTUP_PACKAGES, {
         onStart: () => loading.textWithProgress('Installing startup apps…', 60),

@@ -97,8 +97,13 @@ export class PackageManager {
         });
     }
 
-    async update(packageUrl: string, onProgress?: PackageInstallProgressHandler, expected?: PackageRelease): Promise<PackageRegistryEntry> {
-        const pkg = await loadPackage(packageUrl, onProgress, expected);
+    async update(
+        packageUrl: string,
+        onProgress?: PackageInstallProgressHandler,
+        expected?: PackageRelease,
+        signal?: AbortSignal
+    ): Promise<PackageRegistryEntry> {
+        const pkg = await loadPackage(packageUrl, onProgress, expected, signal);
         const name = pkg.metadata.name;
 
         return this.mutate(name, async () => {

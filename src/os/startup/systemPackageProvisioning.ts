@@ -6,6 +6,8 @@ import { SHA256_RE, PACKAGE_INDEX_SCHEMA_VERSION, STORE_PACKAGE_NAME } from "../
 
 const PROVISION_CONCURRENCY = 2;
 const PROGRESS_INTERVAL = 50;
+const INFO_PACKAGE_NAME = "Microhard.Winbows.Info";
+const INFO_UPDATE_DOWNLOAD_TIMEOUT = 10_000;
 
 interface SystemPackageIndexEntry {
     name: string;
@@ -66,7 +68,11 @@ async function runConcurrent<T>(items: T[], concurrency: number, handler: (item:
     await Promise.all(Array.from({ length: Math.min(concurrency, items.length) },() => worker()));
 }
 
-export async function provisionSystemPackages(packageManager: PackageManager, onProgress?: SystemPackageProvisionProgressHandler): Promise<void> {
+export async function provisionSystemPackages(
+    packageManager: PackageManager,
+    onProgress?: SystemPackageProvisionProgressHandler,
+    warn: (message: string, error: unknown) => void = console.warn
+): Promise<void> {
     const response = await fetch("/packages/system-packages.json", { cache: "no-store" });
     if (!response.ok) {
         throw new Error(`Failed to load system package index: ${response.status} ${response.statusText}`);
@@ -195,6 +201,19 @@ export async function provisionSystemPackages(packageManager: PackageManager, on
         }
 
         await packageManager.requireTrustedSystemPackage(pkg.name);
+
+        if (pkg.name === INFO_PACKAGE_NAME && !needsInstall) {
+            try {
+                const reader = await packageManager.openSystemPackage(pkg.name);
+                if (isNewerRelease(release, reader.metadata.version, reader.metadata.archive.sha256)) {
+                    const signal = AbortSignal.timeout(INFO_UPDATE_DOWNLOAD_TIMEOUT);
+                    await packageManager.update(pkg.url, undefined, release, signal);
+                }
+            } catch (error) {
+                warn(`Could not update startup app: ${pkg.name}`, error);
+            }
+        }
+
         setPackageProgress(pkg.name, 1, true);
     });
 
