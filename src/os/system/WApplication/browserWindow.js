@@ -5,6 +5,7 @@ import { createFileURL } from "../../fs/fileUrl.ts";
 import { EventEmitter } from "../../../shared/utils.ts";
 import { AnimationEngine, cubicBezier } from "../../../shared/animationEngine.js";
 import { viewport } from "../../ui/viewport.js";
+import { adoptSystemIconStyles } from "../../ui/icons/index.ts";
 import { DEFAULT_APP_ICON } from "../appIdentity.js";
 import { fallbackImage } from "../../ui/fallbackImage.js";
 import raiseBSOD from "../../errors/raiseBSOD.js";
@@ -285,6 +286,7 @@ export class BrowserWindow extends EventEmitter {
         this.resizerContainer = document.createElement('div');
         this.windowContent = document.createElement('div');
         this.shadowRoot = this.windowContent.attachShadow({ mode: 'open' });
+        adoptSystemIconStyles(this.shadowRoot);
 
         // Toolbar
         this.toolbarInfo = document.createElement('div');

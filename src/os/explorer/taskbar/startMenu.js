@@ -16,7 +16,7 @@ export default function StartMenu(icon) {
     const startMenu = document.createElement('div');
     const startMenuInner = document.createElement('div');
     const startMenuSearch = document.createElement('div');
-    const startMenuSearchIcon = document.createElement('div');
+    const startMenuSearchIcon = WinUI.createIcon('search', '1rem');
     const startMenuSearchInput = document.createElement('input');
     const startMenuApps = document.createElement('div');
     const startMenuPinned = document.createElement('div');
@@ -27,7 +27,7 @@ export default function StartMenu(icon) {
     startMenu.className = 'start-menu';
     startMenuInner.className = 'start-menu-inner';
     startMenuSearch.className = 'start-menu-search';
-    startMenuSearchIcon.className = 'start-menu-search-icon';
+    startMenuSearchIcon.classList.add('start-menu-search-icon');
     startMenuSearchInput.className = 'start-menu-search-input';
     startMenuApps.className = 'start-menu-apps';
     startMenuPinned.className = 'start-menu-pinned';
@@ -61,7 +61,7 @@ export default function StartMenu(icon) {
     pinnedApps.className = 'start-menu-pinned-apps';
 
     pinnedTitle.innerHTML = 'Pinned';
-    pinnedExpand.innerHTML = 'All apps'
+    pinnedExpand.append('All apps', WinUI.createIcon('chevron-right', '.75rem'));
 
     startMenuPinned.appendChild(pinnedHeader);
     startMenuPinned.appendChild(pinnedAppsContainer)
@@ -81,6 +81,7 @@ export default function StartMenu(icon) {
     footerProfileAvatar.className = 'start-menu-footer-profile-avatar';
     footerProfileUsername.className = 'start-menu-footer-profile-username';
     footerPowerButton.className = 'start-menu-footer-power-button';
+    footerPowerButton.append(WinUI.createIcon('power-button', '1rem'));
 
     createFileURL(fs, 'C:/Winbows/System32/icons/user.png').then(url => {
         footerProfileAvatar.style.backgroundImage = `url(${url})`;

@@ -9,13 +9,18 @@ All notable changes to this project will be documented in this file.
 - Added update checks, uninstall, launch, and open-folder actions to Microhard Store
 - Added taskbar and Start menu pinning and unpinning from the Store, with `System.store` and `System.pins` APIs for WRT apps
 - Added boot-time installation for a configured list of packages. Edge and Info are included by default
+- Added a generated system icon atlas and `WinUI.createIcon` API, with styles available inside application windows
 
 ### Changed
 
 - Updated Microhard Store to 1.1.0 with a redesigned library, app icons, and progress feedback for package operations
 - Added display names, package types, and icon URLs to the Store catalog and unified generation of the Store and system package indexes
 - Protected Microhard Store, File Explorer, and Command Prompt from removal and restored missing copies during boot. Boot also remembers which optional system apps were uninstalled
-- Saved taskbar pin order across reloads, migrated existing layouts, and removed Edge from the default taskbar pins
+- Saved taskbar pin order across reloads and migrated existing layouts
+- Reworked WinUI context menus in TypeScript and updated system UI and Settings to use the shared icon atlas
+- Updated the README translations and Info app to describe the current package, Store, Shell, and developer features
+- Renamed the package key generation command to `generate:package-key` and added `generate:system-icons`
+- Updated bundled application packages and generated build assets
 
 ### Improved
 
@@ -26,10 +31,11 @@ All notable changes to this project will be documented in this file.
 - Fixed taskbar icons staying partially transparent or shifting the centered row during startup
 - Fixed running app icons moving to the end of the taskbar when pinned
 - Fixed Microhard Store failing to reopen after an update by waiting for the previous processes to exit
+- Fixed the desktop Open context menu item's class name
 
 ### Removed
 
-- Removed bundled Fluent icon fonts and switched icon glyphs to the host's Segoe Fluent Icons font
+- Removed bundled Fluent icon fonts and replaced system icon glyphs with the generated icon atlas
 - Removed the legacy WinUI selection script and an obsolete Settings test page
 
 ## v1.1.0-beta.7 (2026-12-12)

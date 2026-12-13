@@ -534,14 +534,6 @@ svg {
     font-size: .76rem;
 }
 
-.explorer-pathstrip-path-protocol {
-    font-family: var(--winbows-font-icon);
-}
-
-.explorer-pathstrip-path-protocol[data-protocol="this_pc"]::before {
-    content: '\e7f4';
-}
-
 .explorer-footer {
     min-height: 1.625rem;
     height: 1.625rem;

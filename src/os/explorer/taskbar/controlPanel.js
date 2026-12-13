@@ -1,6 +1,14 @@
 import timer from "../../runtime/timer.js";
 import { viewport } from "../../ui/viewport.js";
+import { createIcon } from "../../ui/icons/index.ts";
 import ModuleManager from "../../moduleManager.js";
+
+const volumeLevels = [
+    { max: 0, icon: 'mute' },
+    { max: 10, icon: 'volume0' },
+    { max: 30, icon: 'volume1' },
+    { max: 60, icon: 'volume2' },
+];
 
 export function ControlPanel(taskbarControls) {
     const WindowManager = ModuleManager.get('WindowManager');
@@ -56,6 +64,8 @@ export function ControlPanel(taskbarControls) {
     controlPanelSummaryWifi.className = 'control-panel-summary-item wifi';
     controlPanelSummaryVolume.className = 'control-panel-summary-item volume';
     controlPanelSummaryBattery.className = 'control-panel-summary-item battery';
+    controlPanelSummaryWifi.append(createIcon('wifi', '1rem'));
+    controlPanelSummaryBattery.append(createIcon('band-battery6', '1rem'));
 
     controlPanelSummary.appendChild(controlPanelSummaryWifi);
     controlPanelSummary.appendChild(controlPanelSummaryVolume);
@@ -71,6 +81,7 @@ export function ControlPanel(taskbarControls) {
     controlSidebarSummaryTime.className = 'control-sidebar-summary-time';
     controlSidebarSummaryDate.className = 'control-sidebar-summary-date';
     controlSidebarSummaryNotify.className = 'control-sidebar-summary-notify';
+    controlSidebarSummaryNotify.append(createIcon('ringer', '.875rem'));
 
     controlSidebarSummary.appendChild(controlSidebarSummaryMain);
     controlSidebarSummaryMain.appendChild(controlSidebarSummaryTime);
@@ -98,6 +109,7 @@ export function ControlPanel(taskbarControls) {
         label: 'WiFi',
         status: 'enabled',
         name: 'wifi',
+        icon: 'wifi',
         change: (status) => {
             if (status == 'enabled') {
                 window.HMGR.enable('NIC');
@@ -109,6 +121,7 @@ export function ControlPanel(taskbarControls) {
         label: 'Bluetooth',
         status: 'disabled',
         name: 'bluetooth',
+        icon: 'bluetooth',
         change: () => {
 
         }
@@ -116,6 +129,7 @@ export function ControlPanel(taskbarControls) {
         label: 'Flight Mode',
         status: 'disabled',
         name: 'flight-mode',
+        icon: 'airplane',
         change: () => {
 
         }
@@ -123,6 +137,7 @@ export function ControlPanel(taskbarControls) {
         label: 'Dark Theme',
         status: System.theme.get() != 'light' ? 'enabled' : 'disabled',
         name: 'dark-theme',
+        icon: 'quiet-hours-badge12',
         change: (status) => {
             if (status == 'enabled') {
                 System.theme.set('dark');
@@ -134,6 +149,7 @@ export function ControlPanel(taskbarControls) {
         label: 'Night Light',
         status: 'disabled',
         name: 'night-light',
+        icon: 'blue-light',
         change: (status) => {
             if (status == 'enabled') {
                 viewport.root.style.filter = 'sepia(.67) hue-rotate(345deg)'
@@ -145,51 +161,31 @@ export function ControlPanel(taskbarControls) {
         label: 'Battery Saver',
         status: 'disabled',
         name: 'battery-saver',
+        icon: 'mob-battery-saver10',
         change: () => {
 
         }
     }];
 
-    let quickSettingSliderBars = [{
+    let currentVolumeIcon;
+    const quickSettingSliderBars = [{
         name: 'brightness',
+        icon: 'brightness',
         value: 100,
         disabled: false,
-        change: (e) => {
-            var value = e.value;
+        change: ({ value }) => {
             brightnessOverlay.style.opacity = 0.9 * (100 - value) / 100;
         }
     }, {
         name: 'volume',
         value: 0,
         disabled: false,
-        change: (e) => {
-            var value = e.value;
-            var classes = ['mute', 'volume0', 'volume1', 'volume2', 'volume3'];
-            classes.forEach(className => {
-                e.icon.classList.remove(className);
-                controlPanelSummaryVolume.classList.remove(className);
-            })
-            if (value == 0) {
-                e.icon.classList.add('mute');
-                controlPanelSummaryVolume.classList.add('mute');
-                return;
-            } else if (value > 0 && value <= 10) {
-                e.icon.classList.add('volume0');
-                controlPanelSummaryVolume.classList.add('volume0');
-                return;
-            } else if (value > 10 && value <= 30) {
-                e.icon.classList.add('volume1');
-                controlPanelSummaryVolume.classList.add('volume1');
-                return;
-            } else if (value > 30 && value <= 60) {
-                e.icon.classList.add('volume2');
-                controlPanelSummaryVolume.classList.add('volume2');
-                return;
-            } else {
-                e.icon.classList.add('volume3');
-                controlPanelSummaryVolume.classList.add('volume3');
-                return;
-            }
+        change: ({ icon, value }) => {
+            const name = volumeLevels.find(level => value <= level.max)?.icon ?? 'volume3';
+            if (name === currentVolumeIcon) return;
+            currentVolumeIcon = name;
+            icon.replaceChildren(createIcon(name, '1rem'));
+            controlPanelSummaryVolume.replaceChildren(createIcon(name, '1rem'));
         }
     }];
 
@@ -204,6 +200,7 @@ export function ControlPanel(taskbarControls) {
         quickSettingIcon.className = 'control-panel-block-icon';
         quickSettingLabel.className = 'control-panel-block-label';
         quickSettingIcon.classList.add(item.name);
+        quickSettingIcon.append(createIcon(item.icon, '1rem'));
         quickSettingLabel.innerHTML = item.label;
         if (item.status == 'disabled') {
             quickSettingBlock.disabled = true;
@@ -244,6 +241,9 @@ export function ControlPanel(taskbarControls) {
         box.className = 'control-panel-slider';
         icon.className = 'control-panel-slider-icon';
         icon.classList.add(item.name);
+        if (item.icon) {
+            icon.append(createIcon(item.icon, '1rem'));
+        }
         slider.className = 'control-panel-slider-bar';
         if (disabled == true) {
             box.classList.add('disabled');
@@ -256,7 +256,7 @@ export function ControlPanel(taskbarControls) {
         slider.max = 100;
         slider.value = item.value;
         slider.style.setProperty('--track-color', `linear-gradient(90deg, var(--winbows-primary-color) ${slider.value}%, #888888 ${slider.value}%)`);
-        item.change({ slider, box, icon, value });
+        item.change({ icon, value });
 
         // Input listener
         slider.addEventListener('input', (e) => {
@@ -267,8 +267,8 @@ export function ControlPanel(taskbarControls) {
                 return;
             }
             slider.style.setProperty('--track-color', `linear-gradient(90deg, var(--winbows-primary-color) ${slider.value}%, #888888 ${slider.value}%)`);
-            value = slider.value;
-            item.change({ slider, box, icon, value });
+            value = slider.valueAsNumber;
+            item.change({ icon, value });
         })
         box.appendChild(icon);
         box.appendChild(slider);

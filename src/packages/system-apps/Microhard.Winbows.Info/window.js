@@ -27,12 +27,12 @@ document.body.innerHTML = `<div style="width:100%;height:100%;display:flex;align
     margin-block-end: 1em;
     margin-inline-start: 0px;
     margin-inline-end: 0px;
-">Welcome to Winbows11, which allows you to experience Windows11 animations and themes on web pages, and has a file system built using IndexedDB. Happy using it~</div>
+">Winbows11 is a Windows 11-inspired desktop environment that runs in your browser. Run apps, manage files, and use a command-line Shell, all powered by its own Winbows Runtime (WRT).</div>
 <div style="
     font-weight: 600;
     font-size: 1.5rem;
     margin-bottom: .75rem;
-">Updates</div>
+">Explore Winbows11</div>
 <ul style=" 
     margin-block-start: 1em;
     margin-block-end: 1em;
@@ -40,33 +40,22 @@ document.body.innerHTML = `<div style="width:100%;height:100%;display:flex;align
     margin-inline-end: 0px;
     padding-left: 1.5rem;
 ">
-<li style="
-    margin: .5rem 0;
-    
-">Dark theme</li>
-<li style="
-    margin: .5rem 0;
-">Window animation</li>
-<li style="
-    margin: .5rem 0;
-">Mica effect</li>
-<li style="
-    margin: .5rem 0;
-">Taskview</li>
-<!--li style="
-    margin: .5rem 0;
-">Rearrange app icons in the taskbar</li-->
+<li style="margin: .5rem 0;">Manage files with File Explorer and a persistent virtual filesystem backed by IndexedDB.</li>
+<li style="margin: .5rem 0;">Browse, install, update, and remove signed application packages with Microhard Store.</li>
+<li style="margin: .5rem 0;">Run commands and WRT programs in Command Prompt, with pipelines and input, output, and error redirection.</li>
+<li style="margin: .5rem 0;">Arrange windows with snapping and Task View, and pin apps to the taskbar or Start menu.</li>
+<li style="margin: .5rem 0;">Build apps with WRT APIs and SDK examples, and inspect processes, storage, and network activity in Developer Tools.</li>
 </ul>
 				<div style="
     font-weight: 600;
     font-size: 1.5rem;
     margin-bottom: .75rem;
-">Warning</div>
+">About this project</div>
 				<div style="
     margin-block-start: 1em;
     margin-inline-start: 0px;
     margin-inline-end: 0px;
-">Winbows11 is in no way affiliated with Microsoft and should not be confused with Microsoft operating systems or products.</div>
+">Winbows11 is independently developed and is not affiliated with Microsoft. It is still under active development, and application features and browser compatibility may vary.</div>
 <div style="
     margin-block-start: 1em;
     margin-inline-start: 0px;
@@ -79,7 +68,7 @@ document.body.innerHTML = `<div style="width:100%;height:100%;display:flex;align
     margin-inline-end: 0px;
 ">Learn more on <a href="https://github.com/Siyu1017/winbows11" target="_blank"style="
     color: var(--winbows-primary-color);
-">Github</a>.</div>
+">GitHub</a>.</div>
 			</div>
             </div>`;
 

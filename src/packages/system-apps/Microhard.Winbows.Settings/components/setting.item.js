@@ -17,7 +17,8 @@ function SettingItem(data) {
     settingItemOpenIcon.className = "setting-item-open-icon";
 
     link.setAttribute('href', data.href);
-    settingItemIcon.setAttribute('data-icon', String.fromCharCode(parseInt(data.icon, 16)));
+    const icon = WinUI.createIcon(data.icon, '1.25rem');
+    if (icon) settingItemIcon.appendChild(icon);
     settingItemTitle.innerHTML = data.title;
     settingItemDescription.innerHTML = data.description || "";
 

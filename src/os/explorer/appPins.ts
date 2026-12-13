@@ -9,6 +9,7 @@ const LEGACY_TASKBAR_ORDER_KEY = "WINBOWS_TASKBAR_APP_ORDER";
 const DEFAULT_PINS: PinLists = {
     taskbar: [
         "Microhard.Winbows.FileExplorer",
+        "Microhard.Winbows.Edge",
         "Microhard.Winbows.MicrohardStore",
         "Microhard.Winbows.CommandPrompt"
     ],

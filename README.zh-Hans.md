@@ -4,7 +4,7 @@
 
 # Winbows11
 
-让你在浏览器里运行应用程序、管理文件、使用终端，并体验流畅的窗口动画与界面过渡。
+在浏览器中运行的 Windows 11 风格桌面环境，具备可持久化存储的虚拟文件系统、签名应用程序包，以及自己的应用程序运行环境。你可以运行应用程序、管理文件、通过 Microhard Store 安装软件包，并使用命令行 Shell。
 
 <br>
 
@@ -41,7 +41,8 @@ Winbows11 可以直接在浏览器中运行，无需安装即可使用。
 - Shell 与终端
 - `WApplication` / `BrowserWindow` 应用程序与窗口框架
 - 任务栏、开始菜单、Task View
-- 文件资源管理器、设置及其他已完成的内置应用程序
+- 文件资源管理器、设置、Command Prompt 及其他以软件包形式分发的应用程序
+- 签名应用程序包，以及提供安装、更新与卸载功能的 Microhard Store
 - Developer Tools、SDK 与系统 API
 - HMGR 硬件抽象层，目前主要提供网络适配器模拟
 
@@ -71,7 +72,7 @@ Task View 会显示当前打开的窗口，让用户能够快速查看并切换�
 
 ### Developer Tools
 
-Developer Tools 内置任务列表、控制台、性能监视器、终端和存储空间面板，可以直接查看当前运行中的进程、性能和文件系统信息，也可以通过控制台和终端与 Winbows11 环境交互。
+Developer Tools 内置任务列表、控制台、性能监视器、终端、存储空间和网络面板，可以直接查看当前运行中的进程、性能、文件系统信息和网络请求，也可以通过控制台和终端与 Winbows11 环境交互。
 
 ![Winbows11 Developer Tools](./public/assets/images/screenshots/devtool.png)
 
@@ -92,7 +93,7 @@ Developer Tools 内置任务列表、控制台、性能监视器、终端和存�
 
 ### 内置应用程序
 
-Winbows11 内置多个应用程序，以下为目前已完成的应用程序：
+应用程序以软件包形式分发。核心系统应用程序会在启动时部署，其他应用程序则可通过 Microhard Store 安装。目前提供的应用程序包包括：
 
 - 文件资源管理器
 - Microhard Edge
@@ -103,11 +104,11 @@ Winbows11 内置多个应用程序，以下为目前已完成的应用程序：
 - 任务管理器
 - FPS Meter
 - 照片
-- Network Listener
-- JSON 查看器
 - 记事本
 - 设置
-- Node.js
+- Microhard Store
+
+各应用程序的功能完整度不同，部分设置页面仍在开发中。
 
 ### Developer Tools
 
@@ -118,6 +119,13 @@ Developer Tools 目前包含：
 - 性能监视器，可查看 FPS 与 JavaScript heap 使用情况
 - 终端
 - 存储空间面板，支持文件夹树状浏览，并可查看文件大小与最后修改时间
+- 网络面板，可查看请求与响应
+
+## 软件包与 Microhard Store
+
+Winbows11 将应用程序构建为签名软件包，并在安装前使用受信任的密钥验证。Microhard Store 可用于浏览目录、安装应用程序、检查更新、更新或卸载软件包、启动已安装的应用程序，以及打开安装文件夹，也支持将应用程序固定到任务栏和开始菜单。
+
+启动时会部署必要的系统软件包，并安装配置列表中的默认应用程序，包括 Edge 和 Info。文件资源管理器、Command Prompt 和 Microhard Store 不可卸载，丢失时会自动恢复。可选的系统应用程序可以卸载，系统会在后续启动时记住这项选择。
 
 ## Winbows Runtime
 
@@ -162,7 +170,10 @@ Command Prompt 与 WRT 进程都使用 Winbows11 的 Shell，目前支持：
 - 内置命令（可在 Command Prompt 中输入 `help` 命令查看）
 - WRT 程序
 - 使用 `|` 的命令管道
+- 使用 `<` 的输入重定向
 - 使用 `>` 与 `>>` 的输出重定向
+- 使用 `2>` 与 `2>>` 的错误输出重定向
+- 使用 `&` 分隔多个命令
 - 使用 `%NAME%` 的环境变量展开
 - 文件与文件夹相关命令
 - 文本处理命令
@@ -185,8 +196,8 @@ GUI 应用程序可以通过 `WApplication` 和 `BrowserWindow` 创建及管理�
 - WRT 脚本加载
 - 可访问应用程序窗口中的 DOM
 - 使用 `BrowserWindow.loadFile()` 直接加载本地 HTML
-- 应用程序注册
-- 扩展名关联（目前仅限内置应用程序）
+- 基于软件包的应用程序注册
+- 通过应用程序目录提供命令、URI 协议与扩展名关联
 
 ## 浏览器支持
 
@@ -199,13 +210,12 @@ Winbows11 仍在持续开发中，目前主要规划包括：
 ### 应用程序
 
 - [ ] 计算器
-- [ ] Microhard Store
 - [ ] 媒体播放器
 - [ ] 完成更多设置页面与设置功能
 
 ### 系统
 
-- [ ] 完善应用程序安装、更新与卸载机制
+- [ ] 扩展软件包管理与 Store 目录
 - [ ] 扩展卷支持
 - [ ] 改善文件系统监视与事件行为
 - [ ] 扩展文件类型与默认应用程序关联
@@ -223,7 +233,7 @@ Winbows11 仍在持续开发中，目前主要规划包括：
 ### 开发体验
 
 - [ ] 扩展 WRT SDK 与示例
-- [ ] 完善 WRT TypeScript 类型声明
+- [ ] 持续同步 WRT TypeScript 类型声明与运行环境 API
 - [ ] 提供更完整的应用程序开发文档
 - [ ] 改善 Developer Tools 性能
 
@@ -275,12 +285,22 @@ npm run build
 
 生成的网站与 Winbows11 系统文件会输出到 `public/`。
 
+使用 GUI、CLI 或 Rollup 模板创建应用程序包骨架：
+
+```bash
+npm run packages:create-app
+```
+
+应用程序源代码位于 `src/packages/apps/`，系统应用程序源代码位于 `src/packages/system-apps/`。WRT TypeScript 类型声明维护于 `types/wrt/`，可运行的 SDK 示例位于 `public/User/Documents/sdk-v1/examples/`。
+
 ## 项目结构
 
 ```text
 winbows11
 ├─ src/
 │  ├─ os/                 核心运行环境与 runtime
+│  ├─ packages/           应用程序包源代码（apps/ 与 system-apps/）
+│  ├─ lib/                共享 UI 与库资源
 │  ├─ pages/              网站与安装页面
 │  └─ shared/             共享模块与工具
 │
@@ -288,7 +308,9 @@ winbows11
 │  └─ wrt/                WRT TypeScript 类型声明
 │
 ├─ scripts/
-│  └─ build.js            构建流程
+│  ├─ build.js            构建流程
+│  ├─ build-packages.js   软件包打包、签名与目录生成
+│  └─ create-app.js       应用程序骨架创建 CLI
 │
 ├─ public/
 │  ├─ assets/

@@ -2,17 +2,17 @@ const { SettingItem } = await requireAsync('../components/setting.item.js');
 
 var settingItems = [
     {
-        icon: 'e7f8',
+        icon: 'device-laptop-no-pic',
         title: 'Display',
         description: 'Monitor, brightness, night light, display profile',
         href: '/system/display'
     }, {
-        icon: 'e995',
+        icon: 'volume3',
         title: 'Sound',
         description: 'Volume levels, output, input, sound devices',
         href: '/system/sound'
     }, {
-        icon: 'ea8f',
+        icon: 'ringer',
         title: 'Notifications',
         description: 'Alerts from apps and system, do not disturb',
         href: '/system/notifications'

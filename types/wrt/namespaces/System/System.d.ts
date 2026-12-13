@@ -103,6 +103,7 @@ declare namespace System {
     }
 
     const shell: ShellInstance;
+    const WinUI: typeof globalThis.WinUI;
 
     namespace theme {
         function set(themeName: string): void;

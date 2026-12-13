@@ -33,7 +33,7 @@ async function init() {
         })();
     }
 
-    loading.textWithProgress('Initializing System...', 45);
+    loading.textWithProgress('Initializing System...', 60);
 
     const logger = new Logger({
         module: 'System'

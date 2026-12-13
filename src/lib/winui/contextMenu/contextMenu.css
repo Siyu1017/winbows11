@@ -114,8 +114,9 @@
     height: var(--contextmenu-icon-height);
     min-width: var(--contextmenu-icon-width);
     min-height: var(--contextmenu-icon-height);
-    font-family: var(--winbows-font-icon);
-    font-size: var(--contextmenu-icon-size);
+    background-size: cover;
+    background-position: center;
+    background-repeat: no-repeat;
     display: flex;
     justify-content: center;
     align-items: center;
@@ -140,21 +141,10 @@
     min-width: var(--contextmenu-expand-width);
     min-height: var(--contextmenu-expand-height);
     flex: 1;
-    text-align: right;
     margin-left: auto;
     position: sticky;
     right: 0;
     padding: 0 .5rem;
-}
-
-.winui-contextmenu-menu-expand::before {
-    width: var(--contextmenu-expand-width);
-    height: var(--contextmenu-expand-height);
-    min-width: var(--contextmenu-expand-width);
-    min-height: var(--contextmenu-expand-height);
-    font-size: var(--contextmenu-expand-size);
-    content: '\e76c';
-    font-family: var(--winbows-font-icon);
     display: flex;
     justify-content: center;
     align-items: center;

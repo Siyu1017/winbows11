@@ -4,7 +4,7 @@
 
 # Winbows11
 
-Run applications, manage files, use a terminal, and experience smooth window animations and interface transitions directly in your browser.
+A Windows 11-inspired desktop environment in your browser, with a persistent virtual filesystem, signed application packages, and its own application runtime. Run apps, manage files, install packages from Microhard Store, and work with a command-line Shell.
 
 <br>
 
@@ -41,7 +41,8 @@ Winbows11 currently includes:
 - Shell and terminal
 - `WApplication` / `BrowserWindow` application and window framework
 - Taskbar, Start menu, and Task View
-- File Explorer, Settings, and other completed built-in applications
+- File Explorer, Settings, Command Prompt, and other packaged applications
+- Signed application packages and Microhard Store for installation, updates, and removal
 - Developer Tools, SDK, and system APIs
 - HMGR hardware abstraction layer, currently focused primarily on network interface emulation
 
@@ -71,7 +72,7 @@ Windows can be snapped to different areas of the desktop, allowing multiple appl
 
 ### Developer Tools
 
-Developer Tools includes a task list, console, performance monitor, terminal, and storage panel. It can be used to inspect running processes, performance information, and filesystem data, as well as interact with the Winbows11 environment through the console and terminal.
+Developer Tools includes a task list, console, performance monitor, terminal, storage panel, and network panel. It can be used to inspect running processes, performance information, filesystem data, and network requests, as well as interact with the Winbows11 environment through the console and terminal.
 
 ![Winbows11 Developer Tools](./public/assets/images/screenshots/devtool.png)
 
@@ -92,7 +93,7 @@ Developer Tools includes a task list, console, performance monitor, terminal, an
 
 ### Built-in Applications
 
-Winbows11 includes multiple built-in applications. The following applications are currently considered complete:
+Applications are distributed as packages. Core system apps are provisioned during boot, while additional apps can be installed through Microhard Store. Available application packages include:
 
 - File Explorer
 - Microhard Edge
@@ -103,11 +104,11 @@ Winbows11 includes multiple built-in applications. The following applications ar
 - Task Manager
 - FPS Meter
 - Photos
-- Network Listener
-- JSON Viewer
 - Notepad
 - Settings
-- Node.js
+- Microhard Store
+
+Application features vary, and some Settings pages are still under development.
 
 ### Developer Tools
 
@@ -118,6 +119,13 @@ Developer Tools currently includes:
 - Performance monitor for FPS and JavaScript heap usage
 - Terminal
 - Storage panel with folder tree navigation, file size information, and last modified timestamps
+- Network panel for inspecting requests and responses
+
+## Packages and Microhard Store
+
+Winbows11 builds applications into signed packages and verifies them against trusted keys before installation. Microhard Store lets you browse the catalog, install apps, check for updates, update or uninstall packages, launch installed apps, and open their installation folders. It also supports pinning apps to the taskbar and Start menu.
+
+Boot provisions required system packages and installs a configured set of default apps, including Edge and Info. File Explorer, Command Prompt, and Microhard Store are protected from removal and restored if missing. Optional system apps can be uninstalled, and boot remembers that choice.
 
 ## Winbows Runtime
 
@@ -162,7 +170,10 @@ Command Prompt and WRT processes use the Winbows11 Shell, which currently suppor
 - Built-in commands (enter `help` in Command Prompt to view available commands)
 - WRT programs
 - Command pipelines using `|`
+- Input redirection using `<`
 - Output redirection using `>` and `>>`
+- Error redirection using `2>` and `2>>`
+- Multiple commands separated by `&`
 - Environment variable expansion using `%NAME%`
 - File and directory commands
 - Text processing commands
@@ -185,8 +196,8 @@ GUI applications can create and manage windows through `WApplication` and `Brows
 - WRT script loading
 - Access to the DOM within application windows
 - Loading local HTML files with `BrowserWindow.loadFile()`
-- Application registration
-- File extension associations (currently limited to built-in applications)
+- Package-based application registration
+- Command, URI protocol, and file extension associations through the application catalog
 
 ## Browser Support
 
@@ -201,13 +212,12 @@ Winbows11 is still under active development. Current plans include:
 ### Applications
 
 - [ ] Calculator
-- [ ] Microhard Store
 - [ ] Media Player
 - [ ] Complete more Settings pages and features
 
 ### System
 
-- [ ] Complete the application installation, update, and removal system
+- [ ] Expand package management and the Store catalog
 - [ ] Expand volume support
 - [ ] Improve filesystem watch and event behavior
 - [ ] Expand file type and default application associations
@@ -225,7 +235,7 @@ Winbows11 is still under active development. Current plans include:
 ### Developer Experience
 
 - [ ] Expand the WRT SDK and examples
-- [ ] Complete WRT TypeScript declarations
+- [ ] Keep WRT TypeScript declarations in sync with runtime APIs
 - [ ] Provide more complete application development documentation
 - [ ] Improve Developer Tools performance
 
@@ -277,12 +287,22 @@ npm run build
 
 The generated website and Winbows11 system files are output to `public/`.
 
+Scaffold an application package with GUI, CLI, or Rollup-based templates:
+
+```bash
+npm run packages:create-app
+```
+
+Application sources live in `src/packages/apps/` and system application sources in `src/packages/system-apps/`. WRT TypeScript declarations are maintained in `types/wrt/`, with runnable SDK examples in `public/User/Documents/sdk-v1/examples/`.
+
 ## Project Structure
 
 ```text
 winbows11
 ├─ src/
 │  ├─ os/                 Core operating environment and runtime
+│  ├─ packages/           Application package sources (apps/ and system-apps/)
+│  ├─ lib/                Shared UI and library resources
 │  ├─ pages/              Website and installation pages
 │  └─ shared/             Shared modules and utilities
 │
@@ -290,7 +310,9 @@ winbows11
 │  └─ wrt/                WRT TypeScript declarations
 │
 ├─ scripts/
-│  └─ build.js            Build orchestration
+│  ├─ build.js            Build orchestration
+│  ├─ build-packages.js   Package archives, signatures, and catalog generation
+│  └─ create-app.js       Application scaffolding CLI
 │
 ├─ public/
 │  ├─ assets/

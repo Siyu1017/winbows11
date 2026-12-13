@@ -123,11 +123,11 @@ export default async function init() {
         if (!ctx || ctx?.process?.env?.SECRET !== explorerSecret || started) return;
         started = true;
 
-        loading.textWithProgress('Initializing Taskbar...', 50);
+        loading.textWithProgress('Initializing Taskbar...', 64);
         taskbar = await Taskbar();
         Explorer.taskbar = taskbar;
 
-        loading.textWithProgress('Initializing Desktop...', 58);
+        loading.textWithProgress('Initializing Desktop...', 70);
         await desktop.init(ctx);
         desktop.update();
         timer.mark('Desktop');
@@ -139,28 +139,7 @@ export default async function init() {
         //window.copilot = copilot;
         //timer.groupEnd();
 
-        loading.textWithProgress('Loading Fonts...', 66);
-
-        await (async () => {
-            try {
-                // const fontName = 'WINBOWS_FONT_' + [...Array(12)].map(() => Math.floor(Math.random() * 16).toString(16)).join('');
-                // const filename = 'unspecified';
-                // const fontURL = await createFileURL(fs, `C:/Winbows/Fonts/${filename}`);
-                // const myFont = new FontFace(fontName, `url(${fontURL})`);
-                // await myFont.load();
-
-                // document.fonts.add(myFont);
-                // document.querySelector(':root').style.setProperty('--winbows-font-icon', fontName);
-                document.querySelector(':root').style.setProperty('--winbows-font-icon', '"Segoe Fluent Icons"');
-                logger.info("Icon font loaded");
-            } catch (error) {
-                logger.error('Failed to load font', error);
-            }
-            timer.mark('Loading fonts');
-            return;
-        })();
-
-        loading.textWithProgress('Loading Background Image...', 72);
+        loading.textWithProgress('Loading Background Image...', 74);
 
         try {
             const d = Date.now() - SystemInformation.startTime;

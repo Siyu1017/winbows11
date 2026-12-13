@@ -475,7 +475,7 @@ async function init(wrt) {
                 })
             } else {
                 items.push({
-                    lassName: "open",
+                    className: "open",
                     text: "Open",
                     action: () => {
                         selected.forEach(item => {

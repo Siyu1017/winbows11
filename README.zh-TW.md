@@ -4,7 +4,7 @@
 
 # Winbows11
 
-讓你在瀏覽器裡執行應用程式、管理檔案、使用終端機，並體驗流暢的視窗動畫與介面轉場。
+在瀏覽器中執行的 Windows 11 風格桌面環境，具備可持久化儲存的虛擬檔案系統、簽章應用程式套件，以及自己的應用程式執行環境。你可以執行應用程式、管理檔案、透過 Microhard Store 安裝套件，並使用命令列 Shell。
 
 <br>
 
@@ -41,7 +41,8 @@ Winbows11 可以直接在瀏覽器中執行，不需安裝即可使用。
 - Shell 與終端機
 - `WApplication` / `BrowserWindow` 應用程式與視窗框架
 - 工作列、開始選單、Task View
-- 檔案總管、設定與其他已完成的內建應用程式
+- 檔案總管、設定、Command Prompt 與其他套件化應用程式
+- 簽章應用程式套件，以及提供安裝、更新與移除功能的 Microhard Store
 - Developer Tools、SDK 與系統 API
 - HMGR 硬體抽象層，目前主要提供網路介面卡模擬
 
@@ -71,7 +72,7 @@ Task View 會顯示目前開啟的視窗，讓使用者快速查看並切換正�
 
 ### Developer Tools
 
-Developer Tools 內建工作列表、主控台、效能監視器、終端機與儲存空間面板，可以直接查看目前執行中的進程、效能與檔案系統資訊，也能透過主控台和終端機與 Winbows11 環境互動。
+Developer Tools 內建工作列表、主控台、效能監視器、終端機、儲存空間與網路面板，可以直接查看目前執行中的進程、效能、檔案系統資訊與網路請求，也能透過主控台和終端機與 Winbows11 環境互動。
 
 ![Winbows11 Developer Tools](./public/assets/images/screenshots/devtool.png)
 
@@ -92,7 +93,7 @@ Developer Tools 內建工作列表、主控台、效能監視器、終端機與�
 
 ### 內建應用程式
 
-Winbows11 內建多個應用程式，以下為目前已完成的應用程式：
+應用程式以套件形式發佈。核心系統應用程式會在開機時佈建，其他應用程式則可透過 Microhard Store 安裝。目前提供的應用程式套件包括：
 
 - 檔案總管
 - Microhard Edge
@@ -103,11 +104,11 @@ Winbows11 內建多個應用程式，以下為目前已完成的應用程式：
 - 工作管理員
 - FPS Meter
 - 照片
-- Network Listener
-- JSON 檢視器
 - 記事本
 - 設定
-- Node.js
+- Microhard Store
+
+各應用程式的功能完整度不同，部分設定頁面仍在開發中。
 
 ### Developer Tools
 
@@ -118,6 +119,13 @@ Developer Tools 目前包含：
 - 效能監視器，可查看 FPS 與已使用的 JavaScript heap 大小
 - 終端機
 - 儲存空間面板，支援資料夾樹狀瀏覽，並能查看檔案大小與最後修改時間
+- 網路面板，可檢視請求與回應
+
+## 套件與 Microhard Store
+
+Winbows11 將應用程式建置為簽章套件，並在安裝前使用受信任的金鑰驗證。Microhard Store 可用於瀏覽目錄、安裝應用程式、檢查更新、更新或移除套件、啟動已安裝的應用程式，以及開啟安裝資料夾，也支援將應用程式釘選至工作列與開始選單。
+
+開機時會佈建必要的系統套件，並安裝設定清單中的預設應用程式，包括 Edge 與 Info。檔案總管、Command Prompt 與 Microhard Store 不可移除，遺失時會自動還原。選用的系統應用程式可以移除，系統會在後續開機時記住這項選擇。
 
 ## Winbows Runtime
 
@@ -162,7 +170,10 @@ Command Prompt 與 WRT 進程都使用 Winbows11 的 Shell，目前支援：
 - 內建指令 (可在 Command Prompt 中輸入 `help` 命令查看)
 - WRT 程式
 - 使用 `|` 的指令管線
+- 使用 `<` 的輸入重新導向
 - 使用 `>` 與 `>>` 的輸出重新導向
+- 使用 `2>` 與 `2>>` 的錯誤輸出重新導向
+- 使用 `&` 分隔多個指令
 - 使用 `%NAME%` 的環境變數展開
 - 檔案與資料夾相關指令
 - 文字處理指令
@@ -185,8 +196,8 @@ GUI 應用程式可以透過 `WApplication` 和 `BrowserWindow` 建立及管理�
 - WRT 腳本載入
 - 可存取應用程式視窗中的 DOM
 - 使用 `BrowserWindow.loadFile()` 直接載入本機 HTML
-- 應用程式註冊
-- 副檔名關聯（目前僅限內建應用程式）
+- 以套件為基礎的應用程式註冊
+- 透過應用程式目錄提供指令、URI 協定與副檔名關聯
 
 ## 瀏覽器支援
 
@@ -199,13 +210,12 @@ Winbows11 仍在持續開發中，目前主要規劃包括：
 ### 應用程式
 
 - [ ] 計算機
-- [ ] Microhard Store
 - [ ] 媒體播放器
 - [ ] 完成更多設定頁面與設定功能
 
 ### 系統
 
-- [ ] 完善應用程式安裝、更新與移除機制
+- [ ] 擴充套件管理與 Store 目錄
 - [ ] 擴充磁碟區支援
 - [ ] 改善檔案系統監看與事件行為
 - [ ] 擴充檔案類型與預設應用程式關聯
@@ -223,7 +233,7 @@ Winbows11 仍在持續開發中，目前主要規劃包括：
 ### 開發體驗
 
 - [ ] 擴充 WRT SDK 與範例
-- [ ] 完善 WRT TypeScript 型別宣告
+- [ ] 持續同步 WRT TypeScript 型別宣告與執行環境 API
 - [ ] 提供更完整的應用程式開發文件
 - [ ] 改善 Developer Tools 效能
 
@@ -275,12 +285,22 @@ npm run build
 
 產生的網站與 Winbows11 系統檔案會輸出到 `public/`。
 
+使用 GUI、CLI 或 Rollup 範本建立應用程式套件骨架：
+
+```bash
+npm run packages:create-app
+```
+
+應用程式原始碼位於 `src/packages/apps/`，系統應用程式原始碼位於 `src/packages/system-apps/`。WRT TypeScript 型別宣告維護於 `types/wrt/`，可執行的 SDK 範例位於 `public/User/Documents/sdk-v1/examples/`。
+
 ## 專案結構
 
 ```text
 winbows11
 ├─ src/
 │  ├─ os/                 核心作業環境與 runtime
+│  ├─ packages/           應用程式套件原始碼（apps/ 與 system-apps/）
+│  ├─ lib/                共用 UI 與程式庫資源
 │  ├─ pages/              網站與安裝頁面
 │  └─ shared/             共用模組與工具
 │
@@ -288,7 +308,9 @@ winbows11
 │  └─ wrt/                WRT TypeScript 型別宣告
 │
 ├─ scripts/
-│  └─ build.js            建置流程
+│  ├─ build.js            建置流程
+│  ├─ build-packages.js   套件封裝、簽章與目錄產生
+│  └─ create-app.js       應用程式骨架建立 CLI
 │
 ├─ public/
 │  ├─ assets/

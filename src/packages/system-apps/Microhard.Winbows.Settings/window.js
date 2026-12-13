@@ -24,9 +24,6 @@ System.theme.onChange(theme => {
 const loadingContainer = document.createElement('div');
 
 const styles = ['./window.css', './styles/sidebar.css', './styles/setting.item.css', './styles/ui.css', './styles/index.css'];
-const fonts = {
-    // 'FluentSystemIcons': './fonts/FluentSystemIcons-Resizable.ttf'
-};
 
 const promises = [];
 for (let i in styles) {
@@ -36,15 +33,6 @@ for (let i in styles) {
         style.type = 'text/css';
         style.href = URL.createObjectURL(new Blob([await fs.readFile(styles[i])]));
         document.head.appendChild(style);
-        resolve();
-    }))
-}
-for (let i in Object.keys(fonts)) {
-    promises.push(new Promise(async (resolve, reject) => {
-        var key = Object.keys(fonts)[i];
-        var font = new FontFace(key, `url(${URL.createObjectURL(new Blob([await fs.readFile(fonts[key])]))})`);
-        await font.load();
-        window.document.fonts.add(font);
         resolve();
     }))
 }

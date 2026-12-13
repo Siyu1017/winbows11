@@ -34,6 +34,11 @@ export default (env = {}, argv = {}) => {
         module: {
             rules: [
                 {
+                    // The kernel can boot from ROM while offline.
+                    test: /[\\/]icons[\\/]generated[\\/]system-icons\.png$/,
+                    type: "asset/inline"
+                },
+                {
                     test: /\.ts$/,
                     use: "ts-loader",
                     exclude: /node_modules/
