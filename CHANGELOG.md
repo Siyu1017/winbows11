@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+## v1.1.0-beta.8 (2026-12-13)
+
 ### Added
 
 - Added update checks, uninstall, launch, and open-folder actions to Microhard Store
