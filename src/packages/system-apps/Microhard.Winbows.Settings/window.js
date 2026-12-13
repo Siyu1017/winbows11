@@ -25,7 +25,7 @@ const loadingContainer = document.createElement('div');
 
 const styles = ['./window.css', './styles/sidebar.css', './styles/setting.item.css', './styles/ui.css', './styles/index.css'];
 const fonts = {
-    'Segoe Fluent Icons': 'C:/Winbows/Fonts/Segoe Fluent Icons.ttf'
+    // 'FluentSystemIcons': './fonts/FluentSystemIcons-Resizable.ttf'
 };
 
 const promises = [];

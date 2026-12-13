@@ -167,102 +167,61 @@ export default function StartMenu(icon) {
         })
     })
 
-    return (async () => {
-        // Start Menu
-        const System = ModuleManager.get('System');
-        const applicationCatalog = ModuleManager.get('ApplicationCatalog');
-        const pinnedList = [
-            {
-                name: 'File Explorer',
-                command: 'explorer'
-            }, {
-                name: 'Edge',
-                command: 'edge'
-            },/* {
-                name: 'VSCode',
-                command: 'code'
-            }, */{
-                name: 'Command',
-                command: 'cmd'
-            },/* {
-                name: 'Paint',
-                command: 'paint'
-            }, */{
-                name: 'Info',
-                command: 'info'
-            }, {
-                name: 'Task Manager',
-                command: 'taskmgr'
-            },/* {
-                name: 'FPS Meter',
-                command: 'fpsmeter'
-            },*/ {
-                name: 'Photos',
-                command: 'photos'
-            },/* {
-                name: 'Network Listener',
-                command: 'network-listener'
-            }, {
-                name: 'JSON Viewer',
-                command: 'json-viewer'
-            }, */{
-                name: 'Notepad',
-                command: 'notepad'
-            }, {
-                name: 'Settings',
-                command: 'settings'
-            }, /*{
-                name: 'Node.js',
-                command: 'node'
-            }*/
-        ];
+    const System = ModuleManager.get('System');
+    const appPins = ModuleManager.get('AppPins');
+    const pinnedLabels = {
+        'Microhard.Winbows.CommandPrompt': 'Command',
+        'Microhard.Winbows.Taskmgr': 'Task Manager'
+    };
+    const iconUrls = new Set();
 
-        for (const pinned of pinnedList) {
-            const packageApp = applicationCatalog.resolveCommand(pinned.command);
+    function renderPinnedApps() {
+        pinnedApps.replaceChildren();
+        iconUrls.forEach(url => URL.revokeObjectURL(url));
+        iconUrls.clear();
 
-            if (!packageApp) {
-                console.warn(`Pinned application is unavailable: ${pinned.command}`);
-                continue;
-            }
-
-            const iconPath = packageApp.iconPath;
-
+        for (const app of appPins.list('start')) {
             const item = document.createElement('div');
             const itemIcon = document.createElement('div');
             const itemName = document.createElement('div');
 
             item.className = 'start-menu-pinned-app';
+            item.dataset.appId = app.packageName;
             itemIcon.className = 'start-menu-pinned-app-icon';
             itemName.className = 'start-menu-pinned-app-name';
-            itemName.innerHTML = utils.safeEscape(pinned.name || packageApp.displayName || pinned.command);
+            itemName.textContent = pinnedLabels[app.packageName] ?? app.displayName;
 
-            if (iconPath) {
-                createFileURL(fs, iconPath).then(url => {
-                    itemIcon.style.backgroundImage = `url(${url})`;
-                }).catch(error => {
-                    console.error(`Failed to load icon for ${pinned.command}`, error);
-                });
-            }
+            item.append(itemIcon, itemName);
+            pinnedApps.appendChild(item);
+
+            createFileURL(fs, app.iconPath).then(url => {
+                if (!item.isConnected) {
+                    URL.revokeObjectURL(url);
+                    return;
+                }
+                iconUrls.add(url);
+                itemIcon.style.backgroundImage = `url(${url})`;
+            }).catch(error => {
+                console.error(`Failed to load icon for ${app.packageName}`, error);
+            });
 
             item.addEventListener('click', async () => {
                 icon.close();
                 try {
-                    await System.shell.execCommand(pinned.command);
+                    await System.shell.launchPackage(app.packageName);
                 } catch (error) {
-                    console.error(`Failed to launch ${pinned.command}`, error);
+                    console.error(`Failed to launch ${app.packageName}`, error);
                 }
             });
-
-            pinnedApps.appendChild(item);
-            item.appendChild(itemIcon);
-            item.appendChild(itemName);
-        };
-
-        timer.mark('Start Menu');
-
-        return {
-            open: showStart,
-            close: hideStart
         }
-    })();
+    }
+
+    appPins.onChange('start', renderPinnedApps);
+    renderPinnedApps();
+    timer.mark('Start Menu');
+
+    return {
+        open: showStart,
+        close: hideStart
+    };
 }

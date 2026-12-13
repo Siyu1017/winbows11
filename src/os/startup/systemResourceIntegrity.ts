@@ -5,7 +5,6 @@ import path from "../fs/path";
 const CRITICAL_SYSTEM_RESOURCES: string[] = [];
 
 const STARTUP_SYSTEM_RESOURCES = [
-    "C:/Winbows/Fonts/Segoe Fluent Icons.ttf",
     "C:/Winbows/System32/icons/applications/start.ico",
     "C:/Winbows/System32/icons/applications/start2.ico",
     "C:/Winbows/System32/icons/applications/taskview.ico",

@@ -143,13 +143,15 @@ export default async function init() {
 
         await (async () => {
             try {
-                const fontName = 'WINBOWS_FONT_' + [...Array(12)].map(() => Math.floor(Math.random() * 16).toString(16)).join('');
-                const fontURL = await createFileURL(fs, 'C:/Winbows/Fonts/Segoe Fluent Icons.ttf');
-                const myFont = new FontFace(fontName, `url(${fontURL})`);
-                await myFont.load();
+                // const fontName = 'WINBOWS_FONT_' + [...Array(12)].map(() => Math.floor(Math.random() * 16).toString(16)).join('');
+                // const filename = 'unspecified';
+                // const fontURL = await createFileURL(fs, `C:/Winbows/Fonts/${filename}`);
+                // const myFont = new FontFace(fontName, `url(${fontURL})`);
+                // await myFont.load();
 
-                document.fonts.add(myFont);
-                document.querySelector(':root').style.setProperty('--winbows-font-icon', fontName);
+                // document.fonts.add(myFont);
+                // document.querySelector(':root').style.setProperty('--winbows-font-icon', fontName);
+                document.querySelector(':root').style.setProperty('--winbows-font-icon', '"Segoe Fluent Icons"');
                 logger.info("Icon font loaded");
             } catch (error) {
                 logger.error('Failed to load font', error);

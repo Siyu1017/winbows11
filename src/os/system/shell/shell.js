@@ -6,6 +6,7 @@ import stdio, { connectInput, connectOutput } from "../../lib/stdio.ts";
 import { EventEmitter, randomID } from "../../../shared/utils.ts";
 import { generateEnv } from "../../kernel/wrt/process.ts";
 import ModuleManager from "../../moduleManager.js";
+import { COMMAND_PROMPT_PACKAGE_NAME } from "../../packages/requiredSystemPackages.ts";
 import { CommandParseError, expandEnvironmentVariables, parseCommandLine } from './commandParser.js';
 import { findExecutablePaths, resolveShellPath } from './shellUtils.js';
 
@@ -126,7 +127,7 @@ export class ShellInstance extends EventEmitter {
     }
 
     async #openTerminal(wrt, wrtLauncher) {
-        const { runtime: cmdWRT } = await wrtLauncher.createPackage('Microhard.Winbows.CommandPrompt');
+        const { runtime: cmdWRT } = await wrtLauncher.createPackage(COMMAND_PROMPT_PACKAGE_NAME);
         if (!this.active || !wrt.process.alive) {
             cmdWRT.kill();
             throw new Error('Unable to open a terminal for this program');
@@ -248,6 +249,13 @@ export class ShellInstance extends EventEmitter {
             _queue.get(this).push({ command, resolve, reject, waitForExit });
             this.processQueue();
         });
+    }
+
+    async launchPackage(name, argv = []) {
+        if (!this.active) throw new Error('Shell is not active');
+        const wrtLauncher = ModuleManager.get('WRTLauncher');
+        const { runtime } = await wrtLauncher.createPackage(name, this.#launchOptions(this, argv, true));
+        return this.#launchRuntime(runtime, this, wrtLauncher, { allowTerminal: true });
     }
 
     async processQueue() {
@@ -422,19 +430,7 @@ export class ShellInstance extends EventEmitter {
         const wrtLauncher = ModuleManager.get('WRTLauncher');
         if (!wrtLauncher) throw new Error('WRTLauncher is not registered');
         const applicationCatalog = ModuleManager.get('ApplicationCatalog');
-        const terminal = this.isTTY ? {
-            stdin: Boolean(shell.stdin.isTTY),
-            stdout: Boolean(shell.stdout.isTTY),
-            stderr: Boolean(shell.stderr.isTTY)
-        } : allowTerminal ? 'auto' : undefined;
-        const launchOptions = {
-            argv: programArgv,
-            shellCwd: shell.getPwd(),
-            shellEnv: shell.getAllEnv(),
-            user: this.process.user,
-            ppid: this.process.pid,
-            terminal
-        };
+        const launchOptions = this.#launchOptions(shell, programArgv, allowTerminal);
         const explicitFile = /[\\/:]|\.(wrt|wbsf|js)$/i.test(cmdName);
         const app = explicitFile ? null : applicationCatalog?.resolveCommand(cmdName);
         const [path] = app ? [] : await findExecutablePaths(shell, cmdName);
@@ -458,6 +454,25 @@ export class ShellInstance extends EventEmitter {
             ? (await wrtLauncher.createPackage(app.packageName, launchOptions)).runtime
             : await wrtLauncher.createFile(path, launchOptions);
 
+        return this.#launchRuntime(wrt, shell, wrtLauncher, { allowTerminal, waitForExit, start });
+    }
+
+    #launchOptions(shell, argv, allowTerminal) {
+        return {
+            argv,
+            shellCwd: shell.getPwd(),
+            shellEnv: shell.getAllEnv(),
+            user: this.process.user,
+            ppid: this.process.pid,
+            terminal: this.isTTY ? {
+                stdin: Boolean(shell.stdin.isTTY),
+                stdout: Boolean(shell.stdout.isTTY),
+                stderr: Boolean(shell.stderr.isTTY)
+            } : allowTerminal ? 'auto' : undefined
+        };
+    }
+
+    async #launchRuntime(wrt, shell, wrtLauncher, { allowTerminal, waitForExit = false, start = performance.now() }) {
         try {
             const isCLI = wrt.type === 'cli';
             const foreground = isCLI && !wrt.runInBackground;

@@ -3,11 +3,13 @@ import type { NodeFS } from "../fs/nodeFs";
 import { loadPackage } from "./loader";
 import { getPackageInstallRoot, installPackage, uninstallPackage } from "./installer";
 import { PackageRegistry } from "./packageRegistry";
-import type { PackageRegistryEntry, InstalledPackageVerification, PackageType, PackageInstallProgressHandler } from "./types";
-import { readVerifiedSystemPackageFile, readVerifiedSystemPackageText, verifyInstalledPackage } from "./verifier";
+import type { PackageRegistryEntry, InstalledPackageVerification, PackageType, PackageInstallProgressHandler, PackageRelease } from "./types";
+import { verifyInstalledPackage } from "./verifier";
 import { PackageReader } from "./packageReader";
+import { PACKAGE_NAME_RE } from "../../shared/packages/constants";
+import { isNewerRelease } from "./packageVersion";
+import { isRequiredSystemPackage } from "./requiredSystemPackages";
 
-const PACKAGE_NAME_RE = /^[A-Za-z][A-Za-z0-9_-]*(?:\.[A-Za-z][A-Za-z0-9_-]*){0,2}$/;
 const PACKAGE_ROOTS: Array<{
     root: string;
     packageType: PackageType;
@@ -59,6 +61,7 @@ async function readInstalledManifest(fs: NodeFS, packageRoot: string): Promise<D
 
 export class PackageManager {
     readonly registry: PackageRegistry;
+    private readonly mutations = new Map<string, Promise<unknown>>();
 
     constructor(private readonly fs: NodeFS) {
         this.registry = new PackageRegistry(fs);
@@ -69,49 +72,81 @@ export class PackageManager {
         await this.reconcile();
     }
 
-    async install(packageUrl: string, onProgress?: PackageInstallProgressHandler): Promise<PackageRegistryEntry> {
-        const pkg = await loadPackage(packageUrl, onProgress);
-        const installed = await installPackage(this.fs, pkg, onProgress);
-        return this.registry.register(installed);
+    private async mutate<T>(name: string, operation: () => Promise<T>): Promise<T> {
+        const previous = this.mutations.get(name);
+        const pending = Promise.resolve(previous).catch(() => {}).then(operation);
+        this.mutations.set(name, pending);
+        try {
+            return await pending;
+        } finally {
+            if (this.mutations.get(name) === pending) this.mutations.delete(name);
+        }
     }
 
-    async update(packageUrl: string, onProgress?: PackageInstallProgressHandler): Promise<PackageRegistryEntry> {
-        const pkg = await loadPackage(packageUrl, onProgress);
+    async install(packageUrl: string, onProgress?: PackageInstallProgressHandler, expected?: PackageRelease): Promise<PackageRegistryEntry> {
+        const pkg = await loadPackage(packageUrl, onProgress, expected);
+        return this.mutate(pkg.metadata.name, async () => {
+            const current = await this.registry.get(pkg.metadata.name);
+            if (current) {
+                const location = await this.getInstalledLocation(current.name);
+                if (location.packageType !== pkg.packageType) {
+                    throw new Error(`Package type mismatch for install: ${current.name}`);
+                }
+            }
+            return installPackage(this.fs, pkg, installed => this.registry.register(installed), onProgress);
+        });
+    }
+
+    async update(packageUrl: string, onProgress?: PackageInstallProgressHandler, expected?: PackageRelease): Promise<PackageRegistryEntry> {
+        const pkg = await loadPackage(packageUrl, onProgress, expected);
         const name = pkg.metadata.name;
 
-        const registered = await this.registry.has(name);
-        if (!registered) {
-            throw new Error(`Package is not installed: ${name}`);
-        }
+        return this.mutate(name, async () => {
+            const installed = await this.registry.get(name);
+            if (!installed) throw new Error(`Package is not installed: ${name}`);
 
-        const verification = await this.verify(name);
-        if (!verification.receiptValid || !verification.packageType) {
-            throw new Error(`Cannot determine package identity for update: ${name}`);
-        }
+            const location = await this.getInstalledLocation(name);
+            if (location.packageType !== pkg.packageType) {
+                throw new Error(`Package type mismatch for update: ${name}`);
+            }
 
-        if (verification.packageType !== pkg.packageType) {
-            throw new Error(`Package type mismatch for update: ${name}`);
-        }
+            if (expected && !isNewerRelease(expected, installed.version, location.archiveSha256)) {
+                throw new Error(`${name} is already up to date`);
+            }
 
-        const installed = await installPackage(this.fs, pkg, onProgress);
-        return this.registry.register(installed);
+            return installPackage(this.fs, pkg, installed => this.registry.register(installed), onProgress);
+        });
     }
 
     async uninstall(name: string): Promise<boolean> {
-        const registered = await this.registry.has(name);
-        if (!registered) {
-            return false;
+        if (isRequiredSystemPackage(name)) {
+            throw new Error(`${name} is required by Winbows and cannot be uninstalled.`);
         }
+        return this.mutate(name, async () => {
+            if (!await this.registry.has(name)) return false;
 
-        const verification = await this.verify(name);
-        if (!verification.receiptValid || !verification.packageType) {
-            throw new Error(`Cannot determine package identity for uninstall: ${name}`);
+            const { packageType } = await this.getInstalledLocation(name);
+            return uninstallPackage(this.fs, name, packageType, () => this.registry.unregister(name, packageType === "system"));
+        });
+    }
+
+    async getInstalledLocation(name: string): Promise<{ root: string; packageType: PackageType; archiveSha256: string | null }> {
+        try {
+            const reader = await PackageReader.open(this.fs, name);
+            return { root: reader.root, packageType: reader.packageType, archiveSha256: reader.metadata.archive.sha256 };
+        } catch {
+            // Older installations can have a manifest but no verified receipt.
+            const matches = [];
+            for (const { packageType } of PACKAGE_ROOTS) {
+                const root = getPackageInstallRoot(name, packageType);
+                if ((await readInstalledManifest(this.fs, root))?.name === name) {
+                    matches.push({ root, packageType, archiveSha256: null });
+                }
+            }
+
+            if (matches.length === 1) return matches[0];
+            throw new Error(`Cannot determine installed package location: ${name}`);
         }
-
-        const removed = await uninstallPackage(this.fs, name, verification.packageType);
-        const unregistered = await this.registry.unregister(name);
-
-        return removed || unregistered;
     }
 
     async get(name: string): Promise<PackageRegistryEntry | null> {

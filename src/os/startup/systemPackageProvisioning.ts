@@ -1,6 +1,8 @@
 import type { PackageManager } from "../packages/packageManager";
 import type { PackageInstallProgress } from "../packages/types";
-import { SHA256_RE, PACKAGE_INDEX_SCHEMA_VERSION } from "../../shared/packages/constants";
+import { isNewerRelease } from "../packages/packageVersion";
+import { isRequiredSystemPackage } from "../packages/requiredSystemPackages";
+import { SHA256_RE, PACKAGE_INDEX_SCHEMA_VERSION, STORE_PACKAGE_NAME } from "../../shared/packages/constants";
 
 const PROVISION_CONCURRENCY = 2;
 const PROGRESS_INTERVAL = 50;
@@ -148,19 +150,21 @@ export async function provisionSystemPackages(packageManager: PackageManager, on
         emitProgress(force);
     };
 
+    const removed = new Set(await packageManager.registry.listRemovedSystemPackages());
     emitProgress(true);
-
     await runConcurrent(index.packages, PROVISION_CONCURRENCY, async pkg => {
+        if (removed.has(pkg.name) && !isRequiredSystemPackage(pkg.name)) {
+            setPackageProgress(pkg.name, 1, true);
+            return;
+        }
+
         const installed = await packageManager.get(pkg.name);
         let needsInstall = !installed;
+        const release = { ...pkg, packageType: "system" as const };
 
         setPackageProgress(pkg.name, 0.05);
 
-        if (installed && installed.version !== pkg.version) {
-            needsInstall = true;
-        }
-
-        if (installed && !needsInstall) {
+        if (installed) {
             const verification = await packageManager.verify(pkg.name);
             setPackageProgress(pkg.name, 0.35);
             if (
@@ -171,12 +175,11 @@ export async function provisionSystemPackages(packageManager: PackageManager, on
                 verification.packageType !== "system"
             ) {
                 needsInstall = true;
-            } else {
+            } else if (pkg.name === STORE_PACKAGE_NAME) {
+                // Keep the Store itself compatible with the current system APIs.
                 const reader = await packageManager.openSystemPackage(pkg.name);
                 setPackageProgress(pkg.name, 0.65);
-                if (reader.metadata.archive.sha256 !== pkg.archiveSha256) {
-                    needsInstall = true;
-                }
+                needsInstall = isNewerRelease(release, reader.metadata.version, reader.metadata.archive.sha256);
             }
         }
 
@@ -188,7 +191,7 @@ export async function provisionSystemPackages(packageManager: PackageManager, on
                 const progress = startProgress + (0.95 - startProgress) * installProgress;
 
                 setPackageProgress(pkg.name, progress);
-            });
+            }, release);
         }
 
         await packageManager.requireTrustedSystemPackage(pkg.name);

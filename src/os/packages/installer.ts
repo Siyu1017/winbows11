@@ -137,7 +137,15 @@ async function writeReceipt(fs: NodeFS, receiptPath: string, receipt: PackageRec
     await fs.writeFile(receiptPath, `${JSON.stringify(receipt)}\n`, "utf8");
 }
 
-export async function installPackage(fs: NodeFS, pkg: LoadedPackage, onProgress?: PackageInstallProgressHandler): Promise<InstalledPackage> {
+async function cleanup(fs: NodeFS, target: string, recursive = false): Promise<void> {
+    try {
+        await fs.rm(target, { recursive, force: true });
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+export async function installPackage<T>(fs: NodeFS, pkg: LoadedPackage, commit: (pkg: InstalledPackage) => Promise<T>, onProgress?: PackageInstallProgressHandler): Promise<T> {
     validateLoadedPackage(pkg);
 
     const installRoot = getPackageInstallRoot(pkg.metadata.name, pkg.packageType);
@@ -156,6 +164,7 @@ export async function installPackage(fs: NodeFS, pkg: LoadedPackage, onProgress?
     let receiptBackedUp = false;
     let packageInstalled = false;
     let receiptInstalled = false;
+    let committed = false;
 
     try {
         await fs.rm(stagingRoot, { recursive: true, force: true });
@@ -204,16 +213,7 @@ export async function installPackage(fs: NodeFS, pkg: LoadedPackage, onProgress?
             packageName: pkg.metadata.name
         });
 
-        await fs.rm(backupRoot, { recursive: true, force: true });
-        await fs.rm(receiptBackupPath, { force: true });
-
-        onProgress?.({
-            stage: "complete",
-            progress: 1,
-            packageName: pkg.metadata.name
-        });
-
-        return {
+        const result = await commit({
             name: pkg.metadata.name,
             displayName: pkg.metadata.displayName,
             version: pkg.metadata.version,
@@ -221,9 +221,16 @@ export async function installPackage(fs: NodeFS, pkg: LoadedPackage, onProgress?
             path: installRoot,
             manifest: pkg.manifest,
             trust: pkg.trust
-        };
+        });
+        committed = true;
+
+        try {
+            onProgress?.({ stage: "complete", progress: 1, packageName: pkg.metadata.name });
+        } catch (error) {
+            console.error(error);
+        }
+        return result;
     } catch (error) {
-        console.error(error)
         if (receiptInstalled) {
             await fs.rm(receiptPath, { force: true });
         } else {
@@ -246,31 +253,42 @@ export async function installPackage(fs: NodeFS, pkg: LoadedPackage, onProgress?
 
         throw error;
     } finally {
-        await fs.rm(stagingRoot, { recursive: true, force: true });
-        await fs.rm(backupRoot, { recursive: true, force: true });
-        await fs.rm(receiptStagingPath, { force: true });
-        await fs.rm(receiptBackupPath, { force: true });
+        await cleanup(fs, stagingRoot, true);
+        await cleanup(fs, receiptStagingPath);
+        if (committed) {
+            await cleanup(fs, backupRoot, true);
+            await cleanup(fs, receiptBackupPath);
+        }
     }
 }
 
-export async function uninstallPackage(fs: NodeFS, name: string, packageType: PackageType): Promise<boolean> {
+export async function uninstallPackage(fs: NodeFS, name: string, packageType: PackageType, commit: () => Promise<boolean>): Promise<boolean> {
     const installRoot = getPackageInstallRoot(name, packageType);
     const receiptPath = getPackageReceiptPath(name);
+    const transactionId = randomUUID();
+    const backupRoot = `${installRoot}.uninstall-${transactionId}`;
+    const backupReceipt = `${receiptPath}.uninstall-${transactionId}`;
+    let packageBackedUp = false;
+    let receiptBackedUp = false;
+    let removed: boolean;
 
-    const packageExists = await fs.exists(installRoot);
-    const receiptExists = await fs.exists(receiptPath);
-
-    if (!packageExists && !receiptExists) {
-        return false;
+    try {
+        if (await fs.exists(installRoot)) {
+            await fs.rename(installRoot, backupRoot);
+            packageBackedUp = true;
+        }
+        if (await fs.exists(receiptPath)) {
+            await fs.rename(receiptPath, backupReceipt);
+            receiptBackedUp = true;
+        }
+        removed = await commit();
+    } catch (error) {
+        if (receiptBackedUp) await fs.rename(backupReceipt, receiptPath);
+        if (packageBackedUp) await fs.rename(backupRoot, installRoot);
+        throw error;
     }
 
-    if (packageExists) {
-        await fs.rm(installRoot, { recursive: true, force: true });
-    }
-
-    if (receiptExists) {
-        await fs.rm(receiptPath, { force: true });
-    }
-
-    return true;
+    if (packageBackedUp) await cleanup(fs, backupRoot, true);
+    if (receiptBackedUp) await cleanup(fs, backupReceipt);
+    return removed || packageBackedUp || receiptBackedUp;
 }

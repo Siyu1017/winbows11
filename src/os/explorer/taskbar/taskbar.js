@@ -92,7 +92,7 @@ async function Taskbar() {
     })
 
     const controlPanel = ControlPanel(taskbarControls);
-    const iconManager = await IconManager({ taskbarIconsApps, taskbarIconsItems, taskbarIcons });
+    const iconManager = await IconManager({ taskbarIconsApps, taskbarIconsItems });
     ModuleManager.register('IconManager', iconManager, 'original');
 
     timer.groupEnd();

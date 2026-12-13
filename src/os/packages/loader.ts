@@ -1,7 +1,7 @@
 import { unzipSync } from "fflate";
 import { evaluatePackagePolicy, parsePackageMetadata, sha256Hex, verifyPackageSignature } from "./verification";
 import { VERSION_RE, COMMAND_RE, PROTOCOL_RE, SHA256_RE, PACKAGE_TYPES, PACKAGE_NAME_RE } from "../../shared/packages/constants";
-import type { AppType, LoadedPackage, PackageIntegrity, PackageManifest, PackageMetadata, PackageType, PackageInstallProgressHandler, PackageSignatureResult } from "./types";
+import type { AppType, LoadedPackage, PackageIntegrity, PackageManifest, PackageMetadata, PackageType, PackageInstallProgressHandler, PackageRelease } from "./types";
 
 const METADATA_FIELDS: (keyof PackageManifest)[] = ["schemaVersion", "name", "displayName", "version", "description", "author", "type", "entry", "icon"];
 const DEFAULT_MAX_FILES = 4096;
@@ -377,7 +377,7 @@ function readPackageManifest(files: Map<string, Uint8Array>, metadata: PackageMe
     return manifest;
 }
 
-export async function loadPackage(packageUrl: string, onProgress?: PackageInstallProgressHandler): Promise<LoadedPackage> {
+export async function loadPackage(packageUrl: string, onProgress?: PackageInstallProgressHandler, expected?: PackageRelease): Promise<LoadedPackage> {
     onProgress?.({
         stage: "metadata",
         progress: 0
@@ -389,6 +389,10 @@ export async function loadPackage(packageUrl: string, onProgress?: PackageInstal
     }
 
     const metadata = parsePackageMetadata(await metadataResponse.json());
+    if (expected && (metadata.name !== expected.name || metadata.version !== expected.version ||
+        metadata.archive.sha256 !== expected.archiveSha256)) {
+        throw new Error(`The catalog entry for ${expected.name} changed. Check for updates and try again.`);
+    }
     const signature = await verifyPackageSignature(metadata);
     if (metadata.signature && !signature.valid) {
         throw new Error(`Package signature verification failed: ${signature.status}`);
@@ -401,6 +405,9 @@ export async function loadPackage(packageUrl: string, onProgress?: PackageInstal
     });
 
     const policy = evaluatePackagePolicy(metadata, signature);
+    if (expected && policy.type !== expected.packageType) {
+        throw new Error(`Unexpected package type for ${expected.name}`);
+    }
     const archiveUrl = new URL(metadata.archive.file, new URL(packageUrl, location.href));
     const archiveResponse = await fetch(archiveUrl, { cache: "no-store" });
     if (!archiveResponse.ok) {

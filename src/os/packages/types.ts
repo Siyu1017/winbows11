@@ -95,6 +95,14 @@ export interface PackageRegistryEntry {
 export interface PackageRegistryData {
     schemaVersion: 1;
     packages: Record<string, PackageRegistryEntry>;
+    removedSystemPackages?: string[];
+}
+
+export interface PackageRelease {
+    name: string;
+    version: string;
+    archiveSha256: string;
+    packageType: PackageType;
 }
 
 export interface PackageRegistration {

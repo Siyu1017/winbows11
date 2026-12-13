@@ -2,6 +2,7 @@ export const PACKAGE_SCHEMA_VERSION = 1;
 export const PACKAGE_INDEX_SCHEMA_VERSION = 1;
 
 export const SYSTEM_PACKAGE_PREFIX = "Microhard.Winbows.";
+export const STORE_PACKAGE_NAME = "Microhard.Winbows.MicrohardStore";
 
 export const PACKAGE_NAME_RE = /^[A-Za-z][A-Za-z0-9_-]*(?:\.[A-Za-z][A-Za-z0-9_-]*){0,2}$/;
 export const VERSION_RE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;

@@ -1,7 +1,7 @@
 import { viewport } from '../../../os/ui/viewport.js';
 import './contextMenu.css';
 
-var icons = {
+const icons = {
     "global-nav-button": "e700",
     "wifi": "e701",
     "bluetooth": "e702",
@@ -1415,10 +1415,9 @@ var icons = {
  * @returns 
  */
 function contextMenu(items, config = {}) {
-    var container = document.createElement('div');
-    var createdContainer = false;
-    var items = items;
-    var listeners = {};
+    let createdContainer = false;
+    const container = document.createElement('div');
+    const listeners = {};
     container.className = 'winui-contextmenu-container';
 
     function triggerEvent(event, detail) {
@@ -1428,15 +1427,15 @@ function contextMenu(items, config = {}) {
     }
 
     function generateMenu(target, items, config) {
-        var menuLayer = document.createElement('div');
-        var menuList = document.createElement('div');
+        const menuLayer = document.createElement('div');
+        const menuList = document.createElement('div');
         menuLayer.className = 'winui-contextmenu-menu-layer';
         menuList.className = 'winui-contextmenu-menu';
         target.appendChild(menuLayer);
         menuLayer.appendChild(menuList);
 
         items.forEach(item => {
-            var itemElement = document.createElement('div');
+            const itemElement = document.createElement('div');
             itemElement.className = 'winui-contextmenu-menu-item';
             menuList.appendChild(itemElement);
 
@@ -1444,10 +1443,10 @@ function contextMenu(items, config = {}) {
                 return itemElement.className = 'winui-contextmenu-menu-separator';
             }
 
-            var itemIcon = document.createElement('div');
-            var itemText = document.createElement('div');
-            var itemExpand = document.createElement('div');
-            var itemSubmenu = document.createElement('div');
+            const itemIcon = document.createElement('div');
+            const itemText = document.createElement('div');
+            const itemExpand = document.createElement('div');
+            const itemSubmenu = document.createElement('div');
             var submenu = null;
             var created = false;
             var focused = false;
@@ -1526,7 +1525,7 @@ function contextMenu(items, config = {}) {
                 } else {
                     item.action();
                     triggerEvent('select', {
-                        
+
                     })
                     close();
                 }

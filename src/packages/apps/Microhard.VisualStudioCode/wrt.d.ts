@@ -398,6 +398,43 @@ interface CommandConfig {
 }
 
 declare namespace System {
+    namespace pins {
+        type Target = 'taskbar' | 'start';
+        function isPinned(packageName: string, target: Target): boolean;
+        function pin(packageName: string, target: Target): void;
+        function unpin(packageName: string, target: Target): void;
+    }
+
+    namespace store {
+        interface App {
+            name: string;
+            displayName: string;
+            packageType: 'system' | 'application' | null;
+            iconUrl: string | null;
+            installedVersion: string | null;
+            availableVersion: string | null;
+            updateAvailable: boolean;
+            canOpen: boolean;
+            canOpenFolder: boolean;
+            canUninstall: boolean;
+        }
+
+        interface Progress {
+            stage: 'metadata' | 'download' | 'verify' | 'extract' | 'write' | 'commit' | 'complete';
+            progress: number;
+            packageName?: string;
+            detail?: string;
+        }
+
+        /** Revoke blob icon URLs when they are no longer displayed. */
+        function list(): Promise<{ apps: App[]; catalogError: string | null }>;
+        function install(name: string, onProgress?: (progress: Progress) => void): Promise<void>;
+        function update(name: string, onProgress?: (progress: Progress) => void): Promise<void>;
+        function uninstall(name: string): Promise<void>;
+        function open(name: string): Promise<void>;
+        function openFolder(name: string): Promise<void>;
+    }
+
     namespace storage {
         type VolumeInfo = {
             id: string; mountPath: string; label: string; storeName: string;

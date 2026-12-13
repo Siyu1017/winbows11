@@ -15,6 +15,9 @@ import fileViewers from "./fileViewer.js";
 import fileIcons from "./fileIcon.js";
 import { loading, winbowsIcon } from "../ui/viewport.js";
 import { createApplicationCatalogAPI } from "../packages/applicationCatalog.ts";
+import { createPackageStoreAPI } from "../packages/packageStore.ts";
+import { createAppPins } from "../explorer/appPins.ts";
+import { STORE_PACKAGE_NAME } from "../../shared/packages/constants.js";
 import path from "../fs/path.ts"
 import { Link } from "./link/index.ts";
 
@@ -55,6 +58,12 @@ async function init() {
     const wrtApplicationCatalog = pickMethods(ApplicationCatalog, ['refresh'])
 
     System.applications = createApplicationCatalogAPI(applicationCatalog);
+    System.store = createPackageStoreAPI(fs, PackageManager, applicationCatalog, (name, argv) => System.shell.launchPackage(name, argv));
+    const appPins = createAppPins(applicationCatalog, localStorage, () =>
+        ModuleManager.get('IconManager')?.getAppOrder() ?? []
+    );
+    ModuleManager.register('AppPins', appPins, 'original');
+    System.pins = appPins.api;
     System.commandRegistry = commandRegistry;
     System.WinUI = WinUI;
     System.WApplication = '';
@@ -112,6 +121,17 @@ async function init() {
         })
     }
     setupShell();
+    commandRegistry.register('store', {
+        description: 'Opens Microhard Store, reinstalling it if needed.',
+        usage: 'store',
+        options: {},
+        category: 'built-in',
+        literalArguments: true,
+        handler: async ({ args }, shell) => {
+            if (!await PackageManager.has(STORE_PACKAGE_NAME)) await System.store.install(STORE_PACKAGE_NAME);
+            return shell.launchPackage(STORE_PACKAGE_NAME, args);
+        }
+    });
     timer.mark('System process');
 
     ModuleManager.register('System', System, 'original');

@@ -661,10 +661,7 @@ async function init(wrt) {
                             };
                         } else if (type === 'shortcut' && await Link.isLink(path)) {
                             detail = await Link.open(path);
-                            const blob = new Blob([await fs.readFile(detail.icon.path)]);
-                            detail.icon = URL.createObjectURL(blob);
-                            console.log(detail)
-                            // detail = JSON.parse(await content.text());
+                            detail.icon = detail.icon?.path ? await createFileURL(fs, detail.icon.path).catch(() => fallbackImage) : fallbackImage;
                         } else {
                             detail = {
                                 name: name,

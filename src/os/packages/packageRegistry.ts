@@ -1,7 +1,8 @@
 import path from "../fs/path";
 import type { NodeFS } from "../fs/nodeFs";
-import type { InstalledPackage, PackageRegistration, PackageRegistryData, PackageRegistryEntry } from "./types";
+import type { PackageRegistration, PackageRegistryData, PackageRegistryEntry } from "./types";
 import { randomUUID } from "../../shared/crypto/random";
+import { PACKAGE_NAME_RE } from "../../shared/packages/constants";
 
 const REGISTRY_PATH = "C:/Winbows/System/Packages/registry.json";
 const REGISTRY_SCHEMA_VERSION = 1;
@@ -53,6 +54,11 @@ function validateRegistry(value: unknown): asserts value is PackageRegistryData 
 
     for (const [name, entry] of Object.entries(value.packages)) {
         validateRegistryEntry(name, entry);
+    }
+
+    if (value.removedSystemPackages !== undefined && (!Array.isArray(value.removedSystemPackages) ||
+        value.removedSystemPackages.some(name => typeof name !== "string" || !PACKAGE_NAME_RE.test(name)))) {
+        throw new Error("Invalid removed system packages in package registry");
     }
 }
 
@@ -177,13 +183,16 @@ export class PackageRegistry {
             };
 
             this.data.packages[pkg.name] = entry;
+            if (this.data.removedSystemPackages?.includes(pkg.name)) {
+                this.data.removedSystemPackages = this.data.removedSystemPackages.filter(name => name !== pkg.name);
+            }
             await this.save();
 
             return cloneEntry(entry);
         });
     }
 
-    async unregister(name: string): Promise<boolean> {
+    async unregister(name: string, rememberSystemRemoval = false): Promise<boolean> {
         await this.load();
 
         return this.runMutation(async () => {
@@ -192,10 +201,20 @@ export class PackageRegistry {
             }
 
             delete this.data.packages[name];
+            if (rememberSystemRemoval) {
+                const removed = this.data.removedSystemPackages ??= [];
+                if (!removed.includes(name)) removed.push(name);
+            }
             await this.save();
 
             return true;
         });
+    }
+
+    async listRemovedSystemPackages(): Promise<string[]> {
+        await this.load();
+        await this.mutationTail;
+        return [...(this.data.removedSystemPackages ?? [])];
     }
 
     async get(name: string): Promise<PackageRegistryEntry | null> {

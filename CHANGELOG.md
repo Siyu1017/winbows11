@@ -4,11 +4,39 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+### Added
+
+- Added update checks, uninstall, launch, and open-folder actions to Microhard Store
+- Added taskbar and Start menu pinning and unpinning from the Store, with `System.store` and `System.pins` APIs for WRT apps
+- Added boot-time installation for a configured list of packages. Edge and Info are included by default
+
+### Changed
+
+- Updated Microhard Store to 1.1.0 with a redesigned library, app icons, and progress feedback for package operations
+- Added display names, package types, and icon URLs to the Store catalog and unified generation of the Store and system package indexes
+- Protected Microhard Store, File Explorer, and Command Prompt from removal and restored missing copies during boot. Boot also remembers which optional system apps were uninstalled
+- Saved taskbar pin order across reloads, migrated existing layouts, and removed Edge from the default taskbar pins
+
+### Improved
+
+- Verified package downloads against the catalog and serialized operations on the same package, with rollback if the registry write fails
+
+### Fixed
+
+- Fixed taskbar icons staying partially transparent or shifting the centered row during startup
+- Fixed running app icons moving to the end of the taskbar when pinned
+- Fixed Microhard Store failing to reopen after an update by waiting for the previous processes to exit
+
+### Removed
+
+- Removed bundled Fluent icon fonts and switched icon glyphs to the host's Segoe Fluent Icons font
+- Removed the legacy WinUI selection script and an obsolete Settings test page
+
 ## v1.1.0-beta.7 (2026-12-12)
 
 ### Added
 
-- Added **FPS Meter** as an installable package (`Microhard.FPSMeter`).
+- Added **FPS Meter** as an installable package (`Microhard.FPSMeter`)
 - Added shell input and stderr redirection (`<`, `2>`, and `2>>`) and the `&` command separator
 - Added regression coverage for command parsing, shell execution, and WRT standard streams
 - Added WRT type declarations for the `child_process` module and missing process, terminal, and shell APIs

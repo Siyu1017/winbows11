@@ -13,6 +13,7 @@ export interface ApplicationInfo {
     entryPath: string;
     icon: string;
     iconPath: string;
+    archiveSha256: string;
     commands: string[];
     protocols: string[];
     trusted: boolean;
@@ -22,10 +23,22 @@ export class ApplicationCatalog {
     private applications = new Map<string, ApplicationInfo>();
     private commands = new Map<string, ApplicationInfo[]>();
     private protocols = new Map<string, ApplicationInfo[]>();
+    private refreshTail: Promise<void> = Promise.resolve();
+    private readonly listeners = new Set<() => void>();
 
     constructor(private readonly packageManager: PackageManager) { }
 
-    async refresh(): Promise<void> {
+    refresh(): Promise<void> {
+        const refresh = this.refreshTail.catch(() => {}).then(() => this.rebuild());
+        this.refreshTail = refresh;
+        return refresh;
+    }
+
+    onChange(listener: () => void): void {
+        this.listeners.add(listener);
+    }
+
+    private async rebuild(): Promise<void> {
         const applications = new Map<string, ApplicationInfo>();
         const commands = new Map<string, ApplicationInfo[]>();
         const protocols = new Map<string, ApplicationInfo[]>();
@@ -51,6 +64,7 @@ export class ApplicationCatalog {
                 entryPath: reader.resolve(metadata.entry),
                 icon: metadata.icon,
                 iconPath: reader.resolve(metadata.icon),
+                archiveSha256: metadata.archive.sha256,
                 commands: [...(metadata.commands ?? [])],
                 protocols: [...(metadata.protocols ?? [])],
                 trusted: reader.trusted
@@ -73,9 +87,15 @@ export class ApplicationCatalog {
             }
         }
 
+        const changed = this.applications.size !== applications.size || [...applications.values()].some(app =>
+            this.applications.get(app.packageName)?.archiveSha256 !== app.archiveSha256
+        );
         this.applications = applications;
         this.commands = commands;
         this.protocols = protocols;
+        if (changed) {
+            for (const listener of this.listeners) listener();
+        }
     }
 
     get(packageName: string): ApplicationInfo | null {

@@ -9,7 +9,7 @@ import { ZipArchive } from "archiver";
 import ignore from "ignore";
 import chokidar from "chokidar";
 import { signPackage } from "./packages/package-signing.js";
-import { PACKAGE_SCHEMA_VERSION, PACKAGE_INDEX_SCHEMA_VERSION, PACKAGE_NAME_RE, VERSION_RE, COMMAND_RE, PROTOCOL_RE, PACKAGE_TYPES } from "../src/shared/packages/constants.js";
+import { PACKAGE_SCHEMA_VERSION, PACKAGE_INDEX_SCHEMA_VERSION, PACKAGE_NAME_RE, VERSION_RE, COMMAND_RE, PROTOCOL_RE, PACKAGE_TYPES, SHA256_RE } from "../src/shared/packages/constants.js";
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const projectRoot = path.resolve(scriptDir, "..");
@@ -18,7 +18,7 @@ const systemAppsRoot = path.join(projectRoot, "src", "packages", "system-apps");
 const packageRoots = [appsRoot, systemAppsRoot];
 const outputRoot = path.join(projectRoot, "public", "packages");
 const systemPackageIndexPath = path.join(outputRoot, "system-packages.json");
-const packgeIndexPath = path.join(outputRoot, "packages.json");
+const packageIndexPath = path.join(outputRoot, "packages.json");
 const systemPrivateKeyPath = path.join(projectRoot, "keys", "winbows-system-private.pem");
 
 const SYSTEM_SIGNING_KEY_ID = "winbows-system-1";
@@ -307,6 +307,7 @@ async function createContentManifest(files) {
 async function writePackageIndex() {
     const packages = await discoverPackages();
     const entries = [];
+    const systemEntries = [];
 
     for (const pkg of packages) {
         const metadataPath = path.join(outputRoot, pkg.name, "package.json");
@@ -321,55 +322,32 @@ async function writePackageIndex() {
             throw new Error(`Invalid built package version: ${pkg.name}`);
         }
 
-        if (!/^[a-f0-9]{64}$/.test(metadata.archive?.sha256 ?? "")) {
+        if (!SHA256_RE.test(metadata.archive?.sha256 ?? "")) {
             throw new Error(`Invalid built package archive hash: ${pkg.name}`);
         }
 
-        entries.push({
+        const baseUrl = `/packages/${metadata.name}`;
+        const release = {
             name: metadata.name,
             version: metadata.version,
-            url: `/packages/${metadata.name}/package.json`,
+            url: `${baseUrl}/package.json`,
             archiveSha256: metadata.archive.sha256
+        };
+        const system = isSystemPackage(pkg.packageDir);
+        const iconPath = normalizePackagePath(metadata.icon).split("/").map(encodeURIComponent).join("/");
+        if (system) systemEntries.push(release);
+        entries.push({
+            ...release,
+            displayName: metadata.displayName,
+            packageType: system ? "system" : "application",
+            iconUrl: `${baseUrl}/${iconPath}`
         });
     }
 
-    entries.sort((a, b) => a.name.localeCompare(b.name));
-
-    await fsp.writeFile(packgeIndexPath, `${JSON.stringify({ schemaVersion: PACKAGE_INDEX_SCHEMA_VERSION, packages: entries })}\n`, "utf8");
-}
-
-async function writeSystemPackageIndex() {
-    const packages = (await discoverPackages()).filter(pkg => isSystemPackage(pkg.packageDir));
-    const entries = [];
-
-    for (const pkg of packages) {
-        const metadataPath = path.join(outputRoot, pkg.name, "package.json");
-        if (!await exists(metadataPath)) continue;
-
-        const metadata = JSON.parse(await fsp.readFile(metadataPath, "utf8"));
-        if (metadata.name !== pkg.name) {
-            throw new Error(`Built package name mismatch: ${pkg.name}`);
-        }
-
-        if (!VERSION_RE.test(metadata.version ?? "")) {
-            throw new Error(`Invalid built package version: ${pkg.name}`);
-        }
-
-        if (!/^[a-f0-9]{64}$/.test(metadata.archive?.sha256 ?? "")) {
-            throw new Error(`Invalid built package archive hash: ${pkg.name}`);
-        }
-
-        entries.push({
-            name: metadata.name,
-            version: metadata.version,
-            url: `/packages/${metadata.name}/package.json`,
-            archiveSha256: metadata.archive.sha256
-        });
-    }
-
-    entries.sort((a, b) => a.name.localeCompare(b.name));
-
-    await fsp.writeFile(systemPackageIndexPath, `${JSON.stringify({ schemaVersion: PACKAGE_INDEX_SCHEMA_VERSION, packages: entries })}\n`, "utf8");
+    await Promise.all([
+        fsp.writeFile(packageIndexPath, `${JSON.stringify({ schemaVersion: PACKAGE_INDEX_SCHEMA_VERSION, packages: entries })}\n`, "utf8"),
+        fsp.writeFile(systemPackageIndexPath, `${JSON.stringify({ schemaVersion: PACKAGE_INDEX_SCHEMA_VERSION, packages: systemEntries })}\n`, "utf8")
+    ]);
 }
 
 async function buildPackage(packageDir) {
@@ -467,9 +445,6 @@ async function watchPackage(packageDir) {
         building = true;
         try {
             const result = await buildPackage(packageDir);
-            if (isSystemPackage(packageDir)) {
-                await writeSystemPackageIndex();
-            }
             await writePackageIndex();
             console.log(`Rebuilt ${result.name}@${result.version} (${result.size} bytes)`);
         } catch (error) {
@@ -527,9 +502,6 @@ async function main() {
         const pkg = await findPackage(options.packageName);
         if (!pkg) throw new Error(`Package not found: ${options.packageName}`);
         const result = await buildPackage(pkg.packageDir);
-        if (isSystemPackage(pkg.packageDir)) {
-            await writeSystemPackageIndex();
-        }
         await writePackageIndex();
         console.log(`Built ${result.name}@${result.version} (${result.size} bytes)`);
         if (options.watch) {
@@ -559,7 +531,6 @@ async function main() {
         console.log(`Built ${result.name}@${result.version} (${result.size} bytes)`);
     }
 
-    await writeSystemPackageIndex();
     await writePackageIndex();
 
     console.log(`Packages written to ${relativeProjectPath(outputRoot)}`);

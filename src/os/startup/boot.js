@@ -8,6 +8,7 @@ import main from "../kernel/kernel.js";
 import Logger, { WinbowsDebugLog } from "../runtime/logger.js";
 import { PackageManager } from "../packages/packageManager.ts";
 import { provisionSystemPackages } from "../startup/systemPackageProvisioning.ts";
+import { installStartupPackages } from "./startupPackageInstallation.ts";
 import { WRTLauncher } from "../kernel/wrt/wrtLauncher.ts";
 import { ApplicationCatalog } from "../packages/applicationCatalog.ts";
 import { ensureSystemResources } from "../startup/systemResourceIntegrity.ts";
@@ -16,6 +17,8 @@ import raiseBSOD from "../errors/raiseBSOD.js";
 import { getJsonFromURL } from "../../shared/utils.ts";
 import SystemInformation from "../runtime/systemInformation.ts";
 import options from "../runtime/systemOptions.ts";
+
+const STARTUP_PACKAGES = ['Microhard.Winbows.Edge', 'Microhard.Winbows.Info'];
 
 async function boot() {
     ModuleManager.register('Logger', Logger, 'original');
@@ -99,6 +102,10 @@ async function boot() {
         loading.setProgress(baseProgress + (progress.completed / progress.total) * 35);
     });
     timer.mark('provision system packages');
+    await installStartupPackages(packageManager, STARTUP_PACKAGES, {
+        onStart: () => loading.textWithProgress('Installing startup apps…', 45),
+        warn: (message, error) => logger.warn(message, error)
+    });
     timer.groupEnd('Package Manager');
 
     const applicationCatalog = new ApplicationCatalog(packageManager);

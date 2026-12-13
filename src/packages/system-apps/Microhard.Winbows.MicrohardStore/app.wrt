@@ -30,7 +30,9 @@ app.on("ready", async () => {
         height: 600,
         title: process.title,
         theme: 'system',
-        mica: true
+        mica: true,
+        x: 'center',
+        y: 'center'
     });
 
     mainWindow.on("closed", () => {
