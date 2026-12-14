@@ -7,6 +7,7 @@ All notable changes to this project will be documented in this file.
 ### Fixed
 
 - Fixed tab separators appearing in the wrong places during and after tab reordering
+- Fixed floating taskbar panel placement by centering both panels above their buttons and keeping them within the screen. The sidebar now slides up from the bottom
 
 ## v1.1.0-beta.9 (2026-12-13)
 

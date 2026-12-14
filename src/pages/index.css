@@ -2031,12 +2031,23 @@ body {
     bottom: calc(var(--taskbar-height) + 1rem);
 }
 
-[data-taskbar-style="floating"] .control-panel-container {
+[data-taskbar-style="floating"] :is(.control-panel-container, .control-sidebar-container) {
+    --control-flyout-width: min(22.5rem, calc(100% - 1rem));
+    top: auto;
+    right: auto;
     bottom: calc(var(--taskbar-height) + 1rem);
+    left: clamp(.5rem, calc(var(--control-trigger-center, 100%) - var(--control-flyout-width) / 2), calc(100% - var(--control-flyout-width) - .5rem));
+    width: var(--control-flyout-width);
+    transform: translateY(calc(100% + var(--taskbar-height) + 2.5rem));
 }
 
-[data-taskbar-style="floating"] .control-sidebar {
-    height: calc(var(--viewport-height) - var(--taskbar-height) - 1.5rem);
+[data-taskbar-style="floating"] :is(.control-panel-container, .control-sidebar-container).active {
+    transform: translateY(0);
+}
+
+[data-taskbar-style="floating"] :is(.control-panel, .control-sidebar) {
+    width: 100%;
+    max-height: calc(var(--viewport-height) - var(--taskbar-height) - 1.5rem);
 }
 
 [data-taskbar-style="floating"] .taskbar-group {

@@ -14,6 +14,7 @@ export function ControlPanel(taskbarControls) {
     const WindowManager = ModuleManager.get('WindowManager');
     const System = ModuleManager.get('System');
     const downEvts = ["mousedown", "touchstart", "pointerdown"];
+    const { screenElement } = viewport;
 
     const controlPanelContainer = document.createElement('div');
     const controlSidebarContainer = document.createElement('div');
@@ -34,8 +35,8 @@ export function ControlPanel(taskbarControls) {
     taskbarControls.appendChild(controlPanelSummary);
     taskbarControls.appendChild(controlSidebarSummary);
     taskbarControls.appendChild(controlToggleDesktop);
-    viewport.screenElement.appendChild(controlPanelContainer);
-    viewport.screenElement.appendChild(controlSidebarContainer);
+    screenElement.appendChild(controlPanelContainer);
+    screenElement.appendChild(controlSidebarContainer);
     controlPanelContainer.appendChild(controlPanel);
     controlSidebarContainer.appendChild(controlSidebar);
 
@@ -350,6 +351,32 @@ export function ControlPanel(taskbarControls) {
         updateTime();
         updateDate();
     })();
+
+    function positionFloatingControls() {
+        if (document.body.dataset.taskbarStyle !== 'floating') return;
+
+        const screen = screenElement.getBoundingClientRect();
+        if (!screen.width) return;
+
+        // Convert rendered coordinates to CSS pixels for the scaled viewport as well.
+        const pixelsPerRenderedPixel = screenElement.clientWidth / screen.width;
+        const panelTrigger = controlPanelSummary.getBoundingClientRect();
+        const sidebarTrigger = controlSidebarSummary.getBoundingClientRect();
+
+        for (const [container, trigger] of [[controlPanelContainer, panelTrigger], [controlSidebarContainer, sidebarTrigger]]) {
+            const center = (trigger.left + trigger.width / 2 - screen.left) * pixelsPerRenderedPixel;
+            container.style.setProperty('--control-trigger-center', `${center}px`);
+        }
+    }
+
+    const layoutObserver = new ResizeObserver(positionFloatingControls);
+    layoutObserver.observe(screenElement);
+    layoutObserver.observe(taskbarControls.parentElement);
+    layoutObserver.observe(controlPanelSummary);
+    layoutObserver.observe(controlSidebarSummary);
+
+    const settingsObserver = new MutationObserver(positionFloatingControls);
+    settingsObserver.observe(document.body, { attributeFilter: ['data-taskbar-style', 'data-taskbar-align'] });
 
     timer.mark('Control Panel')
 
