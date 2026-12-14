@@ -26,7 +26,7 @@ const fallbackNextTick = createNextTick();
 
 export const defaultUser: UserContext = {
     username: 'Admin',
-    profile: 'C:/Users/Admin'
+    profile: 'C:/User'
 };
 
 export interface UserContext {

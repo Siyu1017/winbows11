@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+### Fixed
+
+- Fixed the default user profile path to match the existing filesystem layout (`C:/User`)
+
 ## v1.1.0-rc.1 (2026-12-14)
 
 ### Fixed
