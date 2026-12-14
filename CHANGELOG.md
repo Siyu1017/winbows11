@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+## v1.1.0-rc.2 (2026-12-14)
+
 ### Changed
 
 - Updated the README directory trees in all three languages to reflect the current `public/` layout
