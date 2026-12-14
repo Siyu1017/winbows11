@@ -1472,10 +1472,6 @@ ${this.animationData.stat.scaleY}
                 duration: 180,
                 easing: t => 1 - Math.pow(1 - t, 3)
             },
-            drag: {
-                duration: 0,
-                easing: () => 1
-            },
             instant: {
                 duration: 0,
                 easing: () => 1
@@ -1514,8 +1510,7 @@ ${this.animationData.stat.scaleY}
             return parseFloat(style.columnGap) || parseFloat(style.gap) || 0;
         }
 
-        // Calculate the target layout positions without changing DOM order.
-        function getLayoutPositions(visualOrder = order) {
+        function getLayoutPositions(layoutOrder) {
             const children = Array.from(tabStripTabs.children);
             const positions = new Map();
             if (!children.length) return positions;
@@ -1523,7 +1518,7 @@ ${this.animationData.stat.scaleY}
             const gap = getGap();
             let left = children[0].offsetLeft;
 
-            for (const id of visualOrder) {
+            for (const id of layoutOrder) {
                 const tab = tabs[id];
                 if (!tab) continue;
                 positions.set(id, left);
@@ -1541,14 +1536,30 @@ ${this.animationData.stat.scaleY}
             });
         }
 
-        function renderPositions(visualOrder = order, animate = true, excludeTab = null) {
-            const positions = getLayoutPositions(visualOrder);
+        function moveTabInStrip(tab, from, to) {
+            if (from === to) return;
 
-            for (const tab of Object.values(tabs)) {
-                if (tab === excludeTab) continue;
-                const targetLeft = positions.get(tab.id);
-                if (targetLeft === undefined) continue;
-                animateTab(tab, targetLeft - tab.tab.offsetLeft, animate);
+            const siblings = Array.from(tabStripTabs.children);
+            const previousOffsets = Object.values(tabs).map(item => [item, item.tab.offsetLeft]);
+
+            // Match the preview order for separator selectors while keeping pointer capture on the dragged tab.
+            if (from < to) {
+                for (const sibling of siblings.slice(from + 1, to + 1)) {
+                    tabStripTabs.insertBefore(sibling, tab.tab);
+                }
+            } else {
+                const nextSibling = tab.tab.nextSibling;
+                for (const sibling of siblings.slice(to, from)) {
+                    tabStripTabs.insertBefore(sibling, nextSibling);
+                }
+            }
+
+            // Rebase the transforms so the next animation starts from the displayed positions.
+            const shifts = previousOffsets.map(([item, left]) => [item, left - item.tab.offsetLeft]);
+            for (const [item, shift] of shifts) {
+                if (shift === 0) continue;
+                animateTab(item, item.animation.current.x + shift, false);
+                if (item !== tab) animateTab(item, 0);
             }
         }
 
@@ -1565,11 +1576,8 @@ ${this.animationData.stat.scaleY}
 
             tab.focus();
 
-            // Stop previous animations and normalize all tabs to the current visual order.
-            for (const item of Object.values(tabs)) item.animation.cancel();
-            renderPositions(order, false);
-
-            const startState = tab.animation.current;
+            // Settle any previous drag animations before measuring the next one.
+            for (const item of Object.values(tabs)) animateTab(item, 0, false);
 
             draggingTab = {
                 tab,
@@ -1577,9 +1585,7 @@ ${this.animationData.stat.scaleY}
                 startX: getPointerX(e),
                 originalPosition: index,
                 currentPosition: index,
-                originalOrder: order.slice(),
-                previewOrder: order.slice(),
-                startTransformX: startState.x
+                originalOrder: order.slice()
             };
 
             try {
@@ -1628,24 +1634,11 @@ ${this.animationData.stat.scaleY}
 
             target = Math.max(0, Math.min(remaining.length, target));
 
-            // The dragged tab follows the pointer immediately.
-            tab.animation.animate({
-                to: { x: state.startTransformX + deltaX },
-                profile: tabAnimationProfiles.drag
-            });
-
-            const previewOrder = remaining.slice();
-            previewOrder.splice(target, 0, tab.id);
-
-            const changed = previewOrder.some((id, i) => id !== state.previewOrder[i]);
-
+            moveTabInStrip(tab, state.currentPosition, target);
             state.currentPosition = target;
 
-            // Only animate the other tabs when the preview order actually changes.
-            if (changed) {
-                state.previewOrder = previewOrder;
-                renderPositions(previewOrder, true, tab);
-            }
+            // The dragged tab follows the pointer even when its layout position changes.
+            animateTab(tab, draggedLeft - tab.tab.offsetLeft, false);
         }
 
         function finishDrag(cancel = false) {
@@ -1655,6 +1648,8 @@ ${this.animationData.stat.scaleY}
             draggingTab = null;
 
             const tab = state.tab;
+            if (cancel) moveTabInStrip(tab, state.currentPosition, state.originalPosition);
+            animateTab(tab, 0);
 
             if (!cancel && tabs[tab.id] && state.currentPosition !== state.originalPosition) {
                 moveArrayItem(order, state.originalPosition, state.currentPosition);
@@ -1671,9 +1666,6 @@ ${this.animationData.stat.scaleY}
                     ...detail
                 });
             }
-
-            // Settle all tabs to the final visual order.
-            renderPositions(order, true);
         }
 
         function endDrag(e) {
@@ -1813,9 +1805,6 @@ ${this.animationData.stat.scaleY}
                 this.changeIcon(this.icon);
 
                 if (options.active !== false) this.focus();
-
-                // Initialize positions without animation.
-                renderPositions(order, false);
             }
 
             getContainer() {
@@ -1870,8 +1859,6 @@ ${this.animationData.stat.scaleY}
                     cleanup();
                     return closeBrowserWindow();
                 }
-
-                renderPositions(order, true);
 
                 const nextTab = order[index] || order[index - 1] || order[0];
                 if (nextTab) tabs[nextTab].focus();

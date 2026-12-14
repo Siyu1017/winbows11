@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+### Fixed
+
+- Fixed tab separators appearing in the wrong places during and after tab reordering
+
 ## v1.1.0-beta.9 (2026-12-13)
 
 ### Added
