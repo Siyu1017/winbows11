@@ -9,7 +9,7 @@ import ModuleManager from "../../moduleManager.js";
 import StartMenu from "./startMenu.js";
 import Taskview from "./taskview.js";
 
-export default async function IconManager({ taskbarIconsApps, taskbarIconsItems }) {
+export default async function IconManager({ taskbarIconsApps, taskbarIconsItems, resizeAppIcons }) {
     timer.group('Icon Manager');
 
     const fs = getSystemFS();
@@ -212,9 +212,8 @@ export default async function IconManager({ taskbarIconsApps, taskbarIconsItems 
     const appIcons = [];
     let initializingIcons = false;
 
-    function setIconGroupWidth(container, count) {
-        const width = count * ICON_SIZE + Math.max(count - 1, 0) * ICON_GAP;
-        container.style.width = `${width}px`;
+    function getIconGroupWidth(count) {
+        return `${count * ICON_SIZE + Math.max(count - 1, 0) * ICON_GAP}px`;
     }
 
     let selectedItem = null;
@@ -411,7 +410,7 @@ export default async function IconManager({ taskbarIconsApps, taskbarIconsItems 
                 })
                 taskbarIconsItems.appendChild(this.iconEl);
                 systemIcons.push(this);
-                if (!initializingIcons) setIconGroupWidth(taskbarIconsItems, systemIcons.length);
+                if (!initializingIcons) taskbarIconsItems.style.width = getIconGroupWidth(systemIcons.length);
                 return;
             } else {
                 this.iconEl.setAttribute('data-openable', true);
@@ -453,7 +452,7 @@ export default async function IconManager({ taskbarIconsApps, taskbarIconsItems 
                 taskbarIconsApps.appendChild(this.iconEl);
                 appIcons.splice(this.order, 0, this);
                 updateAppIconPositions();
-                if (!initializingIcons) setIconGroupWidth(taskbarIconsApps, appIcons.length);
+                if (!initializingIcons) resizeAppIcons(getIconGroupWidth(appIcons.length));
             }
 
             this.iconEl.addEventListener("pointerover", () => {
@@ -675,7 +674,7 @@ export default async function IconManager({ taskbarIconsApps, taskbarIconsItems 
             if (index !== -1) {
                 appIcons.splice(index, 1);
                 updateAppIconPositions();
-                if (!initializingIcons) setIconGroupWidth(taskbarIconsApps, appIcons.length);
+                if (!initializingIcons) resizeAppIcons(getIconGroupWidth(appIcons.length));
             }
             await this.iconAnimation.animate({
                 to: { x: this.position.x, y: this.position.y + ICON_SIZE, opacity: 0 },
@@ -761,8 +760,8 @@ export default async function IconManager({ taskbarIconsApps, taskbarIconsItems 
 
         // Reserve the final space for each row of icons before they animate in.
         initializingIcons = true;
-        setIconGroupWidth(taskbarIconsItems, systemItems.length);
-        setIconGroupWidth(taskbarIconsApps, appNames.size);
+        taskbarIconsItems.style.width = getIconGroupWidth(systemItems.length);
+        taskbarIconsApps.style.width = getIconGroupWidth(appNames.size);
 
         try {
             for (const [key, config] of systemItems) {
@@ -783,8 +782,8 @@ export default async function IconManager({ taskbarIconsApps, taskbarIconsItems 
             await refreshPinnedIcons();
         } finally {
             initializingIcons = false;
-            setIconGroupWidth(taskbarIconsItems, systemIcons.length);
-            setIconGroupWidth(taskbarIconsApps, appIcons.length);
+            taskbarIconsItems.style.width = getIconGroupWidth(systemIcons.length);
+            taskbarIconsApps.style.width = getIconGroupWidth(appIcons.length);
         }
     }
 

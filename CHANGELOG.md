@@ -8,6 +8,7 @@ All notable changes to this project will be documented in this file.
 
 - Fixed tab separators appearing in the wrong places during and after tab reordering
 - Fixed floating taskbar panel placement by centering both panels above their buttons and keeping them within the screen. The sidebar now slides up from the bottom
+- Fixed floating taskbar stutter when opening or closing unpinned apps. The taskbar now expands and contracts smoothly with a single width update
 
 ## v1.1.0-beta.9 (2026-12-13)
 

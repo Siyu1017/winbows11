@@ -358,13 +358,14 @@ export function ControlPanel(taskbarControls) {
         const screen = screenElement.getBoundingClientRect();
         if (!screen.width) return;
 
-        // Convert rendered coordinates to CSS pixels for the scaled viewport as well.
+        // Use layout coordinates while the controls are translating over their new positions.
         const pixelsPerRenderedPixel = screenElement.clientWidth / screen.width;
+        const controlsOffset = parseFloat(getComputedStyle(taskbarControls).translate) || 0;
         const panelTrigger = controlPanelSummary.getBoundingClientRect();
         const sidebarTrigger = controlSidebarSummary.getBoundingClientRect();
 
         for (const [container, trigger] of [[controlPanelContainer, panelTrigger], [controlSidebarContainer, sidebarTrigger]]) {
-            const center = (trigger.left + trigger.width / 2 - screen.left) * pixelsPerRenderedPixel;
+            const center = (trigger.left + trigger.width / 2 - screen.left) * pixelsPerRenderedPixel - controlsOffset;
             container.style.setProperty('--control-trigger-center', `${center}px`);
         }
     }
@@ -380,5 +381,5 @@ export function ControlPanel(taskbarControls) {
 
     timer.mark('Control Panel')
 
-    return { panel: controlPanelContainer, sidebar: controlSidebarContainer }
+    return { panel: controlPanelContainer, sidebar: controlSidebarContainer, positionFloatingControls }
 }
