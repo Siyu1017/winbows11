@@ -143,7 +143,24 @@ async function Taskbar() {
         }
     }
 
-    const resizeSettingsObserver = new MutationObserver(cancelResizeAnimation);
+    let wasFloating = document.body.dataset.taskbarStyle === 'floating';
+    let restoreStyleTransitions;
+    const resizeSettingsObserver = new MutationObserver(() => {
+        cancelResizeAnimation();
+
+        const isFloating = document.body.dataset.taskbarStyle === 'floating';
+        if (wasFloating === isFloating) return;
+        wasFloating = isFloating;
+
+        cancelAnimationFrame(restoreStyleTransitions);
+        screenElement.classList.add('taskbar-style-switching');
+        // Let the new layout and hidden flyout positions render before restoring transitions.
+        restoreStyleTransitions = requestAnimationFrame(() => {
+            restoreStyleTransitions = requestAnimationFrame(() => {
+                screenElement.classList.remove('taskbar-style-switching');
+            });
+        });
+    });
     resizeSettingsObserver.observe(document.body, { attributeFilter: ['data-taskbar-style', 'data-taskbar-align'] });
     reduceMotion.addEventListener('change', cancelResizeAnimation);
 

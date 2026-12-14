@@ -2078,6 +2078,10 @@ body {
     box-shadow: rgb(255, 255, 255, .1) 0 0 0px 1px;
 }
 
+.taskbar-style-switching :is(.taskbar-group, .taskbar-icons-items, .taskbar-icons-apps, .control-panel-container, .control-sidebar-container) {
+    transition: none;
+}
+
 .migrate-progress {
     display: flex;
     width: inherit;
