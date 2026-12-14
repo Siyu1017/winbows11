@@ -4,11 +4,19 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+### Changed
+
+- Updated the README directory trees in all three languages to reflect the current `public/` layout
+
 ### Fixed
 
 - Fixed the default user profile path to match the existing filesystem layout (`C:/User`)
 
 ## v1.1.0-rc.1 (2026-12-14)
+
+### Changed
+
+- Expanded the Info app's feature overview to cover taskbar styles and alignment, Microhard Store, File Explorer tabs, window management, and WRT tools
 
 ### Fixed
 

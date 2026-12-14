@@ -317,7 +317,6 @@ winbows11
 │  │  ├─ images/          静态图片与截图
 │  │  ├─ scripts/         生成的 JavaScript
 │  │  └─ styles/          生成的样式表
-│  ├─ Program Files/      应用程序
 │  ├─ Winbows/            系统文件与内置应用程序
 │  └─ User/               默认用户文件系统
 │

@@ -319,7 +319,6 @@ winbows11
 │  │  ├─ images/          Static images and screenshots
 │  │  ├─ scripts/         Generated JavaScript
 │  │  └─ styles/          Generated stylesheets
-│  ├─ Program Files/      Applications
 │  ├─ Winbows/            System files and built-in applications
 │  └─ User/               Default user filesystem
 │
