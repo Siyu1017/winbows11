@@ -42,11 +42,24 @@ document.body.innerHTML = `<div style="width:100%;height:100%;display:flex;align
     margin-inline-end: 0px;
     padding-left: 1.5rem;
 ">
-<li style="margin: .5rem 0;">Manage files with File Explorer and a persistent virtual filesystem backed by IndexedDB.</li>
-<li style="margin: .5rem 0;">Browse, install, update, and remove signed application packages with Microhard Store.</li>
-<li style="margin: .5rem 0;">Run commands and WRT programs in Command Prompt, with pipelines and input, output, and error redirection.</li>
-<li style="margin: .5rem 0;">Arrange windows with snapping and Task View, and pin apps to the taskbar or Start menu.</li>
-<li style="margin: .5rem 0;">Build apps with WRT APIs and SDK examples, and inspect processes, storage, and network activity in Developer Tools.</li>
+<li style="margin: .5rem 0;">
+    <strong>Taskbar.</strong> Open Settings &rsaquo; Personalization &rsaquo; Taskbar to choose Default or Floating and align icons to the left or center. Drag app icons to reorder them.
+</li>
+<li style="margin: .5rem 0;">
+    <strong>Microhard Store.</strong> Browse and install signed apps. In the Library, launch, update, or uninstall apps, open their installation folders, and pin apps to the taskbar or Start menu.
+</li>
+<li style="margin: .5rem 0;">
+    <strong>File Explorer.</strong> Open folders in separate tabs and manage files that stay in your browser between sessions.
+</li>
+<li style="margin: .5rem 0;">
+    <strong>Desktop and windows.</strong> Change your wallpaper and theme in Settings, snap windows side by side, and switch between open apps with Task View.
+</li>
+<li style="margin: .5rem 0;">
+    <strong>Command Prompt.</strong> Run Shell commands and WRT programs, connect commands with pipelines, and redirect input, output, or errors.
+</li>
+<li style="margin: .5rem 0;">
+    <strong>WRT and Developer Tools.</strong> Build apps with WRT APIs and SDK examples, and inspect running processes, storage, and network activity.
+</li>
 </ul>
 				<div style="
     font-weight: 600;
@@ -73,12 +86,6 @@ document.body.innerHTML = `<div style="width:100%;height:100%;display:flex;align
 ">GitHub</a>.</div>
 			</div>
             </div>`;
-
-document.querySelectorAll('[data-action]').forEach(el => {
-    el.addEventListener('click', () => {
-        new ShellInstance().execCommand(el.getAttribute('data-action'))
-    })
-})
 
 var theme = System.theme.get()
 browserWindow.setTheme(theme);
