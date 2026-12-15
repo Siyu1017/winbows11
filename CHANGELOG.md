@@ -4,6 +4,50 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+## v1.1.0 (2026-12-15)
+
+This release brings together the changes from v1.1.0-beta.1 through v1.1.0-rc.2.
+
+### Added
+
+- Added Microhard Store for browsing, installing, updating, uninstalling, and launching apps. The Store can open an app's installation folder and pin or unpin apps on the taskbar and Start menu
+- Added signed application and system packages with Ed25519 verification against trusted keys. The application catalog resolves registered commands, URI protocols, and file associations
+- Added taskbar personalization with Default and Floating styles, left or center alignment, and drag-and-drop app icon reordering. Taskbar pin order is saved across reloads
+- Added Properties and Copy as path to File Explorer and desktop context menus, along with the WBLK binary shortcut format and APIs
+- Added Command Prompt as a system app, FPS Meter as an installable app, and a Network panel in Developer Tools
+- Added Shell pipelines, input and output redirection (`<`, `>`, `>>`, `2>`, and `2>>`), the `&` command separator, and `%NAME%` environment variable expansion
+- Added local HTML and popup window support to `BrowserWindow`, including `BrowserWindow.loadFile()`
+- Added GUI, CLI, and Rollup application templates, along with generated WRT declarations for the built-in VSCode editor
+
+### Changed
+
+- Replaced the legacy filesystem with a volume-aware virtual filesystem. The `C:` system volume exposes Node.js-like filesystem and `path` APIs, file handles, and filesystem events. Startup migrates files stored in the legacy format
+- Reworked the Winbows Runtime around kernel-managed processes, package-scoped module loading, per-user environments, and process-local standard streams. WRT supports process IDs and signals, TTY streams, and `child_process.spawn()`, `exec()`, `execFile()`, and `fork()`
+- Updated Command Prompt to run foreground programs through the shared Shell. Expanded built-in commands such as `dir`, `tree`, `find`, `findstr`, and `taskkill`, and added `/?` help
+- Migrated bundled applications to signed packages. Startup installs default apps such as Edge and Info, restores File Explorer, Command Prompt, and Microhard Store if missing, and remembers when optional system apps were uninstalled
+- Added a boot-time update check for Info, including rebuilt packages with the same version. If the update fails or times out, startup continues with the installed copy
+- Consolidated the site and kernel builds under Webpack, moved deployable output to `public/`, and made package archives reproducible
+
+### Improved
+
+- Improved File Explorer tab reordering and drive-root display, and shared navigation, selection, and layout between File Explorer and File Picker. File Picker now shows selected item names in its footer
+- Improved VFS filename validation, error reporting, integrity checks, and recovery. Concurrent appends are serialized to prevent lost writes
+- Improved package installation and update reliability by checking downloads against the catalog, serializing operations per package, and rolling back on registry write failure
+- Improved taskbar positioning, pinning, and transitions. Floating panels stay within the screen, and the taskbar resizes smoothly as unpinned apps open or close
+
+### Fixed
+
+- Fixed the default WRT user profile path to match the existing filesystem layout at `C:/User`
+- Fixed Shell exit status propagation through pipelines and conditional commands, duplicate error output, and `taskkill /pid` process termination
+- Fixed invalid desktop shortcut responses, font directory casing, and VSCode startup with malformed saved workspace state
+- Fixed an issue that prevented Microhard Store from reopening after an update
+- Fixed misplaced tab separators during and after tab reordering
+
+### Removed
+
+- Removed the legacy WRT runtime and standalone Command Prompt implementation after migrating bundled apps to the package runtime
+- Replaced bundled Fluent icon fonts with the shared system icon atlas and `WinUI.createIcon`
+
 ## v1.1.0-rc.2 (2026-12-14)
 
 ### Changed
