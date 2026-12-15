@@ -1,0 +1,2 @@
+//! $RTH={"type":"gui"}
+"use strict";module.exports=async function(){const{app:e,BrowserWindow:o}=WApplication;let r;process.title="File Explorer",e.on("ready",()=>{r=new o({mica:!0}),r.load("../dist/FileExplorer.js"),r.on("closed",()=>{r=null})});try{await e.executeAsync()}catch(e){console.error("App crashed:",e)}},await module.exports();

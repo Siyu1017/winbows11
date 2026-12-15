@@ -1,0 +1,2 @@
+//! $RTH={"type":"gui"}
+"use strict";module.exports=async function(){const{app:e,BrowserWindow:r}=WApplication,t=process.env?.entry||process.args.entry||"";if(!t)throw new Error("No entry specified");let s;process.title="Properties",e.on("ready",()=>{s=new r({width:420,height:600,x:"center",y:"center",fullscreenable:!1,resizable:!1,minimizable:!1,snappable:!1,title:"Properties",theme:"system"},{env:{entry:t}}),s.load("../dist/Properties.js"),s.on("closed",()=>{s=null})});try{await e.executeAsync()}catch(e){console.error("App crashed:",e)}},await module.exports();

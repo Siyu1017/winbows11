@@ -1,21 +1,22 @@
-import { IDBFS } from "../../../shared/fs.js";
+import { getSystemFS } from "../../fs/systemFs.ts";
+import { createFileURL } from "../../fs/fileUrl.ts";
 import WinUI from "../../../lib/winui/winui.js";
 import * as utils from "../../../shared/utils.ts";
 import ModuleManager from "../../moduleManager.js";
-import { viewport } from "../../core/viewport.js";
-import lockScreenObj from "../../core/lockScreen.js";
-import timer from "../../core/timer.js";
+import { viewport } from "../../ui/viewport.js";
+import lockScreenObj from "../../ui/lockScreen.js";
+import timer from "../../runtime/timer.js";
 // import i18n from "../../i18n/i18n.js";
 
 export default function StartMenu(icon) {
-    const fs = IDBFS('~EXPLORER');
+    const fs = getSystemFS();
     const downEvts = ["mousedown", "touchstart", "pointerdown"];
 
     const startMenuContainer = document.createElement('div');
     const startMenu = document.createElement('div');
     const startMenuInner = document.createElement('div');
     const startMenuSearch = document.createElement('div');
-    const startMenuSearchIcon = document.createElement('div');
+    const startMenuSearchIcon = WinUI.createIcon('search', '1rem');
     const startMenuSearchInput = document.createElement('input');
     const startMenuApps = document.createElement('div');
     const startMenuPinned = document.createElement('div');
@@ -26,7 +27,7 @@ export default function StartMenu(icon) {
     startMenu.className = 'start-menu';
     startMenuInner.className = 'start-menu-inner';
     startMenuSearch.className = 'start-menu-search';
-    startMenuSearchIcon.className = 'start-menu-search-icon';
+    startMenuSearchIcon.classList.add('start-menu-search-icon');
     startMenuSearchInput.className = 'start-menu-search-input';
     startMenuApps.className = 'start-menu-apps';
     startMenuPinned.className = 'start-menu-pinned';
@@ -60,7 +61,7 @@ export default function StartMenu(icon) {
     pinnedApps.className = 'start-menu-pinned-apps';
 
     pinnedTitle.innerHTML = 'Pinned';
-    pinnedExpand.innerHTML = 'All apps'
+    pinnedExpand.append('All apps', WinUI.createIcon('chevron-right', '.75rem'));
 
     startMenuPinned.appendChild(pinnedHeader);
     startMenuPinned.appendChild(pinnedAppsContainer)
@@ -80,8 +81,9 @@ export default function StartMenu(icon) {
     footerProfileAvatar.className = 'start-menu-footer-profile-avatar';
     footerProfileUsername.className = 'start-menu-footer-profile-username';
     footerPowerButton.className = 'start-menu-footer-power-button';
+    footerPowerButton.append(WinUI.createIcon('power-button', '1rem'));
 
-    fs.getFileURL('C:/Winbows/icons/user.png').then(url => {
+    createFileURL(fs, 'C:/Winbows/System32/icons/user.png').then(url => {
         footerProfileAvatar.style.backgroundImage = `url(${url})`;
     })
     footerProfileUsername.innerHTML = utils.replaceHTMLTags('Admin');
@@ -166,114 +168,61 @@ export default function StartMenu(icon) {
         })
     })
 
-    return (async () => {
-        // Start Menu
-        const System = ModuleManager.get('System');
-        const appRegistry = System.appRegistry;
-        /*
-        const pinnedList = [
-            {
-                name: 'File Explorer',
-                app: 'explorer'
-            }, {
-                name: 'Edge',
-                app: 'edge'
-            }, {
-                name: 'VSCode',
-                app: 'code'
-            }, {
-                name: 'Command',
-                app: 'cmd'
-            }, {
-                name: 'Info',
-                app: 'info'
-            }, {
-                name: 'Task Manager',
-                app: 'taskmgr'
-            }, {
-                name: 'Settings',
-                app: 'settings'
-            }
-        ];*/
+    const System = ModuleManager.get('System');
+    const appPins = ModuleManager.get('AppPins');
+    const pinnedLabels = {
+        'Microhard.Winbows.CommandPrompt': 'Command',
+        'Microhard.Winbows.Taskmgr': 'Task Manager'
+    };
+    const iconUrls = new Set();
 
-        const pinnedList = [
-            {
-                name: 'File Explorer',
-                app: 'explorer'
-            }, {
-                name: 'Edge',
-                app: 'edge'
-            }, {
-                name: 'VSCode',
-                app: 'code'
-            }, {
-                name: 'Command',
-                app: 'cmd'
-            }, {
-                name: 'Paint',
-                app: 'paint'
-            }, {
-                name: 'Info',
-                app: 'info'
-            }, {
-                name: 'Task Manager',
-                app: 'taskmgr'
-            }, {
-                name: 'FPS Meter',
-                app: 'fpsmeter'
-            }, {
-                name: 'Photos',
-                app: 'photos'
-            }, /*{
-                name: 'Edge BETA',
-                app: 'edgebeta'
-            }, */{
-                name: 'Network Listener',
-                app: 'network-listener'
-            }, {
-                name: 'JSON Viewer',
-                app: 'json-viewer'
-            }, {
-                name: 'Notepad',
-                app: 'notepad'
-            }, {
-                name: 'Settings',
-                app: 'settings'
-            }, {
-                name: 'Node.js',
-                app: 'node'
-            }
-        ];
+    function renderPinnedApps() {
+        pinnedApps.replaceChildren();
+        iconUrls.forEach(url => URL.revokeObjectURL(url));
+        iconUrls.clear();
 
-        pinnedList.forEach(pinned => {
-            const info = appRegistry.getInfo(pinned.app);
+        for (const app of appPins.list('start')) {
             const item = document.createElement('div');
             const itemIcon = document.createElement('div');
             const itemName = document.createElement('div');
 
             item.className = 'start-menu-pinned-app';
+            item.dataset.appId = app.packageName;
             itemIcon.className = 'start-menu-pinned-app-icon';
             itemName.className = 'start-menu-pinned-app-name';
+            itemName.textContent = pinnedLabels[app.packageName] ?? app.displayName;
 
-            itemName.innerHTML = utils.replaceHTMLTags(pinned.name);
-            fs.getFileURL(info.icon).then(url => {
-                itemIcon.style.backgroundImage = `url(${url})`;
-            })
-            item.addEventListener('click', (e) => {
-                icon.close();
-                System.shell.execCommand(`${pinned.app}`);
-            })
-
+            item.append(itemIcon, itemName);
             pinnedApps.appendChild(item);
-            item.appendChild(itemIcon);
-            item.appendChild(itemName);
-        })
 
-        timer.mark('Start Menu');
+            createFileURL(fs, app.iconPath).then(url => {
+                if (!item.isConnected) {
+                    URL.revokeObjectURL(url);
+                    return;
+                }
+                iconUrls.add(url);
+                itemIcon.style.backgroundImage = `url(${url})`;
+            }).catch(error => {
+                console.error(`Failed to load icon for ${app.packageName}`, error);
+            });
 
-        return {
-            open: showStart,
-            close: hideStart
+            item.addEventListener('click', async () => {
+                icon.close();
+                try {
+                    await System.shell.launchPackage(app.packageName);
+                } catch (error) {
+                    console.error(`Failed to launch ${app.packageName}`, error);
+                }
+            });
         }
-    })();
+    }
+
+    appPins.onChange('start', renderPinnedApps);
+    renderPinnedApps();
+    timer.mark('Start Menu');
+
+    return {
+        open: showStart,
+        close: hideStart
+    };
 }

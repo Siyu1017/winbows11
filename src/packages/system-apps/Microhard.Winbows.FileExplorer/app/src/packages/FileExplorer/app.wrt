@@ -1,0 +1,26 @@
+async function main() {
+    const { app, BrowserWindow } = WApplication;
+
+    let mainWindow;
+
+    process.title = 'File Explorer';
+
+    app.on('ready', () => {
+        mainWindow = new BrowserWindow({
+            mica: true
+        });
+        mainWindow.load('../dist/FileExplorer.js');
+
+        mainWindow.on('closed', () => {
+            mainWindow = null;
+        });
+    })
+
+    try {
+        await app.executeAsync();
+    } catch (err) {
+        console.error('App crashed:', err);
+    }
+}
+
+export default main;

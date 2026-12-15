@@ -1,0 +1,13 @@
+//! $RTH={"type":"cli"}
+
+const packageName = 'Microhard.Winbows.MicrohardStore';
+const processes = Array.from(System.tasklist.list(), id => System.tasklist.get(id))
+    .filter(task => task?.packageName === packageName && task.process.pid !== process.pid)
+    .map(task => task.process);
+
+// Listen before requesting exits because closing the app can also close its windows.
+const exits = processes.map(p => new Promise(resolve => p.once('exit', resolve)));
+await Promise.all([...exits, ...processes.map(p => p.exit())]);
+await System.shell.execCommand('store');
+
+await process.exit(0);

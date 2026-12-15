@@ -1,4 +1,4 @@
-import { fsUtils } from "../../shared/fs.js";
+import fsUtils from "../fs/path.ts";
 
 const fileViewers = {
     // Deprecated Method : fileViewers.viewers
@@ -71,7 +71,7 @@ const fileViewers = {
         },
         'notepad': {
             name: 'Notepad',
-            script: 'C:/Program Files/Notepad/app.wrt',
+            script: 'C:/Winbows/SystemApps/Microhard.Winbows.Notepad/app.wrt',
             accepts: ['*']
         }
     },

@@ -1,16 +1,34 @@
 import WinUI from "../../../lib/winui/winui.js";
 import * as utils from "../../../shared/utils.ts";
-import { IDBFS } from "../../../shared/fs.js";
+import { getSystemFS } from "../../fs/systemFs.ts";
+import { createFileURL } from "../../fs/fileUrl.ts";
 import { EventEmitter } from "../../../shared/utils.ts";
-import { viewport } from "../../core/viewport.js";
-import appRegistry from "../appRegistry.js";
-import { fallbackImage } from "../../core/fallback.js";
-import crashHandler from "../../core/crashHandler.js";
+import { AnimationEngine, cubicBezier } from "../../../shared/animationEngine.js";
+import { viewport } from "../../ui/viewport.js";
+import { adoptSystemIconStyles } from "../../ui/icons/index.ts";
+import { DEFAULT_APP_ICON } from "../appIdentity.js";
+import { fallbackImage } from "../../ui/fallbackImage.js";
+import raiseBSOD from "../../errors/raiseBSOD.js";
 import ModuleManager from "../../moduleManager.js";
 import WindowManager from "./windowManager.js";
+import { defaultStyleDataURL } from "./styles.js";
 // import i18n from "../../i18n/i18n.js";
 
-const fs = IDBFS("~SYSTEM");
+const fs = getSystemFS();
+
+function setVFSBackgroundImage(element, source) {
+    if (!source) return;
+    if (!/^C:\//i.test(source)) {
+        element.style.backgroundImage = `url(${source})`;
+        return;
+    }
+    createFileURL(fs, source)
+        .then(url => { element.style.backgroundImage = `url(${url})`; })
+        .catch(error => {
+            console.error(error);
+            element.style.backgroundImage = `url(${fallbackImage})`;
+        });
+}
 const { appWrapper, screenElement } = viewport;
 const snapMargin = 12;
 
@@ -21,85 +39,67 @@ const snapPreview = document.createElement('div');
 snapPreview.className = 'browser-window-snap-preview';
 appWrapper.appendChild(snapPreview);
 
-function cubicBezier(p1x, p1y, p2x, p2y) {
-    return function (t) {
-        const cx = 3 * p1x;
-        const bx = 3 * (p2x - p1x) - cx;
-        const ax = 1 - cx - bx;
-
-        const cy = 3 * p1y;
-        const by = 3 * (p2y - p1y) - cy;
-        const ay = 1 - cy - by;
-
-        const x = ((ax * t + bx) * t + cx) * t;
-        const y = ((ay * t + by) * t + cy) * t;
-
-        return y;
-    };
-}
-
-function derivative(f, epsilon = 1e-5) {
-    return t => (f(t + epsilon) - f(t)) / epsilon;
-}
-
-function invertEasingNewton(easeFn, derivativeFn, value, guess = 0.5, iterations = 5) {
-    let t = guess;
-    if (!derivativeFn) {
-        derivativeFn = derivative(easeFn);
-    }
-    for (let i = 0; i < iterations; i++) {
-        const y = easeFn(t) - value;
-        const dy = derivativeFn(t);
-        t -= y / dy;
-        if (t < 0) t = 0;
-        if (t > 1) t = 1;
-    }
-    return t;
-}
-
 const events = {
     "start": ["mousedown", "touchstart", "pointerdown"],
     "move": ["mousemove", "touchmove", "pointermove"],
     "end": ["mouseup", "touchend", "pointerup", "blur"]
 }
+
+class IconResolver {
+    static async resolve(source) {
+        if (!source) return null;
+
+        if (source.startsWith('blob:')) return source;
+        if (source.startsWith('data:')) return source;
+
+        return await createFileURL(fs, source);
+    }
+}
+
+// The old easing implementation evaluated the Y bezier directly at time t.
+// x1 = 1/3 and x2 = 2/3 make a CSS bezier's X curve linear, preserving that
+// visual timing while using the standards-compliant cubicBezier helper.
+const legacyProfileX1 = 1 / 3;
+const legacyProfileX2 = 2 / 3;
+
 const animateProfiles = {
     'window-show': {
-        func: cubicBezier(.04, .73, .16, 1),
+        func: cubicBezier(legacyProfileX1, .73, legacyProfileX2, 1),
         duration: 150,
         base: 150
     },
     'window-hide': {
-        func: cubicBezier(.77, -0.02, .98, .59),
+        func: cubicBezier(legacyProfileX1, -0.02, legacyProfileX2, .59),
         duration: 150,
         base: 150
     },
     'window-open': {
-        func: cubicBezier(.42, 0, .58, 1),
+        func: cubicBezier(legacyProfileX1, 0, legacyProfileX2, 1),
         duration: 100,
         base: 100
     },
     'window-close': {
-        func: cubicBezier(.42, 0, .58, 1),
+        func: cubicBezier(legacyProfileX1, 0, legacyProfileX2, 1),
         duration: 100,
         base: 100
     },
     'taskview-in': {
-        func: cubicBezier(0, .87, .21, 1),
+        func: cubicBezier(legacyProfileX1, .87, legacyProfileX2, 1),
         duration: 200,
         base: 200
     },
     'taskview-out': {
-        func: cubicBezier(.37, 1.03, 1, 1),
+        func: cubicBezier(legacyProfileX1, 1.03, legacyProfileX2, 1),
         duration: 150,
         base: 150
     },
     'window-maximize': {
-        func: cubicBezier(.8, .01, .28, .99),
+        func: cubicBezier(legacyProfileX1, .01, legacyProfileX2, .99),
         duration: 200,
         base: 200
     },
     'window-unmaximize': {
-        func: cubicBezier(.8, .01, .28, .99),
+        func: cubicBezier(legacyProfileX1, .01, legacyProfileX2, .99),
         duration: 200,
         base: 200
     },
@@ -111,30 +111,11 @@ const animateProfiles = {
 };
 
 const icons = {
-    close: 'C:/Winbows/icons/controls/close.png',
-    minimize: 'C:/Winbows/icons/controls/minimize.png',
-    maxmin: 'C:/Winbows/icons/controls/maxmin.png',
-    maximize: 'C:/Winbows/icons/controls/maximize.png'
+    close: 'C:/Winbows/System32/icons/controls/close.png',
+    minimize: 'C:/Winbows/System32/icons/controls/minimize.png',
+    maxmin: 'C:/Winbows/System32/icons/controls/maxmin.png',
+    maximize: 'C:/Winbows/System32/icons/controls/maximize.png'
 };
-
-const iconKeys = Object.keys(icons)
-for (let i = 0; i < iconKeys.length; i++) {
-    const key = iconKeys[i];
-    try {
-        icons[key] = await fs.getFileURL(icons[key]);
-    } catch (e) {
-        icons[key] = fallbackImage;
-        console.error(e);
-    }
-}
-
-const defaultStyle = await (async () => {
-    try {
-        return await fs.getFileURL('C:/Winbows/System/styles/app.css');
-    } catch (e) {
-        crashHandler(e);
-    }
-})();
 
 const resizerConfig = {
     'browser-window-resizer-top': 'vertical',
@@ -287,6 +268,7 @@ export class BrowserWindow extends EventEmitter {
         // Status
         this.isMaximized = false;
         this.isMinimized = false;
+        this.isClosed = false;
         this.immovableElements = [];
         this.originalSnapSide = '';
         this.originalPosition = {};
@@ -304,6 +286,7 @@ export class BrowserWindow extends EventEmitter {
         this.resizerContainer = document.createElement('div');
         this.windowContent = document.createElement('div');
         this.shadowRoot = this.windowContent.attachShadow({ mode: 'open' });
+        adoptSystemIconStyles(this.shadowRoot);
 
         // Toolbar
         this.toolbarInfo = document.createElement('div');
@@ -335,6 +318,8 @@ export class BrowserWindow extends EventEmitter {
         this.mica = options.mica ?? false;
         this.showOnTop = options.showOnTop ?? false;
         this.theme = options.theme ?? 'light';
+        this.parentWindow = options.parentWindow ?? null;
+        this.modal = options.modal === true;
 
         this.minWidth = options.minWidth ?? 300;
         this.minHeight = options.minHeight ?? 180;
@@ -355,11 +340,21 @@ export class BrowserWindow extends EventEmitter {
         this.realX = this.x;
         this.realY = this.y;
 
-        this.icon = options.icon ?? appRegistry.getIcon('');
-        this.title = options.title ?? 'App';
-        this.type = options.type === 'sub-window' ? options.type : 'main-window';
+        this.icon = options.icon ?? DEFAULT_APP_ICON;   // deprecated
+        this.iconSource = options.icon ?? DEFAULT_APP_ICON;
+        this.iconUrl = null;
+        // Load icon image
+        IconResolver.resolve(this.iconSource).then(url => {
+            this.changeIcon(url);
+        }).catch(e => {
+            console.error(e);
+            this.changeIcon(fallbackImage);
+        });
 
-        if (this.type === 'sub-window') {
+        this.title = options.title ?? 'App';
+        this.type = ['sub-window', 'popup'].includes(options.type) ? options.type : 'main-window';
+
+        if (this.type === 'sub-window' || this.type === 'popup') {
             this.fullscreenable = false;
             this.maximizable = false;
             this.minimizable = false;
@@ -466,7 +461,7 @@ export class BrowserWindow extends EventEmitter {
         const style = document.createElement('link');
         style.rel = 'stylesheet';
         style.type = 'text/css';
-        style.href = defaultStyle;
+        style.href = defaultStyleDataURL;
         this.shadowRoot.appendChild(style);
 
         // Mica Effect
@@ -675,21 +670,10 @@ export class BrowserWindow extends EventEmitter {
         this.maximizeImage.className = 'window-toolbar-button-icon';
         this.closeImage.className = 'window-toolbar-button-icon';
 
-        // Load icon image
-        fs.getFileURL(this.icon)
-            .then(url => {
-                this.icon = url;
-                this.toolbarIcon.style.backgroundImage = `url(${url})`;
-            }).catch(e => {
-                console.error(e);
-                this.icon = fallbackImage;
-                this.toolbarIcon.style.backgroundImage = `url(${fallbackImage})`;
-            });
-
         this.toolbarTitle.innerHTML = utils.replaceHTMLTags(this.title);
-        this.minimizeImage.style.backgroundImage = `url(${icons.minimize})`;
-        this.maximizeImage.style.backgroundImage = `url(${icons.maxmin})`;
-        this.closeImage.style.backgroundImage = `url(${icons.close})`;
+        setVFSBackgroundImage(this.minimizeImage, icons.minimize);
+        setVFSBackgroundImage(this.maximizeImage, icons.maxmin);
+        setVFSBackgroundImage(this.closeImage, icons.close);
 
         this.minimizeButton.addEventListener('click', () => {
             this.minimize();
@@ -794,8 +778,15 @@ export class BrowserWindow extends EventEmitter {
         })
 
         this.container.addEventListener('pointerdown', (e) => {
+            const modal = WindowManager.getModal(this);
+            if (modal) {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                modal.focus();
+                return;
+            }
             this._emit('focus');
-        })
+        }, true)
 
         this.on('focus', this.focus);
         this.on('blur', this.blur);
@@ -835,12 +826,16 @@ export class BrowserWindow extends EventEmitter {
     }
 
     focus = () => {
+        if (this.isClosed) return;
         maxZIndex++;
         this.container.style.zIndex = maxZIndex;
         this.container.style.pointerEvents = 'all';
         this.container.style.visibility = 'visible';
         this.windowContent.style.pointerEvents = 'unset';
         this.container.classList.add('active');
+
+        const modal = WindowManager.getModal(this);
+        if (modal) modal.focus();
     }
 
     blur = () => {
@@ -850,69 +845,56 @@ export class BrowserWindow extends EventEmitter {
 
     animate = ({
         from,
-        to,
+        to = {},
         profile
     }) => {
-        if (profile) {
-            this.animationData.profile = animateProfiles[profile];
+        const now = Date.now();
+        const nextProfile = profile ? animateProfiles[profile] : this.animationData.profile;
+        if (!nextProfile) throw new Error(`Unknown animation profile: ${profile}`);
+
+        let x, y, scaleX, scaleY, opacity;
+        if (this.animationData.isRunning) {
+            // Capture the old animation before changing its profile or target.
+            const elapsed = now - this.animationData.from.ts;
+            const t = Math.min(Math.max(elapsed / this.animationData.profile.duration, 0), 1);
+            const p = this.animationData.profile.func(t);
+            x = this.animationData.from.x + (this.animationData.to.x - this.animationData.from.x) * p;
+            y = this.animationData.from.y + (this.animationData.to.y - this.animationData.from.y) * p;
+            scaleX = this.animationData.from.scaleX + (this.animationData.to.scaleX - this.animationData.from.scaleX) * p;
+            scaleY = this.animationData.from.scaleY + (this.animationData.to.scaleY - this.animationData.from.scaleY) * p;
+            opacity = this.animationData.from.opacity + (this.animationData.to.opacity - this.animationData.from.opacity) * p;
+        } else {
+            const style = getComputedStyle(this.container);
+            x = 0;
+            y = 0;
+            scaleX = 1;
+            scaleY = 1;
+            opacity = Number(style.opacity);
+
+            if (style.transform.startsWith("matrix(")) {
+                const transform = decompose2DMatrix(style.transform);
+                x = transform.translateX;
+                y = transform.translateY;
+                scaleX = transform.scaleX;
+                scaleY = transform.scaleY;
+            }
+        }
+
+        if (from) {
+            x = from.x ?? x;
+            y = from.y ?? y;
+            scaleX = from.scaleX ?? scaleX;
+            scaleY = from.scaleY ?? scaleY;
+            opacity = from.opacity ?? opacity;
         }
 
         Object.keys(to).forEach(CSSKey => {
             if (/[A-z]/gi.test(CSSKey[0])) {
                 this.animationData.to[CSSKey] = to[CSSKey];
             }
-        })
+        });
 
-        const cT = getComputedStyle(this.container).transform;
-        const cO = getComputedStyle(this.container).opacity;
-        let opacity = Number(cO);
-        let x = 0, y = 0, scaleX = 1, scaleY = 1;
-
-        if (cT.startsWith("matrix(")) {
-            const transform = decompose2DMatrix(cT);
-            x = transform.translateX;
-            y = transform.translateY;
-            scaleX = transform.scaleX;
-            scaleY = transform.scaleY;
-
-            // Handle interrupted animation
-            const originalT = this.animationData.stat.__t;
-            if (this.animationData.isRunning == true && originalT > 0 && originalT < 1) {
-                const originalX = this.animationData.stat.__x;
-                const currentFunc = this.animationData.profile.func;
-                const t = invertEasingNewton(currentFunc, derivative(currentFunc), originalX, originalT);
-                const duration = this.animationData.profile.duration;
-
-                this.animationData.stat.__t = t;
-                this.animationData.stat.__x = currentFunc(this.animationData.stat.__t);
-
-                // console.info('Animation interrupted, Original x:', originalX, ', Current x:', this.animationData.stat.__x, ', Original t:', originalT, ', Current t:', t);
-
-                this.animationData.from.x = this.animationData.stat.x;
-                this.animationData.from.y = this.animationData.stat.y;
-                this.animationData.from.scaleX = this.animationData.stat.scaleX;
-                this.animationData.from.scaleY = this.animationData.stat.scaleY;
-                this.animationData.from.opacity = this.animationData.stat.opacity;
-                this.animationData.from.ts = Date.now() - duration * this.animationData.stat.t;
-                this.animationData.to.ts = this.animationData.from.ts + duration;
-
-                if (this.animationData.isRunning == false) {
-                    this.animateRunner();
-                }
-                return;
-            }
-        }
-
-        if (from) {
-            x = from.x || x;
-            y = from.y || y;
-            scaleX = from.scaleX || scaleX;
-            scaleY = from.scaleY || scaleY;
-            opacity = from.opacity || opacity;
-        }
-
-        const now = Date.now();
-
+        this.animationData.profile = nextProfile;
         this.animationData.from.x = x;
         this.animationData.from.y = y;
         this.animationData.from.scaleX = scaleX;
@@ -920,6 +902,13 @@ export class BrowserWindow extends EventEmitter {
         this.animationData.from.opacity = opacity;
         this.animationData.from.ts = now;
         this.animationData.to.ts = now + this.animationData.profile.duration;
+        this.animationData.stat.__t = 0;
+        this.animationData.stat.__x = 0;
+        this.animationData.stat.x = x;
+        this.animationData.stat.y = y;
+        this.animationData.stat.scaleX = scaleX;
+        this.animationData.stat.scaleY = scaleY;
+        this.animationData.stat.opacity = opacity;
 
         if (this.animationData.isRunning == false) {
             this.animateRunner();
@@ -1015,7 +1004,7 @@ ${this.animationData.stat.scaleY}
                 this.browserWindow.window.style.borderRadius = 'revert-layer';
                 this.micaContainer.style.borderRadius = 'revert-layer';
 
-                this.maximizeImage.style.backgroundImage = `url(${icons.maxmin})`;
+                setVFSBackgroundImage(this.maximizeImage, icons.maxmin);
                 this.isMaximized = false;
                 this.originalSnapSide = '';
             }
@@ -1309,7 +1298,7 @@ ${this.animationData.stat.scaleY}
 
         this.browserWindow.window.style.borderRadius = '0';
         this.micaContainer.style.borderRadius = '0';
-        this.maximizeImage.style.backgroundImage = `url(${icons.maximize})`;
+        setVFSBackgroundImage(this.maximizeImage, icons.maximize);
         this.updateMica();
     }
 
@@ -1354,11 +1343,13 @@ ${this.animationData.stat.scaleY}
 
         this.browserWindow.window.style.borderRadius = 'revert-layer';
         this.micaContainer.style.borderRadius = 'revert-layer';
-        this.maximizeImage.style.backgroundImage = `url(${icons.maxmin})`;
+        setVFSBackgroundImage(this.maximizeImage, icons.maxmin);
         this.updateMica();
     }
 
     close = () => {
+        if (this.isClosed) return;
+        this.isClosed = true;
         if (window.modes.debug == true) {
 
         }
@@ -1392,12 +1383,13 @@ ${this.animationData.stat.scaleY}
     }
 
     /**
-     * @param {string} url Blob URL
+     * @param {string} url Blob URL or Data URL
      * @returns 
      */
     changeIcon = (url = '') => {
-        if (!url) return;
-        this.icon = url;
+        if (!url || typeof url !== 'string') return;
+        if (!url.startsWith('blob:') && !url.startsWith('data:')) return;
+        this.iconUrl = url;
         this.toolbarIcon.style.backgroundImage = `url(${url})`;
         this._emit('change:icon', {
             value: url
@@ -1446,9 +1438,7 @@ ${this.animationData.stat.scaleY}
         this.on(event, listener);
     }
 
-    useTabview = (options = {
-        icon: true
-    }) => {
+    useTabview = (options = { icon: true }) => {
         const tabview = document.createElement('div');
         const tabStrip = document.createElement('div');
         const tabStripTabs = document.createElement('div');
@@ -1462,74 +1452,289 @@ ${this.animationData.stat.scaleY}
         tabStripCreateButton.className = 'tabview-tabstrip-create-button';
 
         this.browserWindow.content.appendChild(tabview);
-        if (options.icon == false) {
+        if (options.icon === false) {
             this.browserWindow.toolbar.replaceChild(tabStrip, this.toolbarInfo);
         } else {
             this.toolbarInfo.replaceChild(tabStrip, this.toolbarTitle);
         }
+
         tabStrip.appendChild(tabStripTabs);
         tabStrip.appendChild(tabStripCreate);
         tabStripCreate.appendChild(tabStripCreateButton);
 
-        tabStripCreateButton.addEventListener('click', async () => {
-            triggerEvent('requestCreateTab', {
-                active: true,
-                target: tabStripCreateButton
-            })
-        })
+        const order = [];
+        const tabs = {};
+        const listeners = {};
 
-        this.on('dragstart', (e) => {
-            if (e.target == tabStripCreateButton || tabStripTabs.contains(e.target)) {
-                e.preventDefault();
+        const tabAnimation = options.tabAnimation !== false;
+        const tabAnimationProfiles = {
+            reorder: options.tabAnimationProfile || {
+                duration: 180,
+                easing: t => 1 - Math.pow(1 - t, 3)
+            },
+            instant: {
+                duration: 0,
+                easing: () => 1
             }
-        })
+        };
 
-        var order = [];
-        var tabs = {};
-        var listeners = {};
+        let draggingTab = null;
+        let iconVersion = 0;
+        let destroyed = false;
 
         function randomID() {
-            var patterns = '0123456789abcdef';
-            var id = '_';
-            for (var i = 0; i < 6; i++) {
-                id += patterns.charAt(Math.floor(Math.random() * patterns.length));
-            }
-            if (tabs[id]) {
-                return randomID();
-            }
-            return id;
+            const patterns = '0123456789abcdef';
+            let id = '_';
+            for (let i = 0; i < 6; i++) id += patterns.charAt(Math.floor(Math.random() * patterns.length));
+            return tabs[id] ? randomID() : id;
         }
 
         function on(event, listener) {
-            if (!listeners[event]) {
-                listeners[event] = []
-            }
+            if (!listeners[event]) listeners[event] = [];
             listeners[event].push(listener);
         }
 
         function triggerEvent(event, detail) {
-            if (listeners[event]) {
-                listeners[event].forEach((listener) => listener(detail));
+            if (!listeners[event]) return;
+            listeners[event].forEach(listener => listener(detail));
+        }
+
+        function moveArrayItem(arr, from, to) {
+            if (from < 0 || from >= arr.length || to < 0 || to >= arr.length || from === to) return;
+            const [item] = arr.splice(from, 1);
+            arr.splice(to, 0, item);
+        }
+
+        function getGap() {
+            const style = getComputedStyle(tabStripTabs);
+            return parseFloat(style.columnGap) || parseFloat(style.gap) || 0;
+        }
+
+        function getLayoutPositions(layoutOrder) {
+            const children = Array.from(tabStripTabs.children);
+            const positions = new Map();
+            if (!children.length) return positions;
+
+            const gap = getGap();
+            let left = children[0].offsetLeft;
+
+            for (const id of layoutOrder) {
+                const tab = tabs[id];
+                if (!tab) continue;
+                positions.set(id, left);
+                left += tab.tab.offsetWidth + gap;
+            }
+
+            return positions;
+        }
+
+        function animateTab(tab, x, animate = true) {
+            if (!tab?.animation) return;
+            tab.animation.animate({
+                to: { x },
+                profile: animate && tabAnimation ? tabAnimationProfiles.reorder : tabAnimationProfiles.instant
+            });
+        }
+
+        function moveTabInStrip(tab, from, to) {
+            if (from === to) return;
+
+            const siblings = Array.from(tabStripTabs.children);
+            const previousOffsets = Object.values(tabs).map(item => [item, item.tab.offsetLeft]);
+
+            // Match the preview order for separator selectors while keeping pointer capture on the dragged tab.
+            if (from < to) {
+                for (const sibling of siblings.slice(from + 1, to + 1)) {
+                    tabStripTabs.insertBefore(sibling, tab.tab);
+                }
+            } else {
+                const nextSibling = tab.tab.nextSibling;
+                for (const sibling of siblings.slice(to, from)) {
+                    tabStripTabs.insertBefore(sibling, nextSibling);
+                }
+            }
+
+            // Rebase the transforms so the next animation starts from the displayed positions.
+            const shifts = previousOffsets.map(([item, left]) => [item, left - item.tab.offsetLeft]);
+            for (const [item, shift] of shifts) {
+                if (shift === 0) continue;
+                animateTab(item, item.animation.current.x + shift, false);
+                if (item !== tab) animateTab(item, 0);
             }
         }
+
+        function getPointerX(e) {
+            return e.clientX;
+        }
+
+        function startDrag(tab, e) {
+            if (e.isPrimary === false || (e.button !== undefined && e.button !== 0)) return;
+            if (tab.tabClose.contains(e.target) || draggingTab) return;
+
+            const index = order.indexOf(tab.id);
+            if (index === -1) return;
+
+            tab.focus();
+
+            // Settle any previous drag animations before measuring the next one.
+            for (const item of Object.values(tabs)) animateTab(item, 0, false);
+
+            draggingTab = {
+                tab,
+                pointerId: e.pointerId,
+                startX: getPointerX(e),
+                originalPosition: index,
+                currentPosition: index,
+                originalOrder: order.slice()
+            };
+
+            try {
+                tab.tab.setPointerCapture(e.pointerId);
+            } catch { }
+        }
+
+        function updateDrag(e) {
+            const state = draggingTab;
+            if (!state) return;
+            if (e.pointerId !== undefined && e.pointerId !== state.pointerId) return;
+
+            e.preventDefault();
+
+            try {
+                document.getSelection()?.removeAllRanges();
+            } catch { }
+
+            const tab = state.tab;
+            const deltaX = getPointerX(e) - state.startX;
+            const originalPositions = getLayoutPositions(state.originalOrder);
+            const originalLeft = originalPositions.get(tab.id);
+
+            if (originalLeft === undefined) return;
+
+            const draggedLeft = originalLeft + deltaX;
+            const draggedRight = draggedLeft + tab.tab.offsetWidth;
+            const remaining = state.originalOrder.filter(id => id !== tab.id);
+            let target = 0;
+
+            for (let i = 0; i < remaining.length; i++) {
+                const other = tabs[remaining[i]];
+                if (!other) continue;
+
+                const otherLeft = originalPositions.get(other.id);
+                if (otherLeft === undefined) continue;
+
+                const midpoint = otherLeft + other.tab.offsetWidth / 2;
+
+                if (deltaX > 0) {
+                    if (draggedRight > midpoint) target++;
+                } else {
+                    if (draggedLeft > midpoint) target++;
+                }
+            }
+
+            target = Math.max(0, Math.min(remaining.length, target));
+
+            moveTabInStrip(tab, state.currentPosition, target);
+            state.currentPosition = target;
+
+            // The dragged tab follows the pointer even when its layout position changes.
+            animateTab(tab, draggedLeft - tab.tab.offsetLeft, false);
+        }
+
+        function finishDrag(cancel = false) {
+            const state = draggingTab;
+            if (!state) return;
+
+            draggingTab = null;
+
+            const tab = state.tab;
+            if (cancel) moveTabInStrip(tab, state.currentPosition, state.originalPosition);
+            animateTab(tab, 0);
+
+            if (!cancel && tabs[tab.id] && state.currentPosition !== state.originalPosition) {
+                moveArrayItem(order, state.originalPosition, state.currentPosition);
+
+                const detail = {
+                    from: state.originalPosition,
+                    to: state.currentPosition,
+                    order: order.slice()
+                };
+
+                tab._emit('reorder', detail);
+                triggerEvent('reorder', {
+                    tab,
+                    ...detail
+                });
+            }
+        }
+
+        function endDrag(e) {
+            if (!draggingTab) return;
+            if (e?.pointerId !== undefined && e.pointerId !== draggingTab.pointerId) return;
+
+            // Account for the final pointer position before committing.
+            if (e && e.pointerId !== undefined) updateDrag(e);
+            finishDrag(false);
+        }
+
+        function cancelDrag(e) {
+            if (!draggingTab) return;
+            if (e?.pointerId !== undefined && e.pointerId !== draggingTab.pointerId) return;
+            finishDrag(true);
+        }
+
+        function cleanup() {
+            if (destroyed) return;
+            destroyed = true;
+            window.removeEventListener('pointermove', updateDrag);
+            window.removeEventListener('pointerup', endDrag);
+            window.removeEventListener('pointercancel', cancelDrag);
+            window.removeEventListener('blur', cancelDrag);
+        }
+
+        window.addEventListener('pointermove', updateDrag, { passive: false });
+        window.addEventListener('pointerup', endDrag);
+        window.addEventListener('pointercancel', cancelDrag);
+        window.addEventListener('blur', cancelDrag);
+
+        tabStripCreateButton.addEventListener('click', () => {
+            triggerEvent('requestCreateTab', {
+                active: true,
+                target: tabStripCreateButton
+            });
+        });
+
+        this.on('dragstart', e => {
+            if (e.target === tabStripCreateButton || tabStripTabs.contains(e.target)) {
+                e.preventDefault();
+            }
+        });
 
         const closeBrowserWindow = () => {
+            cleanup();
             this.close();
-        }
+        };
 
-        const setBrowserWindowIcon = (icon) => {
-            if (icon?.startsWith?.('blob:')) {
-                this.changeIcon(icon);
-            } else {
-                fs.getFileURL(icon).then(url => {
-                    this.changeIcon(url);
-                })
+        const setBrowserWindowIcon = icon => {
+            const version = ++iconVersion;
+
+            if (!icon || typeof icon !== 'string') {
+                this.changeIcon(fallbackImage);
+                return;
             }
-        }
 
-        const setBrowserWindowTitle = (title) => {
-            this.changeTitle(title)
-        }
+            IconResolver.resolve(icon).then(url => {
+                if (version !== iconVersion) return;
+                this.changeIcon(url);
+            }).catch(() => {
+                if (version !== iconVersion) return;
+                this.changeIcon(fallbackImage);
+            });
+        };
+
+        const setBrowserWindowTitle = title => {
+            this.changeTitle(title);
+        };
 
         class Tab extends EventEmitter {
             tab = document.createElement('div');
@@ -1539,6 +1744,7 @@ ${this.animationData.stat.scaleY}
             tabClose = document.createElement('div');
             tabviewItem = document.createElement('div');
             id = randomID();
+            animation = null;
 
             constructor(options = {
                 active: true,
@@ -1549,16 +1755,16 @@ ${this.animationData.stat.scaleY}
             }) {
                 super();
 
-                // Initialize tab
                 order.push(this.id);
 
                 this.options = {
-                    syncTitle: options.syncTitle == false ? false : true,
-                    syncIcon: options.syncIcon == false ? false : true
-                }
+                    syncTitle: options.syncTitle !== false,
+                    syncIcon: options.syncIcon !== false
+                };
 
-                this.icon = '';
-                this.title = '';
+                this.icon = typeof options.icon === 'string' ? options.icon : '';
+                this.title = options.title || 'New Tab';
+
                 this.tab.className = 'tabview-tabstrip-tab';
                 this.tabInfo.className = 'tabview-tabstrip-tab-info';
                 this.tabIcon.className = 'tabview-tabstrip-tab-icon';
@@ -1566,217 +1772,98 @@ ${this.animationData.stat.scaleY}
                 this.tabClose.className = 'tabview-tabstrip-tab-close';
                 this.tabviewItem.className = 'tabview-item';
 
-                var originalPosition = order.indexOf(this.id);
-                var currentPosition = order.indexOf(this.id);
-                var startX = 0;
-                var dragging = false;
-                var events = {
-                    "start": ["mousedown", "touchstart", "pointerdown"],
-                    "move": ["mousemove", "touchmove", "pointermove"],
-                    "end": ["mouseup", "touchend", "pointerup", "blur"]
-                }
+                this.animation = new AnimationEngine(this.tab, {
+                    profile: tabAnimationProfiles.instant
+                });
 
                 tabs[this.id] = this;
 
-                function moveNodeToIndex(nodeIndex, targetIndex, container) {
-                    const children = Array.from(container.children);
-                    if (nodeIndex < 0 || nodeIndex >= children.length || targetIndex < 0 || targetIndex >= children.length) {
-                        // console.error('over range');
-                        return;
-                    }
-                    const nodeToMove = children[nodeIndex];
-                    if (targetIndex === children.length - 1) {
-                        container.appendChild(nodeToMove);
-                    } else if (targetIndex < nodeIndex) {
-                        container.insertBefore(nodeToMove, children[targetIndex]);
-                    } else {
-                        container.insertBefore(nodeToMove, children[targetIndex + 1]);
-                    }
-                }
+                this.tab.addEventListener('pointerdown', e => {
+                    startDrag(this, e);
+                });
 
-                function moveArrayItem(arr, fromIndex, toIndex) {
-                    if (fromIndex < 0 || fromIndex >= arr.length || toIndex < 0 || toIndex >= arr.length) {
-                        // console.error('over range');
-                        return;
-                    }
-                    const item = arr.splice(fromIndex, 1)[0];
-                    arr.splice(toIndex, 0, item);
-                    // console.log(arr, item)
-                    return arr;
-                }
-
-                const dragStart = (e) => {
-                    if (this.tabClose.contains(e.target)) return;
-                    this.focus();
-                    let pageX = e.pageX;
-                    if (e.type.startsWith('touch')) {
-                        const touch = e.touches[0] || e.changedTouches[0];
-                        pageX = touch.pageX;
-                    }
-                    originalPosition = order.indexOf(this.id);
-                    currentPosition = order.indexOf(this.id);
-                    this.tab.style.transition = 'none';
-                    dragging = true;
-                    startX = pageX;
-                }
-
-                const dragMove = (e) => {
-                    if (!dragging) return;
-                    try {
-                        document.getSelection().removeAllRanges();
-                    } catch (e) { };
-                    let pageX = e.pageX;
-                    if (e.type.startsWith('touch')) {
-                        const touch = e.touches[0] || e.changedTouches[0];
-                        pageX = touch.pageX;
-                    }
-                    var x = pageX - startX;
-                    var unit = this.tab.offsetWidth + 8;
-                    var count = Math.round(x / unit);
-
-                    if (options.tabAnimation != false) {
-                        this.tab.style.transform = `translateX(${x}px)`;
-                    }
-
-                    currentPosition = originalPosition + count;
-                    if (currentPosition > order.length - 1) {
-                        currentPosition = order.length - 1;
-                    } else if (currentPosition < 0) {
-                        currentPosition = 0;
-                    }
-                    count = currentPosition - originalPosition;
-
-                    if (x > 0) {
-                        Object.values(tabs).filter(tab => tab.id != this.id).forEach(tab => {
-                            if (options.tabAnimation != false) {
-                                tab.tab.style.transition = 'revert-layer';
-                            }
-                            var index = order.indexOf(tab.id);
-                            if (index <= originalPosition + count && index > originalPosition) {
-                                tab.tab.style.transform = 'translateX(calc(-100% - 8px))';
-                            } else {
-                                tab.tab.style.transform = '';
-                            }
-                        })
-                    } else if (x < 0) {
-                        Object.values(tabs).filter(tab => tab.id != this.id).forEach(tab => {
-                            if (options.tabAnimation != false) {
-                                tab.tab.style.transition = 'revert-layer';
-                            }
-                            var index = order.indexOf(tab.id);
-                            if (index >= originalPosition + count && index < originalPosition) {
-                                tab.tab.style.transform = 'translateX(calc(100% + 8px))';
-                            } else {
-                                tab.tab.style.transform = '';
-                            }
-                        })
-                    }
-                }
-
-                const dragEnd = () => {
-                    if (dragging == false) return;
-                    dragging = false;
-                    if (currentPosition != originalPosition) {
-                        moveNodeToIndex(originalPosition, currentPosition, tabStripTabs);
-                        moveArrayItem(order, originalPosition, currentPosition);
-                        originalPosition = currentPosition;
-                        Object.values(tabs).forEach(tab => {
-                            tab.tab.style.transition = 'none';
-                            tab.tab.style.transform = 'translateX(0)';
-                            tab.tab.style['-webkit-transform']
-                            setTimeout(() => {
-                                tab.tab.style.transition = 'revert-layer';
-                            }, 200)
-                        })
-                    } else {
-                        this.tab.style.transition = 'revert-layer';
-                        this.tab.style.transform = '';
-                    }
-                }
-
-                events.start.forEach(event => {
-                    this.tab.addEventListener(event, dragStart);
-                })
-                events.move.forEach(event => {
-                    window.addEventListener(event, dragMove);
-                })
-                events.end.forEach(event => {
-                    window.addEventListener(event, dragEnd);
-                })
-
-                this.tab.addEventListener('click', (e) => {
+                this.tab.addEventListener('click', e => {
                     if (this.tabClose.contains(e.target)) return;
                     this.focus();
                 });
 
                 this.tabClose.addEventListener('click', () => {
-                    this.close()
+                    this.close();
                 });
 
                 this.tab.appendChild(this.tabInfo);
                 this.tab.appendChild(this.tabClose);
                 this.tabInfo.appendChild(this.tabIcon);
                 this.tabInfo.appendChild(this.tabHeader);
+
                 tabStripTabs.appendChild(this.tab);
                 tabview.appendChild(this.tabviewItem);
 
-                if (options.active != false) {
-                    this.focus();
-                }
-                if (options.icon == false) {
-                    this.tabIcon.remove();
-                }
+                if (options.icon === false) this.tabIcon.remove();
+
+                this.changeTitle(this.title);
+                this.changeIcon(this.icon);
+
+                if (options.active !== false) this.focus();
             }
+
             getContainer() {
                 return this.tabviewItem;
             }
+
             focus() {
                 Object.values(tabs).forEach(tab => {
-                    if (tab.id == this.id) return;
-                    tab.blur();
-                })
+                    if (tab.id !== this.id) tab.blur();
+                });
 
                 this.tab.classList.add('active');
                 this.tabviewItem.classList.add('active');
                 this._emit('focus');
 
-                if (this.options.syncIcon) {
-                    setBrowserWindowIcon(this.icon);
-                }
-                if (this.options.syncTitle) {
-                    setBrowserWindowTitle(this.title);
-                }
+                if (this.options.syncIcon) setBrowserWindowIcon(this.icon);
+                if (this.options.syncTitle) setBrowserWindowTitle(this.title);
             }
+
             changeTitle(header) {
                 this.title = header;
                 this.tabHeader.innerHTML = utils.replaceHTMLTags(header);
-                if (this.options.syncTitle) {
+
+                if (this.options.syncTitle && this.tab.classList.contains('active')) {
                     setBrowserWindowTitle(this.title);
                 }
             }
+
             changeIcon(icon) {
                 this.icon = icon;
-                this.tabIcon.style.backgroundImage = `url(${icon})`;
-                if (this.options.syncIcon) {
+                this.tabIcon.style.backgroundImage = icon ? `url("${icon}")` : '';
+
+                if (this.options.syncIcon && this.tab.classList.contains('active')) {
                     setBrowserWindowIcon(this.icon);
                 }
             }
+
             close() {
+                if (draggingTab) cancelDrag();
+
+                const index = order.indexOf(this.id);
+
+                this.animation.cancel();
                 this.tab.remove();
                 this.tabviewItem.remove();
-                var index = order.indexOf(this.id);
+
                 delete tabs[this.id];
-                order.splice(index, 1);
-                if (Object.keys(tabs).length == 0) {
+
+                if (index !== -1) order.splice(index, 1);
+
+                if (order.length === 0) {
+                    cleanup();
                     return closeBrowserWindow();
-                } else if (order[index]) {
-                    return tabs[order[index]].focus();
-                } else if (order[index - 1]) {
-                    return tabs[order[index - 1]].focus();
-                } else {
-                    return tabs[order[0]].focus();
                 }
+
+                const nextTab = order[index] || order[index - 1] || order[0];
+                if (nextTab) tabs[nextTab].focus();
             }
+
             blur() {
                 this.tab.classList.remove('active');
                 this.tabviewItem.classList.remove('active');
@@ -1784,8 +1871,14 @@ ${this.animationData.stat.scaleY}
             }
         }
 
-        return { Tab, on };
-    }
+        return {
+            Tab,
+            on,
+            get order() {
+                return order.slice();
+            }
+        };
+    };
 }
 
 ModuleManager.register('BrowserWindow', BrowserWindow, 'original');

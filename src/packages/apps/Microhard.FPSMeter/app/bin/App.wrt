@@ -1,0 +1,2 @@
+//! $RTH={"type":"gui","icon":"../../favicon.ico"}
+"use strict";module.exports=async function(){const{app:e,BrowserWindow:t}=WApplication;let o=null;process.title="FPS Meter",e.on("window-all-closed",(()=>{e.quit()})),e.on("ready",(async()=>{o=new t({title:"FPS Meter",width:300,height:150,minHeight:150,resizable:!1,showOnTop:!0}),o.on("closed",(()=>{o=null})),await o.load("../dist/index.js")}));try{await e.executeAsync()}catch(e){console.error("App crashed:",e)}},await module.exports();

@@ -3,19 +3,23 @@ import ModuleManager from "../moduleManager.js";
 import appRegistry from "./appRegistry.js";
 import { commandRegistry } from "./shell/commandRegistry.js";
 import { ShellInstance } from "./shell/shell.js";
-import { IDBFS } from "../../shared/fs.js";
+import { enumerateVolumes, getSystemFS } from "../fs/systemFs.ts";
 import ThemeManager from "./themeManager.js";
-import rom from "../core/rom.js";
-import { tasklist } from "../kernel/wrt/core.js";
-import WApplication from "./WApplication/WApplication.js";
+import rom from "../storage/rom.js";
+// import { tasklist } from "../kernel/wrt/wrt.ts";
 import initializeExplorer from "../explorer/explorer.wrt";
-import SystemInformation from "../core/sysInfo.js";
-import Logger from "../core/log.js";
-import timer, { getDuration, marks } from "../core/timer.js";
+import SystemInformation from "../runtime/systemInformation.ts";
+import Logger from "../runtime/logger.js";
+import timer, { getDuration, marks } from "../runtime/timer.js";
 import fileViewers from "./fileViewer.js";
 import fileIcons from "./fileIcon.js";
-import { loading, winbowsIcon } from "../core/viewport.js";
-import { tester as VFS_TESTER } from "../fs/core/vfs.test.js";
+import { loading, winbowsIcon } from "../ui/viewport.js";
+import { createApplicationCatalogAPI } from "../packages/applicationCatalog.ts";
+import { createPackageStoreAPI } from "../packages/packageStore.ts";
+import { createAppPins } from "../explorer/appPins.ts";
+import { STORE_PACKAGE_NAME } from "../../shared/packages/constants.js";
+import path from "../fs/path.ts"
+import { Link } from "./link/index.ts";
 
 async function init() {
     try {
@@ -29,7 +33,7 @@ async function init() {
         })();
     }
 
-    loading.textWithProgress('Initializing System...', 12);
+    loading.textWithProgress('Initializing System...', 60);
 
     const logger = new Logger({
         module: 'System'
@@ -38,9 +42,28 @@ async function init() {
     timer.groupEnd();
     timer.group('System');
 
-    const fs = IDBFS('~SYSTEM');
+    function pickMethods(object, methods) {
+        return Object.fromEntries(methods.map(name => [name, object[name].bind(object)]));
+    }
+
+    const WApplication = (await import('./WApplication/WApplication.js')).default;
+    const tasklist = ModuleManager.get('tasklist');
+    const fs = getSystemFS();
+    const applicationCatalog = ModuleManager.get('ApplicationCatalog');
     const System = {};
-    System.appRegistry = appRegistry;
+
+    const PackageManager = ModuleManager.get('PackageManager');
+    const WrtPackageManager = pickMethods(PackageManager, ['install', 'update', 'uninstall', 'has', 'get', 'list']);
+    const ApplicationCatalog = ModuleManager.get('ApplicationCatalog');
+    const wrtApplicationCatalog = pickMethods(ApplicationCatalog, ['refresh'])
+
+    System.applications = createApplicationCatalogAPI(applicationCatalog);
+    System.store = createPackageStoreAPI(fs, PackageManager, applicationCatalog, (name, argv) => System.shell.launchPackage(name, argv));
+    const appPins = createAppPins(applicationCatalog, localStorage, () =>
+        ModuleManager.get('IconManager')?.getAppOrder() ?? []
+    );
+    ModuleManager.register('AppPins', appPins, 'original');
+    System.pins = appPins.api;
     System.commandRegistry = commandRegistry;
     System.WinUI = WinUI;
     System.WApplication = '';
@@ -51,36 +74,22 @@ async function init() {
     System.information = SystemInformation;
     System.fileViewers = fileViewers;
     System.fileIcons = fileIcons;
+    System.storage = Object.freeze({ enumerateVolumes });
+    System.Link = Link;
 
     const _WRT = ModuleManager.get('WRT');
     ModuleManager.update('WRT', class extends _WRT {
-        constructor(options) {
+        constructor(options = {}) {
             super(options);
 
-            this.mountAPI({
-                name: 'appRegistry',
-                api: appRegistry
-            });
-            this.mountAPI({
-                name: 'ShellInstance',
-                api: ShellInstance
-            });
-            this.mountAPI({
-                name: 'WinUI',
-                api: WinUI
-            });
-            this.mountAPI({
-                name: 'tasklist',
-                api: System.tasklist
-            })
-            this.mountAPI({
-                name: 'WApplication',
-                api: WApplication.register(this)
-            })
-            this.mountAPI({
-                name: 'System',
-                api: System
-            });
+            this.mountAPI({ name: 'appRegistry', api: appRegistry });
+            this.mountAPI({ name: 'ShellInstance', api: ShellInstance });
+            this.mountAPI({ name: 'WinUI', api: WinUI });
+            this.mountAPI({ name: 'tasklist', api: System.tasklist });
+            this.mountAPI({ name: 'WApplication', api: WApplication.register(this) });
+            this.mountAPI({ name: 'System', api: System });
+            this.mountAPI({ name: 'PackageManager', api: WrtPackageManager });
+            this.mountAPI({ name: 'ApplicationCatalog', api: wrtApplicationCatalog })
         }
     }, 'system');
     const WRT = ModuleManager.get('WRT');
@@ -112,40 +121,24 @@ async function init() {
         })
     }
     setupShell();
+    commandRegistry.register('store', {
+        description: 'Opens Microhard Store, reinstalling it if needed.',
+        usage: 'store',
+        options: {},
+        category: 'built-in',
+        literalArguments: true,
+        handler: async ({ args }, shell) => {
+            if (!await PackageManager.has(STORE_PACKAGE_NAME)) await System.store.install(STORE_PACKAGE_NAME);
+            return shell.launchPackage(STORE_PACKAGE_NAME, args);
+        }
+    });
     timer.mark('System process');
 
     ModuleManager.register('System', System, 'original');
 
     try {
-        if (!fs.exists('C:/User/')) {
-            await fs.mkdir('C:/User/');
-        }
-        if (!fs.exists('C:/User/Desktop/')) {
-            await fs.mkdir('C:/User/Desktop/');
-        }
-        if (!fs.exists('C:/User/Documents/')) {
-            await fs.mkdir('C:/User/Documents/');
-        }
-        if (!fs.exists('C:/User/Downloads/')) {
-            await fs.mkdir('C:/User/Downloads/');
-        }
-        if (!fs.exists('C:/User/Music/')) {
-            await fs.mkdir('C:/User/Music/');
-        }
-        if (!fs.exists('C:/User/Pictures/')) {
-            await fs.mkdir('C:/User/Pictures/');
-        }
-        if (!fs.exists('C:/User/Videos/')) {
-            await fs.mkdir('C:/User/Videos/');
-        }
-        if (!fs.exists('C:/User/AppData/')) {
-            await fs.mkdir('C:/User/AppData/');
-        }
-        if (!fs.exists('C:/User/AppData/Local/')) {
-            await fs.mkdir('C:/User/AppData/Local/');
-        }
-        if (!fs.exists('C:/User/AppData/Local/Temp/')) {
-            await fs.mkdir('C:/User/AppData/Local/Temp/');
+        for (const path of ['C:/User', 'C:/User/Desktop', 'C:/User/Documents', 'C:/User/Downloads', 'C:/User/Music', 'C:/User/Pictures', 'C:/User/Videos', 'C:/User/AppData', 'C:/User/AppData/Local', 'C:/User/AppData/Local/Temp']) {
+            await fs.mkdir(path, { recursive: true }).catch(error => { if (error?.code !== 'EEXIST') throw error; });
         }
     } catch (e) {
         logger.error(e);

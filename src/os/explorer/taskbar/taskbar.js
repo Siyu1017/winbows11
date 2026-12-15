@@ -1,19 +1,29 @@
-import { viewport } from "../../core/viewport.js";
+import { viewport } from "../../ui/viewport.js";
 import ModuleManager from "../../moduleManager.js";
 import WinUI from "../../../lib/winui/winui.js";
 import { EventEmitter, getPosition } from "../../../shared/utils.ts";
 import { ControlPanel } from "./controlPanel.js";
-import timer from "../../core/timer.js";
+import timer from "../../runtime/timer.js";
 import IconManager from "./iconManager.js";
 
 async function Taskbar() {
     timer.group('Taskbar');
+
+    const savedAlignment = localStorage.getItem('WINBOWS_TASKBAR_ALIGNMENT');
+    const savedStyle = localStorage.getItem('WINBOWS_TASKBAR_STYLE');
+    if (savedAlignment === 'left') {
+        document.body.setAttribute('data-taskbar-align', 'left');
+    }
+    if (savedStyle === 'floating') {
+        document.body.setAttribute('data-taskbar-style', 'floating');
+    }
 
     const { screenElement } = viewport;
     const System = ModuleManager.get('System');
 
     const taskbar = document.createElement('div');
     const taskbarIcons = document.createElement('div');
+    const taskbarIconsBackground = document.createElement('div');
     const taskbarIconsItems = document.createElement('div');
     const taskbarIconsApps = document.createElement('div');
     const taskbarControls = document.createElement('div');
@@ -43,12 +53,14 @@ async function Taskbar() {
 
     taskbar.className = 'taskbar';
     taskbarIcons.className = 'taskbar-group icons';
+    taskbarIconsBackground.className = 'taskbar-icons-background';
     taskbarIconsItems.className = 'taskbar-icons-items';
     taskbarIconsApps.className = 'taskbar-icons-apps';
     taskbarControls.className = 'taskbar-group controls';
 
     screenElement.appendChild(taskbar);
     taskbar.appendChild(taskbarIcons);
+    taskbarIcons.appendChild(taskbarIconsBackground);
     taskbarIcons.appendChild(taskbarIconsItems);
     taskbarIcons.appendChild(taskbarIconsApps);
     taskbar.appendChild(taskbarControls);
@@ -83,7 +95,76 @@ async function Taskbar() {
     })
 
     const controlPanel = ControlPanel(taskbarControls);
-    const iconManager = await IconManager({ taskbarIconsApps, taskbarIconsItems, taskbarIcons });
+    const resizeElements = [taskbarIcons, taskbarControls, controlPanel.panel, controlPanel.sidebar];
+    const resizeMotion = { duration: 160, easing: 'cubic-bezier(.2, .8, .2, 1)' };
+    const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+    const resizeAnimations = [];
+
+    function cancelResizeAnimation() {
+        for (const animation of resizeAnimations) animation.cancel();
+        resizeAnimations.length = 0;
+    }
+
+    function resizeAppIcons(width) {
+        if (taskbarIconsApps.style.width === width) return;
+        if (document.body.dataset.taskbarStyle !== 'floating' || reduceMotion.matches) {
+            cancelResizeAnimation();
+            taskbarIconsApps.style.width = width;
+            return;
+        }
+
+        // Sample any in-flight motion, then commit the new layout before animating its visual offset.
+        const previousPositions = resizeElements.map(element => [element, element.getBoundingClientRect().left]);
+        const previousBackgroundWidth = taskbarIconsBackground.getBoundingClientRect().width;
+        cancelResizeAnimation();
+        taskbarIconsApps.style.width = width;
+        controlPanel.positionFloatingControls();
+
+        const screenScale = screenElement.getBoundingClientRect().width / screenElement.clientWidth;
+        if (!screenScale) return;
+
+        const offsets = previousPositions.map(([element, left]) =>
+            [element, (left - element.getBoundingClientRect().left) / screenScale]);
+        const backgroundWidth = taskbarIconsBackground.getBoundingClientRect().width;
+
+        for (const [element, offset] of offsets) {
+            if (Math.abs(offset) < .1) continue;
+            resizeAnimations.push(element.animate([
+                { translate: `${offset}px 0` },
+                { translate: '0px 0' }
+            ], resizeMotion));
+        }
+
+        if (backgroundWidth && previousBackgroundWidth !== backgroundWidth) {
+            resizeAnimations.push(taskbarIconsBackground.animate([
+                { transform: `scaleX(${previousBackgroundWidth / backgroundWidth})` },
+                { transform: 'scaleX(1)' }
+            ], resizeMotion));
+        }
+    }
+
+    let wasFloating = document.body.dataset.taskbarStyle === 'floating';
+    let restoreStyleTransitions;
+    const resizeSettingsObserver = new MutationObserver(() => {
+        cancelResizeAnimation();
+
+        const isFloating = document.body.dataset.taskbarStyle === 'floating';
+        if (wasFloating === isFloating) return;
+        wasFloating = isFloating;
+
+        cancelAnimationFrame(restoreStyleTransitions);
+        screenElement.classList.add('taskbar-style-switching');
+        // Let the new layout and hidden flyout positions render before restoring transitions.
+        restoreStyleTransitions = requestAnimationFrame(() => {
+            restoreStyleTransitions = requestAnimationFrame(() => {
+                screenElement.classList.remove('taskbar-style-switching');
+            });
+        });
+    });
+    resizeSettingsObserver.observe(document.body, { attributeFilter: ['data-taskbar-style', 'data-taskbar-align'] });
+    reduceMotion.addEventListener('change', cancelResizeAnimation);
+
+    const iconManager = await IconManager({ taskbarIconsApps, taskbarIconsItems, resizeAppIcons });
     ModuleManager.register('IconManager', iconManager, 'original');
 
     timer.groupEnd();

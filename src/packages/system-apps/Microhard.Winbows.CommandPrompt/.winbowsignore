@@ -1,0 +1,9 @@
+node_modules/
+package.json
+package-lock.json
+pnpm-lock.yaml
+yarn.lock
+*.log
+.DS_Store
+app/src
+rollup.config.js

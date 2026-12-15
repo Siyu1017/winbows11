@@ -1,0 +1,80 @@
+import { SHA256_RE, COMMAND_RE, PROTOCOL_RE } from "./constants.js";
+
+function normalizeStringList(value, field, pattern) {
+    if (value === undefined) return [];
+    if (!Array.isArray(value)) {
+        throw new TypeError(`Package ${field} must be an array`);
+    }
+
+    const seen = new Set();
+    for (const item of value) {
+        if (typeof item !== "string" || !pattern.test(item)) {
+            throw new TypeError(`Invalid package ${field} entry: ${String(item)}`);
+        }
+        if (seen.has(item)) {
+            throw new TypeError(`Duplicate package ${field} entry: ${item}`);
+        }
+
+        seen.add(item);
+    }
+
+    return [...value].sort();
+}
+
+export function createPackageSigningPayload(metadata) {
+    if (!metadata || typeof metadata !== "object") {
+        throw new TypeError("Package metadata must be an object");
+    }
+
+    if (typeof metadata.name !== "string" || !metadata.name) {
+        throw new TypeError("Package name is required");
+    }
+
+    if (typeof metadata.version !== "string" || !metadata.version) {
+        throw new TypeError("Package version is required");
+    }
+
+    const archiveSha256 = metadata.archive?.sha256;
+    if (typeof archiveSha256 !== "string" || !SHA256_RE.test(archiveSha256)) {
+        throw new TypeError("Package archive SHA-256 must be 64 lowercase hexadecimal characters");
+    }
+
+    const files = metadata.content?.files;
+    if (!files || typeof files !== "object" || Array.isArray(files)) {
+        throw new TypeError("Package content files are required");
+    }
+
+    const fileEntries = Object.entries(files).sort(([a], [b]) => a.localeCompare(b));
+    if (fileEntries.length === 0) {
+        throw new TypeError("Package content files cannot be empty");
+    }
+
+    const fileLines = fileEntries.map(([name, file]) => {
+        if (!file || typeof file !== "object" || Array.isArray(file)) {
+            throw new TypeError(`Invalid package content file metadata: ${name}`);
+        }
+
+        if (!Number.isSafeInteger(file.size) || file.size < 0) {
+            throw new TypeError(`Invalid package content file size: ${name}`);
+        }
+
+        if (typeof file.sha256 !== "string" || !SHA256_RE.test(file.sha256)) {
+            throw new TypeError(`Invalid package content file SHA-256: ${name}`);
+        }
+
+        return `${name}:${file.size}:${file.sha256}`;
+    });
+
+    const commands = normalizeStringList(metadata.commands, "commands", COMMAND_RE);
+    const protocols = normalizeStringList(metadata.protocols, "protocols", PROTOCOL_RE);
+
+    return [
+        "winbows-package-v1",
+        `commands:${JSON.stringify(commands)}`,
+        `protocols:${JSON.stringify(protocols)}`,
+        metadata.name,
+        metadata.version,
+        archiveSha256,
+        ...fileLines
+    ].join("\n");
+}

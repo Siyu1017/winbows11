@@ -1,0 +1,17 @@
+{
+    "name": "Microhard.Paint",
+    "version": "1.0.0",
+    "private": true,
+    "type": "module",
+    "scripts": {
+        "build": "rollup -c",
+        "build:watch": "rollup -c -w"
+    },
+    "devDependencies": {
+        "@rollup/plugin-commonjs": "^29.1.0",
+        "@rollup/plugin-node-resolve": "^16.0.3",
+        "@rollup/plugin-terser": "^1.1.0",
+        "rollup": "^4.53.2",
+        "rollup-plugin-postcss": "^4.0.2"
+    }
+}

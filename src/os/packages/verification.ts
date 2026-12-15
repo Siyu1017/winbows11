@@ -1,0 +1,257 @@
+import { createPackageSigningPayload } from "../../shared/packages/signing-payload.js";
+import { TRUSTED_PACKAGE_KEYS } from "./trustedKeys";
+import { PACKAGE_NAME_RE, VERSION_RE, SHA256_RE, COMMAND_RE, PROTOCOL_RE, PACKAGE_TYPES, SYSTEM_PACKAGE_PREFIX } from "../../shared/packages/constants";
+import type { AppType, PackageMetadata, PackageSignatureResult, PackageTrustRole, PackageType, TrustedPackageKey } from "./types";
+import { verifyEd25519 } from "../../shared/crypto/ed25519";
+import { sha256 } from "@noble/hashes/sha2.js";
+
+const encoder = new TextEncoder();
+
+export interface PackagePolicy {
+    type: PackageType;
+    system: boolean;
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+    return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function validateStringList(value: unknown, field: string, pattern: RegExp): void {
+    if (value === undefined) return;
+    if (!Array.isArray(value)) {
+        throw new Error(`Package metadata ${field} must be an array`);
+    }
+
+    const seen = new Set<string>();
+    for (const item of value) {
+        if (typeof item !== "string" || !pattern.test(item)) {
+            throw new Error(`Package metadata contains an invalid ${field} entry: ${String(item)}`);
+        }
+        if (seen.has(item)) {
+            throw new Error(`Package metadata contains a duplicate ${field} entry: ${item}`);
+        }
+
+        seen.add(item);
+    }
+}
+
+function validateContentPath(name: string): void {
+    if (!name || name.includes("\\") || name.includes("\0") || name.startsWith("/") || /^[A-Za-z]:/.test(name)) {
+        throw new Error(`Package content contains an invalid path: ${name}`);
+    }
+
+    const parts = name.split("/");
+    if (parts.some(part => !part || part === "." || part === "..")) {
+        throw new Error(`Package content contains an unsafe path: ${name}`);
+    }
+}
+
+function base64ToBytes(value: string): Uint8Array {
+    let binary: string;
+
+    try {
+        binary = atob(value);
+    } catch {
+        throw new Error("Invalid base64");
+    }
+
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+        bytes[i] = binary.charCodeAt(i);
+    }
+
+    return bytes;
+}
+
+export function parsePackageMetadata(value: unknown): PackageMetadata {
+    if (!isObject(value)) {
+        throw new Error("Package metadata must be an object");
+    }
+
+    if (value.schemaVersion !== 1) {
+        throw new Error(`Unsupported package metadata schema version: ${String(value.schemaVersion)}`);
+    }
+
+    if (typeof value.name !== "string" || !PACKAGE_NAME_RE.test(value.name)) {
+        throw new Error("Package metadata contains an invalid name");
+    }
+
+    if (typeof value.displayName !== "string" || !value.displayName.trim()) {
+        throw new Error("Package metadata contains an invalid displayName");
+    }
+
+    if (typeof value.version !== "string" || !VERSION_RE.test(value.version)) {
+        throw new Error("Package metadata contains an invalid version");
+    }
+
+    if (typeof value.description !== "string") {
+        throw new Error("Package metadata description must be a string");
+    }
+
+    if (typeof value.author !== "string" || !value.author.trim()) {
+        throw new Error("Package metadata contains an invalid author");
+    }
+
+    if (typeof value.type !== "string" || !PACKAGE_TYPES.has(value.type as AppType)) {
+        throw new Error(`Unsupported package type: ${String(value.type)}`);
+    }
+
+    if (typeof value.entry !== "string" || typeof value.icon !== "string") {
+        throw new Error("Package metadata contains invalid entry or icon paths");
+    }
+
+    validateStringList(value.commands, "commands", COMMAND_RE);
+    validateStringList(value.protocols, "protocols", PROTOCOL_RE);
+
+    if (!isObject(value.archive)) {
+        throw new Error("Package archive metadata is required");
+    }
+
+    if (typeof value.archive.file !== "string" || !value.archive.file) {
+        throw new Error("Package archive file is missing");
+    }
+
+    if (!Number.isSafeInteger(value.archive.size) || (value.archive.size as number) < 0) {
+        throw new Error("Package archive size is invalid");
+    }
+
+    if (typeof value.archive.sha256 !== "string" || !SHA256_RE.test(value.archive.sha256)) {
+        throw new Error("Package archive SHA-256 is invalid");
+    }
+
+    if (!isObject(value.content) || !isObject(value.content.files)) {
+        throw new Error("Package content metadata is required");
+    }
+
+    const contentFiles = Object.entries(value.content.files);
+    if (contentFiles.length === 0) {
+        throw new Error("Package content files cannot be empty");
+    }
+
+    for (const [name, file] of contentFiles) {
+        validateContentPath(name);
+
+        if (!isObject(file)) {
+            throw new Error(`Package content metadata is invalid: ${name}`);
+        }
+
+        if (!Number.isSafeInteger(file.size) || (file.size as number) < 0) {
+            throw new Error(`Package content size is invalid: ${name}`);
+        }
+
+        if (typeof file.sha256 !== "string" || !SHA256_RE.test(file.sha256)) {
+            throw new Error(`Package content SHA-256 is invalid: ${name}`);
+        }
+    }
+
+    if (value.signature !== undefined) {
+        if (!isObject(value.signature) || value.signature.algorithm !== "Ed25519" || typeof value.signature.keyId !== "string" || typeof value.signature.value !== "string") {
+            throw new Error("Package signature metadata is invalid");
+        }
+    }
+
+    return value as unknown as PackageMetadata;
+}
+
+export async function verifyPackageSignature(metadata: PackageMetadata): Promise<PackageSignatureResult> {
+    const signature = metadata.signature;
+    if (!signature) {
+        return {
+            status: "unsigned",
+            valid: false,
+            trusted: false,
+            keyId: null,
+            role: null
+        };
+    }
+
+    const trustedKey = TRUSTED_PACKAGE_KEYS[signature.keyId as keyof typeof TRUSTED_PACKAGE_KEYS];
+    if (!trustedKey) {
+        return {
+            status: "unknown-key",
+            valid: false,
+            trusted: false,
+            keyId: signature.keyId,
+            role: null
+        };
+    }
+
+    if (signature.algorithm !== "Ed25519" || trustedKey.algorithm !== "Ed25519") {
+        return {
+            status: "unsupported-algorithm",
+            valid: false,
+            trusted: false,
+            keyId: signature.keyId,
+            role: null
+        };
+    }
+
+    let payload: string;
+    try {
+        payload = createPackageSigningPayload(metadata);
+    } catch {
+        return {
+            status: "invalid",
+            valid: false,
+            trusted: false,
+            keyId: signature.keyId,
+            role: null
+        };
+    }
+
+    try {
+        // metadata.name === 'Microhard.Winbows.CommandPrompt' && console.log(3)
+        // const publicKey = await importPublicKey(signature.keyId, trustedKey);
+        // const valid = await crypto.subtle.verify({ name: "Ed25519" }, publicKey, base64ToArrayBuffer(signature.value), encoder.encode(payload));
+
+        const valid = await verifyEd25519(trustedKey.publicKeyPem, base64ToBytes(signature.value), encoder.encode(payload));
+
+        return {
+            status: valid ? "valid" : "invalid",
+            valid,
+            trusted: valid,
+            keyId: signature.keyId,
+            role: valid ? trustedKey.role : null
+        };
+    } catch (error) {
+        return {
+            status: "invalid",
+            valid: false,
+            trusted: false,
+            keyId: signature.keyId,
+            role: null
+        };
+    }
+}
+
+function toArrayBuffer(data: ArrayBuffer | Uint8Array): ArrayBuffer {
+    if (data instanceof ArrayBuffer) return data;
+
+    const buffer = new ArrayBuffer(data.byteLength);
+    new Uint8Array(buffer).set(data);
+    return buffer;
+}
+
+export async function sha256Hex(data: ArrayBuffer | Uint8Array): Promise<string> {
+    const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
+    const digest = sha256(bytes);
+    return Array.from(new Uint8Array(digest)).map(byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+export function evaluatePackagePolicy(metadata: PackageMetadata, signature: PackageSignatureResult): PackagePolicy {
+    const systemNamespace = metadata.name.startsWith(SYSTEM_PACKAGE_PREFIX);
+    const systemSignature = signature.valid && signature.trusted && signature.role === "system";
+
+    if (systemNamespace && !systemSignature) {
+        throw new Error(`System package requires a trusted system signature: ${metadata.name}`);
+    }
+
+    if (systemSignature && !systemNamespace) {
+        throw new Error(`System-signed package must use the ${SYSTEM_PACKAGE_PREFIX} namespace: ${metadata.name}`);
+    }
+
+    return {
+        type: systemSignature ? "system" : "application",
+        system: systemSignature
+    };
+}

@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "name": "Microhard.Winbows.FileExplorer",
+  "displayName": "File Explorer",
+  "version": "1.0.0",
+  "description": "",
+  "author": "Microhard Corporation",
+  "type": "gui-app",
+  "entry": "app/bin/FileExplorer.wrt",
+  "icon": "./favicon.ico",
+  "commands": ["explorer"],
+  "protocol": ["explorer"]
+}

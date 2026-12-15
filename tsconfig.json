@@ -9,6 +9,7 @@
     "allowJs": true,
     "checkJs": false,
     "outDir": "dist",
+    "moduleResolution": "bundler",
     "types": [
       "./types/wrt/index.d.ts"
     ],
@@ -18,15 +19,15 @@
   "exclude": [
     "node_modules",
     "dist",
+    "src/packages/apps/Microhard.VisualStudioCode/wrt.d.ts",
   ],
   "include": [
-    "User/**/*.js",
-    "User/**/*.wrt",
-    "Program Files/**/*.js",
-    "Program Files/**/*.wrt",
-    "Winbows/**/*.js",
-    "Winbows/**/*.wrt",
+    "public/User/**/*.js",
+    "public/User/**/*.wrt",
+    "public/Winbows/**/*.js",
+    "public/Winbows/**/*.wrt",
     "src/**/*.js",
+    "src/**/*.wrt",
     "src/**/*.ts"
   ]
 }

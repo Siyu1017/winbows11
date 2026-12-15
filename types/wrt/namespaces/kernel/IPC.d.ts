@@ -2,7 +2,7 @@
 /// <reference path="../../internal/pipeClient.d.ts" />
 
 declare namespace IPC {
-    const runtimeID: string;
+    const runtimeId: string;
     function listen(pipeName: string): PipeServer;
     function connect(pipeName: string): PipeClient;
     function close(): void;

@@ -1,0 +1,5 @@
+//! $RTH={"type":"cli","runInBackground":false,"icon":"./favicon.ico"}
+
+process.title = "{{APP_NAME}}";
+
+console.log(`${process.title} is ready.`);

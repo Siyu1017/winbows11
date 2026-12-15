@@ -1,0 +1,2 @@
+process.stderr.write('setup-beta-env requires an explicit system installer and is not available yet.\n');
+process.exit(1);

@@ -1,0 +1,60 @@
+.devtool-network {
+    padding: 1rem;
+    max-height: 100%;
+    overflow: hidden;
+    display: flex;
+}
+
+.devtool-network-timeline {
+    --border: #505259;
+    --bg-1: #1e1e1e;
+    --bg-2: #0f0f0f;
+    --bg-selected: #353535;
+    --bg-hover: #41414166;
+    --color-error: #ff9f9f;
+    display: flex;
+    width: 100%;
+    flex-direction: column;
+    border: 1px solid var(--border);
+}
+
+.devtool-network-timeline-header {
+    border-bottom: 1px solid var(--border);
+}
+
+.devtool-network-timeline-items {
+    font-size: .75rem;
+    width: 100%;
+}
+
+.devtool-network-timeline-item {
+    display: grid;
+    height: 28px;
+}
+
+.devtool-network-timeline-item.failed {
+    color: var(--color-error);
+}
+
+.devtool-network-timeline-item:not(.devtool-network-timeline-header):hover {
+    background: var(--bg-hover);
+}
+
+.devtool-network-timeline-item:nth-child(2n) {
+    background: var(--bg-2);
+}
+
+.devtool-network-timeline-item:nth-child(2n+1) {
+    background: var(--bg-1);
+}
+
+.devtool-network-timeline-item-cell {
+    padding: .375rem .5rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.devtool-network-timeline-item-cell+.devtool-network-timeline-item-cell {
+    border-left: 1px solid var(--border);
+}

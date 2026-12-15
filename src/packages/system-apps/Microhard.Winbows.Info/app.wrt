@@ -1,0 +1,32 @@
+//! $RTH={"type":"gui"}
+
+const { app, BrowserWindow } = WApplication;
+
+process.title = 'Info';
+
+let mainWindow;
+
+app.on('ready', () => {
+    mainWindow = new BrowserWindow({
+        title: 'Info',
+        width: 360,
+        height: 510,
+        maximizable: false,
+        mica: true,
+        theme: 'system',
+        x: 'center',
+        y: 'center'
+    });
+    mainWindow.load('./window.js');
+
+    /*
+    mainWindow.on('closed', () => {
+        mainWindow = null;
+    });*/
+})
+
+try {
+    await app.executeAsync();
+} catch (err) {
+    console.error('App crashed:', err);
+}

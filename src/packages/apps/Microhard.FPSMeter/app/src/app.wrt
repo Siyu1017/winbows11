@@ -1,0 +1,36 @@
+async function main() {
+    const { app, BrowserWindow } = WApplication;
+
+    let mainWindow = null;
+
+    process.title = "FPS Meter";
+
+    app.on("window-all-closed", () => {
+        app.quit();
+    });
+
+    app.on("ready", async () => {
+        mainWindow = new BrowserWindow({
+            title: 'FPS Meter',
+            width: 300,
+            height: 150,
+            minHeight: 150,
+            resizable: false,
+            showOnTop: true
+        });
+
+        mainWindow.on("closed", () => {
+            mainWindow = null;
+        });
+
+        await mainWindow.load("../dist/index.js");
+    });
+
+    try {
+        await app.executeAsync();
+    } catch (error) {
+        console.error("App crashed:", error);
+    }
+}
+
+export default main;
