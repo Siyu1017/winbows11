@@ -45,7 +45,7 @@ function openItemMenu(event, entries) {
 }
 
 function deleteMenuItem(action) {
-    return { icon: 'delete', className: 'delete', text: 'Delete', action };
+    return { icon: 'delete', className: 'delete', text: Localization.t('menu.delete'), action };
 }
 
 function removeItem(item) {
@@ -87,7 +87,7 @@ function fileTypeAction(filePath, mimeType) {
         return {
             className: 'set-as-background',
             icon: 'photo',
-            text: 'Set as background',
+            text: Localization.t('menu.background'),
             action: async () => {
                 await Explorer.backgroundImage.set(filePath);
             }
@@ -97,14 +97,14 @@ function fileTypeAction(filePath, mimeType) {
         return {
             className: 'run-as-an-app',
             icon: 'window-snipping',
-            text: 'Run as an application',
+            text: Localization.t('menu.runApp'),
             action: () => runAsApplication(filePath)
         };
     }
     if (extension === '.wbsf') {
         return {
             icon: 'window-snipping',
-            text: 'Run file',
+            text: Localization.t('menu.run'),
             action: async () => {
                 const script = await fs.readFile(filePath, 'utf-8');
                 script.split('\n').filter(line => line.trim().length > 0).forEach(line => {
@@ -117,7 +117,7 @@ function fileTypeAction(filePath, mimeType) {
         return {
             className: 'set-as-default-font',
             icon: 'font',
-            text: 'Set as default font',
+            text: Localization.t('menu.font'),
             action: async () => {
                 try {
                     const fontName = 'WINBOWS_FONT_' + [...Array(12)].map(() => Math.floor(Math.random() * 16).toString(16)).join('');
@@ -139,7 +139,7 @@ function commonItemActions(item, copyIcon, onDelete) {
     return [{
         className: 'copy-as-path',
         icon: copyIcon,
-        text: 'Copy as path',
+        text: Localization.t('menu.copyPath'),
         action: async () => {
             try {
                 await navigator.clipboard.writeText(filePath);
@@ -150,7 +150,7 @@ function commonItemActions(item, copyIcon, onDelete) {
     }, {
         className: 'properties',
         icon: 'info',
-        text: 'Properties',
+        text: Localization.t('menu.properties'),
         action: () => System.shell.execCommand(`${appPath('./bin/Properties.wrt')} --entry="${filePath}"`)
     }, deleteMenuItem(onDelete)];
 }
@@ -202,7 +202,7 @@ export function createDirectoryItemRenderer({ navigate, getSelected, setSelected
         const openFolder = () => navigate(folderPath);
         bindItem(item, openFolder, onDelete => [{
             className: 'open',
-            text: 'Open',
+            text: Localization.t('menu.open'),
             icon: 'open-in-new-window',
             action: () => System.shell.execCommand(`explorer --path="${folderPath}"`)
         }, ...commonItemActions(item, 'path', onDelete)]);
@@ -253,13 +253,13 @@ export function createDirectoryItemRenderer({ navigate, getSelected, setSelected
         }, onDelete => {
             const entries = [{
                 className: 'open',
-                text: 'Open',
+                text: Localization.t('menu.open'),
                 icon: 'open-in-new-window',
                 action: () => openFile(filePath)
             }, {
                 icon: 'open-with',
                 className: 'open-with',
-                text: 'Open with...',
+                text: Localization.t('menu.openWith'),
                 action: () => chooseViewer(filePath)
             }, ...commonItemActions(item, 'copy', onDelete)];
             const action = fileTypeAction(filePath, details.type);

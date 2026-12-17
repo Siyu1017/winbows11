@@ -1,3 +1,4 @@
+import i18n from "../../i18n/i18n.ts";
 import { desktopEl, desktopItemsEl } from "./init.js";
 import * as utils from "../../../shared/utils.ts";
 import { fallbackImage } from "../../ui/fallbackImage.js";
@@ -383,30 +384,30 @@ async function init(wrt) {
                 {
                     className: "refresh",
                     icon: "refresh",
-                    text: "Refresh",
+                    text: i18n.t('desktop.menu.refresh'),
                     action: () => {
                         desktop.update();
                     }
                 }, {
                     className: 'sort',
                     icon: "sort",
-                    text: "Sort by",
+                    text: i18n.t('desktop.menu.sortBy'),
                     submenu: [{
                         className: "name",
                         /*icon: "sort_by_name",*/
-                        text: "Name",
+                        text: i18n.t('desktop.menu.name'),
                         action: () => {
                             desktop.update(true, 'name');
                         }
                     },/* {
                             className: "size",
                             icon: "sort_by_size",
-                            text: "Size",
+                            text: i18n.t('desktop.menu.size'),
                             action: () => { }
                         }, {
                             className: "type",
                             icon: "sort_by_type",
-                            text: "Type",
+                            text: i18n.t('desktop.menu.type'),
                             action: () => { }
                         }*/]
                 }, {
@@ -416,7 +417,7 @@ async function init(wrt) {
             if (selected.length <= 1) {
                 items.push({
                     className: "open",
-                    text: "Open",
+                    text: i18n.t('desktop.menu.open'),
                     action: () => {
                         if (command) {
                             System.shell.execCommand(command).catch(e => {
@@ -431,7 +432,7 @@ async function init(wrt) {
                     items.push({
                         className: "open-with",
                         icon: 'open-with',
-                        text: "Open with...",
+                        text: i18n.t('desktop.menu.openWith'),
                         action: () => {
                             System.shell.execCommand(`C:/Winbows/SystemApps/Microhard.Winbows.FileExplorer/app/bin/FileViewerChooser.wrt --path="${path}"`)//.start(`const FILE_PATH="${path}";`);
                         }
@@ -440,21 +441,21 @@ async function init(wrt) {
                 items.push({
                     className: 'copy-as-path',
                     icon: 'copy',
-                    text: 'Copy as path',
+                    text: i18n.t('desktop.menu.copyAsPath'),
                     action: () => {
                         copyToClipboard(path);
                     }
                 }, {
                     className: 'properties',
                     icon: 'info',
-                    text: 'Properties',
+                    text: i18n.t('desktop.menu.properties'),
                     action: () => {
                         System.shell.execCommand(`C:/Winbows/SystemApps/Microhard.Winbows.FileExplorer/app/bin/Properties.wrt --entry="${path}"`);
                     }
                 })
                 if (type != 'directory') {
                     items.push({
-                        text: 'Open file location',
+                        text: i18n.t('desktop.menu.openFileLocation'),
                         icon: 'folder-open',
                         action: () => {
                             System.shell.execCommand('explorer --path=\"C:/User/Desktop\"').catch(e => {
@@ -466,7 +467,7 @@ async function init(wrt) {
                 items.push({
                     className: 'delete',
                     icon: "delete",
-                    text: "Delete",
+                    text: i18n.t('desktop.menu.delete'),
                     action: () => {
                         fs.rm(path, { recursive: true }).then(res => {
                             desktop.update();
@@ -476,7 +477,7 @@ async function init(wrt) {
             } else {
                 items.push({
                     className: "open",
-                    text: "Open",
+                    text: i18n.t('desktop.menu.open'),
                     action: () => {
                         selected.forEach(item => {
                             if (item.command) {
@@ -495,7 +496,7 @@ async function init(wrt) {
                 }, {
                     className: 'delete',
                     icon: "delete",
-                    text: "Delete",
+                    text: i18n.t('desktop.menu.delete'),
                     action: async () => {
                         var temp = selected;
                         for (let i = 0; i < temp.length; i++) {
@@ -522,7 +523,7 @@ async function init(wrt) {
                     }, {
                         className: "set-as-background",
                         icon: "photo",
-                        text: "Set as background",
+                        text: i18n.t('desktop.menu.background'),
                         action: async () => {
                             await window.setBackgroundImage(path);
                         }
@@ -544,7 +545,7 @@ async function init(wrt) {
                         type: 'separator'
                     }, {
                         icon: 'window-snipping',
-                        text: 'Run file',
+                        text: i18n.t('desktop.menu.runFile'),
                         action: async () => {
                             const script = await fs.readFile(path, 'utf-8');
                             const commands = script.split('\n').filter(t => t.trim().length > 0);
@@ -561,7 +562,7 @@ async function init(wrt) {
                     }, {
                         className: "set-as-default-font",
                         icon: 'font',
-                        text: "Set as default font",
+                        text: i18n.t('desktop.menu.defaultFont'),
                         action: async () => {
                             try {
                                 const fontName = 'WINBOWS_FONT_' + [...Array(12)].map(() => Math.floor(Math.random() * 16).toString(16)).join('');
@@ -698,18 +699,18 @@ async function init(wrt) {
             {
                 className: "refresh",
                 icon: "refresh",
-                text: "Refresh",
+                text: i18n.t('desktop.menu.refresh'),
                 action: () => {
                     desktop.update();
                 }
             }, {
                 className: 'sort',
                 icon: "sort",
-                text: "Sort by",
+                text: i18n.t('desktop.menu.sortBy'),
                 submenu: [{
                     className: "name",
                     /*icon: "sort_by_name",*/
-                    text: "Name",
+                    text: i18n.t('desktop.menu.name'),
                     action: () => {
                         desktop.update(true, 'name');
                     }

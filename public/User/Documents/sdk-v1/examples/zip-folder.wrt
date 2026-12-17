@@ -1,0 +1,55 @@
+//! $RTH={"type":"cli","runInBackground":false}
+
+const usage = 'Usage: zip-folder.wrt <source-folder> [output.zip]\n';
+const args = process.argv.slice(2);
+const [sourceArg, outputArg] = args;
+
+async function addDirectory(archive, directory) {
+    for (const entry of await fs.readdir(directory, { withFileTypes: true })) {
+        const entryPath = path.join(directory, entry.name);
+        if (entry.isDirectory()) {
+            await addDirectory(archive.folder(entry.name), entryPath);
+        } else if (entry.isFile()) {
+            archive.file(entry.name, await fs.readFile(entryPath));
+        }
+    }
+}
+
+function downloadFile(bytes, filename) {
+    const blob = new Blob([bytes], { type: 'application/zip' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+if (args.length === 1 && (sourceArg === '--help' || sourceArg === '-h')) {
+    process.stdout.write(usage);
+} else if (!sourceArg || args.length > 2 || (args.length === 2 && !/\.zip$/i.test(outputArg))) {
+    process.stderr.write(usage);
+    process.exitCode = 2;
+} else {
+    try {
+        const source = await fs.realpath(sourceArg);
+        if (!(await fs.stat(source)).isDirectory()) {
+            throw new Error(`Source is not a directory: ${source}`);
+        }
+
+        const sourceName = path.basename(source);
+        const output = path.resolve(process.cwd(), outputArg ?? `${sourceName || 'root'}.zip`);
+        const JSZip = await requireAsync('./jszip.min.js');
+        const zip = new JSZip();
+        await addDirectory(sourceName ? zip.folder(sourceName) : zip, source);
+        const bytes = await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
+
+        downloadFile(bytes, path.basename(output));
+        process.stdout.write(`Download initiated: ${path.basename(output)} (${bytes.byteLength} bytes)\n`);
+    } catch (error) {
+        process.stderr.write(`zip-folder: ${error.message}\n`);
+        process.exitCode = 1;
+    }
+}

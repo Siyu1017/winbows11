@@ -1,5 +1,6 @@
 import './explorer.css';
 import '../pages/style.css';
+import { localize, refreshTranslations } from './localize.js';
 
 function createElement(tag, className) {
     const element = document.createElement(tag);
@@ -34,7 +35,6 @@ export function mountExplorerLayout(container, {
     const pathContainer = createElement('div', 'explorer-pathstrip-path');
     const pathField = createElement('input', 'explorer-pathstrip-path-text');
     const search = createElement('input', 'explorer-pathstrip-search');
-    search.placeholder = 'Search...';
     pathActions.append(...Object.values(navigationButtons));
     pathContainer.appendChild(pathField);
     pathStrip.append(pathActions, pathContainer, search);
@@ -67,7 +67,7 @@ export function mountExplorerLayout(container, {
         const buttonGroup = createElement('div', 'explorer-footer-button-group');
         for (const { id, label, onClick } of footerActions) {
             const button = createElement('button', `explorer-footer-button ${id}`);
-            button.textContent = label;
+            localize(button, label);
             button.addEventListener('click', onClick);
             buttonGroup.appendChild(button);
         }
@@ -76,8 +76,21 @@ export function mountExplorerLayout(container, {
     footer.append(footerLeft, footerRight);
     container.append(pathStrip, actionBar, content, footer);
 
+    function updateLabels() {
+        search.placeholder = Localization.t('navigation.search');
+        for (const [action, button] of Object.entries(navigationButtons)) {
+            const label = Localization.t(`navigation.${action}`);
+            button.setAttribute('aria-label', label);
+            button.title = label;
+        }
+        refreshTranslations(container);
+    }
+    updateLabels();
+    const stopLocalization = Localization.onChange(updateLabels);
+
     return {
         canvas, footerPageItems, footerPageSize, footerSelectedItems, navigationButtons, pathField, sidebar, viewerContainer,
+        stopLocalization,
         setPath(pagePath) {
             pathField.value = pagePath;
         },
@@ -87,6 +100,7 @@ export function mountExplorerLayout(container, {
             } else {
                 viewerContainer.replaceChildren(pageContent, canvas);
             }
+            refreshTranslations(viewerContainer);
         }
     };
 }

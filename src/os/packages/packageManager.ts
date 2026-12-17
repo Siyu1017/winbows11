@@ -62,6 +62,7 @@ async function readInstalledManifest(fs: NodeFS, packageRoot: string): Promise<D
 export class PackageManager {
     readonly registry: PackageRegistry;
     private readonly mutations = new Map<string, Promise<unknown>>();
+    private readonly packageChanges = new EventTarget();
 
     constructor(private readonly fs: NodeFS) {
         this.registry = new PackageRegistry(fs);
@@ -70,6 +71,12 @@ export class PackageManager {
     async initialize(): Promise<void> {
         await this.registry.load();
         await this.reconcile();
+    }
+
+    onPackageChange(name: string, listener: (installed: boolean) => void): () => void {
+        const relay = (event: Event) => listener((event as CustomEvent<boolean>).detail);
+        this.packageChanges.addEventListener(name, relay);
+        return () => this.packageChanges.removeEventListener(name, relay);
     }
 
     private async mutate<T>(name: string, operation: () => Promise<T>): Promise<T> {
@@ -93,7 +100,9 @@ export class PackageManager {
                     throw new Error(`Package type mismatch for install: ${current.name}`);
                 }
             }
-            return installPackage(this.fs, pkg, installed => this.registry.register(installed), onProgress);
+            const result = await installPackage(this.fs, pkg, installed => this.registry.register(installed), onProgress);
+            this.packageChanges.dispatchEvent(new CustomEvent(pkg.metadata.name, { detail: true }));
+            return result;
         });
     }
 
@@ -119,7 +128,9 @@ export class PackageManager {
                 throw new Error(`${name} is already up to date`);
             }
 
-            return installPackage(this.fs, pkg, installed => this.registry.register(installed), onProgress);
+            const result = await installPackage(this.fs, pkg, installed => this.registry.register(installed), onProgress);
+            this.packageChanges.dispatchEvent(new CustomEvent(name, { detail: true }));
+            return result;
         });
     }
 
@@ -131,7 +142,9 @@ export class PackageManager {
             if (!await this.registry.has(name)) return false;
 
             const { packageType } = await this.getInstalledLocation(name);
-            return uninstallPackage(this.fs, name, packageType, () => this.registry.unregister(name, packageType === "system"));
+            const removed = await uninstallPackage(this.fs, name, packageType, () => this.registry.unregister(name, packageType === "system"));
+            if (removed) this.packageChanges.dispatchEvent(new CustomEvent(name, { detail: false }));
+            return removed;
         });
     }
 

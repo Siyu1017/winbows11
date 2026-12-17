@@ -9,7 +9,8 @@ import Logger, { WinbowsDebugLog } from "../runtime/logger.js";
 import { desktopEl } from "./desktop/init.js";
 import timer from "../runtime/timer.js";
 import desktop from "./desktop/desktop.js";
-import { delay, getJsonFromURL, randomID, safeEscape } from "../../shared/utils.ts";
+import { delay, getJsonFromURL, randomID } from "../../shared/utils.ts";
+import i18n from "../i18n/i18n.ts";
 import SystemInformation from "../runtime/systemInformation.ts";
 import { randomUUID } from "../../shared/crypto/random.ts";
 // import Copilot from "./copilot/chat.js";
@@ -64,7 +65,7 @@ export default async function init() {
                     snappable: false,
                     mica: false,
                     type: 'popup',
-                    title: 'File Picker'
+                    title: i18n.t('explorer.filePicker')
                 }, {
                     env: {
                         pipe: id
@@ -123,11 +124,11 @@ export default async function init() {
         if (!ctx || ctx?.process?.env?.SECRET !== explorerSecret || started) return;
         started = true;
 
-        loading.textWithProgress('Initializing Taskbar...', 64);
-        taskbar = await Taskbar();
+        loading.textWithProgress(i18n.t('boot.taskbar'), 64);
+        taskbar = await Taskbar(explorerProcess.process);
         Explorer.taskbar = taskbar;
 
-        loading.textWithProgress('Initializing Desktop...', 70);
+        loading.textWithProgress(i18n.t('boot.desktop'), 70);
         await desktop.init(ctx);
         desktop.update();
         timer.mark('Desktop');
@@ -139,7 +140,7 @@ export default async function init() {
         //window.copilot = copilot;
         //timer.groupEnd();
 
-        loading.textWithProgress('Loading Background Image...', 74);
+        loading.textWithProgress(i18n.t('boot.background'), 74);
 
         try {
             const d = Date.now() - SystemInformation.startTime;
@@ -159,7 +160,7 @@ export default async function init() {
         logger.info('Initializing lock screen...');
         viewport.root.appendChild(lockScreen.container);
 
-        loading.textWithProgress('Almost done!', 84);
+        loading.textWithProgress(i18n.t('boot.finishing'), 84);
 
         try {
             await createFileURL(fs, 'C:/Winbows/System32/icons/user.png').then(url => {
@@ -215,10 +216,10 @@ export default async function init() {
                 const warningContinueButton = document.createElement('button');
                 const warningCancelButton = document.createElement('button');
 
-                warningHeader.innerHTML = `Are you sure you want to execute the command "${safeEscape(params.command)}" parsed from the URL?`;
-                warningContent.innerHTML = `Executing a command from an unknown source may pose a serious risk to your system or data security. Please carefully verify the trustworthiness of the source and make sure you fully understand the possible consequences before proceeding.`;
-                warningCancelButton.innerHTML = 'Cancel';
-                warningContinueButton.innerHTML = 'Continue';
+                warningHeader.textContent = i18n.t('dialog.runCommand.title', { command: params.command });
+                warningContent.textContent = i18n.t('dialog.runCommand.warning');
+                warningCancelButton.textContent = i18n.t('dialog.cancel');
+                warningContinueButton.textContent = i18n.t('dialog.continue');
 
                 warning.className = 'execute-command-warning';
                 warningWindow.className = 'execute-command-warning-window';

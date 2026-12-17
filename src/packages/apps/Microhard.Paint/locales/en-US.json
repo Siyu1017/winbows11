@@ -1,0 +1,9 @@
+{
+    "app.title": "Paint",
+    "tool.undo": "Undo",
+    "tool.redo": "Redo",
+    "tool.move": "Move",
+    "tool.select": "Select",
+    "tool.draw": "Draw",
+    "tool.eraser": "Eraser"
+}

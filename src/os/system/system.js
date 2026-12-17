@@ -5,6 +5,7 @@ import { commandRegistry } from "./shell/commandRegistry.js";
 import { ShellInstance } from "./shell/shell.js";
 import { enumerateVolumes, getSystemFS } from "../fs/systemFs.ts";
 import ThemeManager from "./themeManager.js";
+import i18n, { languageSettings } from "../i18n/i18n.ts";
 import rom from "../storage/rom.js";
 // import { tasklist } from "../kernel/wrt/wrt.ts";
 import initializeExplorer from "../explorer/explorer.wrt";
@@ -33,7 +34,7 @@ async function init() {
         })();
     }
 
-    loading.textWithProgress('Initializing System...', 60);
+    loading.textWithProgress(i18n.t('boot.system'), 60);
 
     const logger = new Logger({
         module: 'System'
@@ -68,6 +69,7 @@ async function init() {
     System.WinUI = WinUI;
     System.WApplication = '';
     System.theme = ThemeManager;
+    Object.defineProperty(System, 'language', { value: languageSettings, enumerable: true });
     System.rom = rom;
     System.tasklist = tasklist;
     System.ShellInstance = ShellInstance;

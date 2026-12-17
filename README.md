@@ -295,6 +295,8 @@ npm run packages:create-app
 
 Application sources live in `src/packages/apps/` and system application sources in `src/packages/system-apps/`. WRT TypeScript declarations are maintained in `types/wrt/`, with runnable SDK examples in `public/User/Documents/sdk-v1/examples/`.
 
+See [Localizing a WRT package](src/os/kernel/wrt/README.md#localizing-a-wrt-package) to add package translations or contribute a Winbows11 display language.
+
 ## Project Structure
 
 ```text

@@ -17,10 +17,12 @@ import raiseBSOD from "../errors/raiseBSOD.js";
 import { getJsonFromURL } from "../../shared/utils.ts";
 import SystemInformation from "../runtime/systemInformation.ts";
 import options from "../runtime/systemOptions.ts";
+import i18n, { initializeLocalization } from "../i18n/i18n.ts";
 
 const STARTUP_PACKAGES = ['Microhard.Winbows.Edge', 'Microhard.Winbows.Info'];
 
 async function boot() {
+    initializeLocalization();
     ModuleManager.register('Logger', Logger, 'original');
     ModuleManager.register('WinbowsDebugLog', WinbowsDebugLog, 'original');
     ModuleManager.register('viewport', viewport, 'original');
@@ -31,7 +33,7 @@ async function boot() {
     const fs = await initializeSystemFS();
 
     if (needsMigration) {
-        await showMigrationUI(async update => {
+        await showMigrationUI(i18n, async update => {
             await migrateLegacyFilesystem(fs, update);
         });
     }
@@ -63,12 +65,12 @@ async function boot() {
 
     logger.info('Starting Winbows11...');
 
-    const checkIntegrityText = loading.textWithProgress('Checking resource integrity...', 0);
+    const checkIntegrityText = loading.textWithProgress(i18n.t('boot.checkResources'), 0);
     await ensureSystemResources({
         fs, logger,
         forceRestoreCriticalResources: options.get('Resources.IntegrityCheck.OverrideLocalCriticalResources'),
         onProgress: ({ completed, total }) => {
-            checkIntegrityText.update(`Checking resource integrity (${completed}/${total})`);
+            checkIntegrityText.update(i18n.t('boot.checkProgress', { completed, total }));
             loading.setProgress(completed / total * 10);
         }
     });
@@ -92,18 +94,18 @@ async function boot() {
     timer.mark('initialize');
 
     const baseProgress = 10;
-    const packageLoadingText = loading.textWithProgress(`Preparing system packages`, baseProgress);
+    const packageLoadingText = loading.textWithProgress(i18n.t('boot.packages'), baseProgress);
 
     let completed = 0;
     await provisionSystemPackages(packageManager, progress => {
         if (completed == progress.completed) return;
         completed = progress.completed;
-        packageLoadingText.update(`Preparing system packages (${progress.completed}/${progress.total})`);
+        packageLoadingText.update(i18n.t('boot.packageProgress', progress));
         loading.setProgress(baseProgress + (progress.completed / progress.total) * 50);
     }, (message, error) => logger.warn(message, error));
     timer.mark('provision system packages');
     await installStartupPackages(packageManager, STARTUP_PACKAGES, {
-        onStart: () => loading.textWithProgress('Installing startup apps…', 60),
+        onStart: () => loading.textWithProgress(i18n.t('boot.startupApps'), 60),
         warn: (message, error) => logger.warn(message, error)
     });
     timer.groupEnd('Package Manager');

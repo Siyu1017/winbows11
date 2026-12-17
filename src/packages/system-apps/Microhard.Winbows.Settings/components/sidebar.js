@@ -1,6 +1,7 @@
 const { Link } = await requireAsync('./link.js');
 const { router } = await requireAsync('../_router.js');
 const { sidebarItems } = await requireAsync('../sidebarItems.js');
+const { localize } = await requireAsync('../localize.js');
 
 // await fs.init();
 
@@ -41,6 +42,8 @@ function sidebar() {
 
     accountName.innerHTML = 'Admin';
     accountEmail.innerHTML = 'admin@outlook.com';
+    localize(searchInput, 'app.search', undefined, 'placeholder');
+    localize(searchButton, 'app.search', undefined, 'aria-label');
     searchButton.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="search-icon"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>';
     fs.readFile('C:/Winbows/System32/icons/user.png').then(bytes => URL.createObjectURL(new Blob([bytes]))).then((url) => {
         accountAvatar.style.backgroundImage = `url(${url})`;
@@ -69,7 +72,7 @@ function sidebar() {
         fs.readFile(item.icon).then(bytes => URL.createObjectURL(new Blob([bytes]))).then((url) => {
             pageIcon.style.backgroundImage = `url(${url})`;
         })
-        pageTitle.innerHTML = item.title;
+        localize(pageTitle, item.title);
         pageItem.setAttribute('href', item.path);
         pageItem.addEventListener('click', async () => {
             currentPage = item.path;

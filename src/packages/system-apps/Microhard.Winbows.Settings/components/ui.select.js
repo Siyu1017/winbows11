@@ -1,3 +1,5 @@
+const { localize } = await requireAsync('../localize.js');
+
 function getPosition(element) {
     function offset(el) {
         var rect = el.getBoundingClientRect(),
@@ -21,12 +23,14 @@ function Select(options = [], handler = function () { }) {
     selectElement.appendChild(selectExpand);
 
     var selected = {};
-    var selectedIndex = -1;
+    function renderSelected() {
+        if (selected.text) selectText.textContent = selected.text;
+        else localize(selectText, selected.textKey ?? 'control.select');
+    }
 
-    options.forEach((option, i) => {
+    options.forEach(option => {
         if (option.selected) {
             selected = option;
-            selectedIndex = i;
         }
         option.action = function () {
             options.forEach((option) => {
@@ -35,16 +39,18 @@ function Select(options = [], handler = function () { }) {
             option.selected = true;
             handler(option);
             selected = option;
-            selectedIndex = i;
-            selectText.innerText = selected.text || 'Please select...';
+            renderSelected();
         }
     })
 
-    selectText.innerText = selected.text || 'Please select...';
+    renderSelected();
 
     selectElement.addEventListener('click', (e) => {
         const position = getPosition(selectElement);
-        const menu = WinUI.contextMenu(options, {
+        const menu = WinUI.contextMenu(options.map(option => ({
+            ...option,
+            text: option.textKey ? Localization.t(option.textKey) : option.text
+        })), {
             showIcon: false
         })
         if (e.type.startsWith('touch')) {

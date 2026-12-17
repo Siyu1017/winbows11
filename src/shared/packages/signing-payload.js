@@ -1,4 +1,5 @@
 import { SHA256_RE, COMMAND_RE, PROTOCOL_RE } from "./constants.js";
+import { parsePackageLocales } from "./locales.js";
 
 function normalizeStringList(value, field, pattern) {
     if (value === undefined) return [];
@@ -67,11 +68,13 @@ export function createPackageSigningPayload(metadata) {
 
     const commands = normalizeStringList(metadata.commands, "commands", COMMAND_RE);
     const protocols = normalizeStringList(metadata.protocols, "protocols", PROTOCOL_RE);
+    const locales = parsePackageLocales(metadata.locales);
 
     return [
         "winbows-package-v1",
         `commands:${JSON.stringify(commands)}`,
         `protocols:${JSON.stringify(protocols)}`,
+        ...(locales ? [`locales:${JSON.stringify(locales)}`] : []),
         metadata.name,
         metadata.version,
         archiveSha256,

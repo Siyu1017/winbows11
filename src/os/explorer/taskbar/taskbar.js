@@ -5,8 +5,9 @@ import { EventEmitter, getPosition } from "../../../shared/utils.ts";
 import { ControlPanel } from "./controlPanel.js";
 import timer from "../../runtime/timer.js";
 import IconManager from "./iconManager.js";
+import i18n from "../../i18n/i18n.ts";
 
-async function Taskbar() {
+async function Taskbar(explorerProcess) {
     timer.group('Taskbar');
 
     const savedAlignment = localStorage.getItem('WINBOWS_TASKBAR_ALIGNMENT');
@@ -27,29 +28,33 @@ async function Taskbar() {
     const taskbarIconsItems = document.createElement('div');
     const taskbarIconsApps = document.createElement('div');
     const taskbarControls = document.createElement('div');
-    const taskbarMenu = WinUI.contextMenu([
-        {
-            className: "taskmgr",
-            icon: "diagnostic",
-            text: "Task Manager",
-            action: () => {
-                System.shell.execCommand('taskmgr').catch(e => {
-                    console.error(e);
-                })
-            }
-        }, {
-            type: "separator"
-        }, {
-            className: "settings",
-            icon: "settings",
-            text: "Taskbar Settings",
-            action: () => {
-                System.shell.execCommand('settings --path=/personalization/taskbar').catch(e => {
-                    console.error(e);
-                })
+    const onLocaleChange = listener => {
+        if (explorerProcess.alive) explorerProcess.once('exit', i18n.onChange(listener));
+    };
+    const taskbarMenu = WinUI.contextMenu([]);
+    function updateMenu() {
+        taskbarMenu.setItems([
+            {
+                className: "taskmgr",
+                icon: "diagnostic",
+                text: i18n.t('taskbar.menu.taskManager'),
+                action: () => {
+                    System.shell.execCommand('taskmgr').catch(console.error);
+                }
+            }, {
+                type: "separator"
+            }, {
+                className: "settings",
+                icon: "settings",
+                text: i18n.t('taskbar.menu.settings'),
+                action: () => {
+                    System.shell.execCommand('settings --path=/personalization/taskbar').catch(console.error);
+                },
             },
-        },
-    ])
+        ]);
+    }
+    updateMenu();
+    onLocaleChange(updateMenu);
 
     taskbar.className = 'taskbar';
     taskbarIcons.className = 'taskbar-group icons';
@@ -94,7 +99,8 @@ async function Taskbar() {
         }
     })
 
-    const controlPanel = ControlPanel(taskbarControls);
+    const controlPanel = ControlPanel(taskbarControls, onLocaleChange);
+    explorerProcess.once('exit', controlPanel.stopClock);
     const resizeElements = [taskbarIcons, taskbarControls, controlPanel.panel, controlPanel.sidebar];
     const resizeMotion = { duration: 160, easing: 'cubic-bezier(.2, .8, .2, 1)' };
     const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -164,7 +170,7 @@ async function Taskbar() {
     resizeSettingsObserver.observe(document.body, { attributeFilter: ['data-taskbar-style', 'data-taskbar-align'] });
     reduceMotion.addEventListener('change', cancelResizeAnimation);
 
-    const iconManager = await IconManager({ taskbarIconsApps, taskbarIconsItems, resizeAppIcons });
+    const iconManager = await IconManager({ taskbarIconsApps, taskbarIconsItems, resizeAppIcons, onLocaleChange });
     ModuleManager.register('IconManager', iconManager, 'original');
 
     timer.groupEnd();

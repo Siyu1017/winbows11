@@ -3,18 +3,18 @@ const { SettingItem } = await requireAsync('../components/setting.item.js');
 var settingItems = [
     {
         icon: 'photo',
-        title: 'Background',
-        description: 'Choose a desktop background image',
+        title: 'page.background',
+        description: 'personalization.backgroundDescription',
         href: '/personalization/background'
     }, {
         icon: 'color',
-        title: 'Themes',
-        description: 'Choose light or dark mode',
+        title: 'page.themes',
+        description: 'personalization.themesDescription',
         href: '/personalization/themes'
     }, {
         icon: 'sip-redock',
-        title: 'Taskbar',
-        description: 'Taskbar behaviors, system pins',
+        title: 'page.taskbar',
+        description: 'personalization.taskbarDescription',
         href: '/personalization/taskbar'
     }
 ]

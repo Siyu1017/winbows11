@@ -3,7 +3,7 @@ async function main() {
 
     let mainWindow;
 
-    process.title = 'File Explorer';
+    process.title = Localization.t('app.explorer');
 
     app.on('ready', () => {
         mainWindow = new BrowserWindow({

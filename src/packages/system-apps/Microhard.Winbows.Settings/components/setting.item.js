@@ -1,4 +1,5 @@
 const { Link } = await requireAsync('./link.js');
+const { localize } = await requireAsync('../localize.js');
 
 function SettingItem(data) {
     const link = Link(data.href);
@@ -19,8 +20,8 @@ function SettingItem(data) {
     link.setAttribute('href', data.href);
     const icon = WinUI.createIcon(data.icon, '1.25rem');
     if (icon) settingItemIcon.appendChild(icon);
-    settingItemTitle.innerHTML = data.title;
-    settingItemDescription.innerHTML = data.description || "";
+    localize(settingItemTitle, data.title);
+    if (data.description) localize(settingItemDescription, data.description);
 
     link.appendChild(settingItem);
     settingItem.appendChild(settingItemIcon);

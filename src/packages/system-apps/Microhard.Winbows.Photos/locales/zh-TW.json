@@ -1,0 +1,10 @@
+{
+    "app.title": "相片",
+    "photo.chooseBefore": "請從",
+    "photo.explorer": "檔案總管",
+    "photo.chooseAfter": "選擇影像檔案，再使用相片開啟。",
+    "photo.unsupported": "不支援的檔案類型（{{extension}}）",
+    "photo.notFound": "無法開啟檔案：{{path}}",
+    "photo.failed": "無法載入影像：{{path}}",
+    "photo.loading": "正在載入…"
+}

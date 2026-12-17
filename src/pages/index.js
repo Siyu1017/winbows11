@@ -1,6 +1,8 @@
 import { getJsonFromURL } from '../shared/utils.ts';
 import rom from '../os/storage/rom.js';
+import i18n, { initializeLocalization } from '../os/i18n/i18n.ts';
 
+initializeLocalization();
 console.log(`winbows11 v${__VERSION__}`);
 
 // Hardware-manager client. The Service Worker owns the actual hardware state;
@@ -163,12 +165,12 @@ Object.defineProperty(window.modes, 'dev', {
                 warningIcon.innerHTML = '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"></path><path d="M12 9v4"></path><path d="M12 17h.01"></path>';
 
                 warningTitle.style = "max-width: 80%;word-break: auto-phrase;font-weight: 600;font-size: 1.25rem;margin-top: 1rem;";
-                warningTitle.innerHTML = "Warning for iPhone/iPad/Mac users";
+                warningTitle.textContent = i18n.t('browser.apple.title');
                 warningDescription.style = "font-size: .875rem;color: #454545;margin: .375rem;";
-                warningDescription.innerHTML = "There are a number of known styling issues with Winbows11 on iPhone/iPad/Mac. Until this issue is resolved, we recommend that you use another device to browse this site.";
+                warningDescription.textContent = i18n.t('browser.apple.description');
 
                 warningContinue.style = "color: rgb(255, 255, 255);margin-bottom: 0.5rem;padding: 0.75rem 1.25rem;background: rgb(0, 103, 192);border-radius: 0.5rem;font-size:.925rem;text-decoration: none;cursor: pointer;user-select: none;-webkit-user-drag: none;outline: 0;border: 0;margin-top: 1rem;";
-                warningContinue.innerHTML = "Continue to visit Winbows11";
+                warningContinue.textContent = i18n.t('browser.apple.continue');
 
                 warningContinue.addEventListener("click", () => {
                     warning.remove();
@@ -202,9 +204,9 @@ Object.defineProperty(window.modes, 'dev', {
         const errorFooter = document.createElement('div');
         const errorCloseButton = document.createElement('button');
 
-        errorHeader.innerHTML = 'An error occurred while loading Winbows11';
-        errorContent.innerHTML = e.message;
-        errorCloseButton.innerHTML = 'Close';
+        errorHeader.textContent = i18n.t('browser.loadError');
+        errorContent.textContent = e.message;
+        errorCloseButton.textContent = i18n.t('browserwindow.toolbarcontextmenu.close');
 
         error.style = 'position: fixed;top: 0px;left: 0px;width: 100vw;height: var(--winbows-screen-height);display: flex;align-items: center;justify-content: center;background-color: rgba(0, 0, 0, 0.5);z-index: 999999999999;font-family: -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Oxygen-Sans, Ubuntu, Cantarell, &quot;Helvetica Neue&quot;, sans-serif;color:#000;';
         errorWindow.style = 'display: flex;flex-direction: column;align-items: center;justify-content: center;background-color: rgb(255, 255, 255);padding: 2rem 4rem;border-radius: 1.5rem;box-shadow: rgba(0, 0, 0, 0.2) 0px 0px 1rem;max-width: min(600px, -2rem + 100vw);width: 100%;max-height: min(calc(var(--winbows-screen-height) * 80%), calc(var(--winbows-screen-height) - 2rem));overflow: auto;';
@@ -291,8 +293,10 @@ Object.defineProperty(window.modes, 'dev', {
                 return parseFloat((bytes / Math.pow(k, i)).toFixed(dm)) + sizes[i];
             }
 
-            var buildSize = latestBuildData != null ? formatBytes(latestBuildData.size, 0) : '[Failed to get build size]';
-            var predictedInstallationTime = latestBuildData != null ? (Math.ceil((69925609 / 1024 / 1024) / ((navigator.connection ? navigator.connection.downlink : 2) / 4) / 60) + 'minute(s)') : '[Failed to calculate download time]';
+            var buildSize = latestBuildData != null ? formatBytes(latestBuildData.size, 0) : i18n.t('install.unknownSize');
+            var predictedInstallationTime = latestBuildData != null
+                ? i18n.t('install.minutes', { count: Math.ceil((latestBuildData.size / 1024 / 1024) / ((navigator.connection?.downlink || 2) / 4) / 60) })
+                : i18n.t('install.unknownTime');
 
             var confirm = document.createElement('div');
             var confirmWindow = document.createElement('div');
@@ -327,11 +331,32 @@ Object.defineProperty(window.modes, 'dev', {
             confirmButtons.appendChild(confirmCancel);
             confirmButtons.appendChild(confirmInstall);
 
-            confirmTitle.innerHTML = 'Install Winbows11 in your browser?';
-            confirmDescription.innerHTML = `<div>Installing Winbows11 in the browser can make it run more smoothly than using the internet. Its size is about <span class='confirm-highlighted-text'>${buildSize}</span>, and the installation is expected to take around <span class='confirm-highlighted-text'>${predictedInstallationTime}</span>.</div><br><div>If you don't want to install it, you can also just use the Internet to experience Winbows11! </div>`;
-            confirmTip.innerHTML = "<div>If you choose to install, we will save the necessary files for Winbows11 to <a href='https://developer.mozilla.org/zh-TW/docs/Web/API/IndexedDB_API/Using_IndexedDB' in the browser target='_blank' class='confirm-learn-link'>Indexed DB</a>. </div>";
-            confirmCancel.innerHTML = 'Refuse';
-            confirmInstall.innerHTML = 'Install';
+            confirmTitle.textContent = i18n.t('install.title');
+            const overview = document.createElement('div');
+            const onlineOption = document.createElement('div');
+            const indexedDBLink = document.createElement('a');
+            const estimates = { '{{size}}': buildSize, '{{duration}}': predictedInstallationTime };
+            for (const part of i18n.t('install.description').split(/(\{\{size\}\}|\{\{duration\}\})/)) {
+                if (Object.hasOwn(estimates, part)) {
+                    const estimate = document.createElement('span');
+                    estimate.className = 'confirm-highlighted-text';
+                    estimate.textContent = estimates[part];
+                    overview.append(estimate);
+                } else {
+                    overview.append(part);
+                }
+            }
+            onlineOption.textContent = i18n.t('install.onlineOption');
+            confirmDescription.append(overview, document.createElement('br'), onlineOption);
+            indexedDBLink.href = 'https://developer.mozilla.org/zh-TW/docs/Web/API/IndexedDB_API/Using_IndexedDB';
+            indexedDBLink.target = '_blank';
+            indexedDBLink.rel = 'noopener';
+            indexedDBLink.className = 'confirm-learn-link';
+            indexedDBLink.textContent = 'Indexed DB';
+            const [before, after] = i18n.t('install.tip').split('{{link}}');
+            confirmTip.append(before, indexedDBLink, after ?? '');
+            confirmCancel.textContent = i18n.t('install.refuse');
+            confirmInstall.textContent = i18n.t('install.action');
             confirmSymbol.innerHTML = '<div class="confirm-symbol-bg"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="confirm-symbol-arrow"><path d="M15 6v10h4l-7 7-7-7h4V6h6z"/></svg></div>';
 
             document.body.style.backgroundPosition = 'center';

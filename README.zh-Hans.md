@@ -293,6 +293,8 @@ npm run packages:create-app
 
 应用程序源代码位于 `src/packages/apps/`，系统应用程序源代码位于 `src/packages/system-apps/`。WRT TypeScript 类型声明维护于 `types/wrt/`，可运行的 SDK 示例位于 `public/User/Documents/sdk-v1/examples/`。
 
+如需添加软件包翻译或贡献 Winbows11 显示语言，请参阅 [WRT 软件包本地化指南](src/os/kernel/wrt/README.md#localizing-a-wrt-package)。
+
 ## 项目结构
 
 ```text

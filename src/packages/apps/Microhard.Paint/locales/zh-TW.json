@@ -1,0 +1,9 @@
+{
+    "app.title": "小畫家",
+    "tool.undo": "復原",
+    "tool.redo": "重做",
+    "tool.move": "移動",
+    "tool.select": "選取",
+    "tool.draw": "繪圖",
+    "tool.eraser": "橡皮擦"
+}

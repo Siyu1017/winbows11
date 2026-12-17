@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+### Added
+
+- Added English and Traditional Chinese display languages for the Winbows desktop, installer, and bundled apps
+- Added a display language picker in Settings > Time & Language. Winbows follows the browser language by default, saves manual selections, and updates supported interfaces live
+- Added a package-scoped WRT localization API and an optional `locales` manifest field. Packages can ship translation dictionaries with English fallback and react to language changes
+
+### Changed
+
+- Standardized the lock screen clock on a 12-hour `h:mm` format across display languages
+
 ## v1.1.0 (2026-12-15)
 
 This release brings together the changes from v1.1.0-beta.1 through v1.1.0-rc.2.

@@ -1,6 +1,9 @@
 import type { NodeFS, Stats } from './nodeFs';
+import type { LocalizationService, TranslationParams } from '../i18n/localization';
 
 const LEGACY_DATABASE = 'WINBOWS_STORAGE';
+const phases = ['open', 'read', 'migrate', 'delete'] as const;
+type MigrationUpdate = (phase: typeof phases[number], params?: TranslationParams) => void;
 
 /** This check runs before a new VFS driver or object store is opened. */
 export async function hasLegacyFilesystem(): Promise<boolean> {
@@ -33,12 +36,12 @@ export async function writeLegacyFile(target: Pick<NodeFS, 'writeFile'>, path: s
     await target.writeFile(path, await legacyDataToBytes(data));
 }
 
-export async function migrateLegacyFilesystem(target: NodeFS, update: (text: string) => void): Promise<void> {
-    update('Opening previous filesystem…');
+export async function migrateLegacyFilesystem(target: NodeFS, update: MigrationUpdate): Promise<void> {
+    update('open');
     const { IDBFS } = await import('../../shared/fs.js');
     const legacy: any = IDBFS('~VFS-MIGRATION');
     try {
-        update('Reading previous filesystem…');
+        update('read');
         if (legacy.exists('C:/')) {
             const paths: string[] = await legacy.readdir('C:/', { recursive: true });
             paths.sort((a, b) => a.split('/').length - b.split('/').length);
@@ -58,7 +61,7 @@ export async function migrateLegacyFilesystem(target: NodeFS, update: (text: str
             const directoryPaths = new Set(records.filter(record => record.isDirectory).map(record => record.path));
             let completed = 0;
             let skippedConflicts = 0;
-            update(`Migrating ${completed}/${records.length} files…`);
+            update('migrate', { completed, total: records.length, skipped: skippedConflicts });
             for (const record of records) {
                 if (record.isDirectory) await target.mkdir(record.path, { recursive: true });
                 else if (record.isFile) {
@@ -80,10 +83,10 @@ export async function migrateLegacyFilesystem(target: NodeFS, update: (text: str
                     }
                 }
                 completed++;
-                update(`Migrating ${completed}/${records.length} files${skippedConflicts ? ` (${skippedConflicts} conflicting records skipped)` : ''}…`);
+                update('migrate', { completed, total: records.length, skipped: skippedConflicts });
             }
         }
-        update('Removing previous filesystem…');
+        update('delete');
         await new Promise<void>((resolve, reject) => {
             const request = indexedDB.deleteDatabase(LEGACY_DATABASE);
             request.onsuccess = () => resolve();
@@ -96,7 +99,7 @@ export async function migrateLegacyFilesystem(target: NodeFS, update: (text: str
 }
 
 /** A deliberately blocking pre-boot UI. No kernel code runs behind this screen. */
-export async function showMigrationUI(runMigration: (update: (text: string) => void) => Promise<void>): Promise<void> {
+export async function showMigrationUI(i18n: Pick<LocalizationService, 't'>, runMigration: (update: MigrationUpdate) => Promise<void>): Promise<void> {
     const overlay = document.createElement('div');
     const dialog = document.createElement('div');
     const title = document.createElement('div');
@@ -106,9 +109,14 @@ export async function showMigrationUI(runMigration: (update: (text: string) => v
     overlay.style.cssText = 'position: fixed;top: 0px;left: 0px;width: 100vw;height: var(--winbows-screen-height);display: flex;align-items: center;justify-content: center;background-color: rgba(0, 0, 0, 0.5);z-index: 99999;font-family: -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Oxygen-Sans, Ubuntu, Cantarell, &quot;Helvetica Neue&quot;, sans-serif;';
     dialog.style.cssText = 'display: flex;flex-direction: column;align-items: center;justify-content: center;background-color: rgb(255, 255, 255);padding: 2rem 4rem;border-radius: 1.5rem;box-shadow: rgba(0, 0, 0, 0.2) 0px 0px 1rem;max-width: min(600px, -2rem + 100vw);width: 100%;max-height: min(calc(var(--winbows-screen-height) * 80%), calc(var(--winbows-screen-height) - 2rem));overflow: auto;color:#000;';
     title.style.cssText = 'font-size: 175%;font-weight: 600;margin: .5rem 0 1.5rem;';
-    title.textContent = 'Data migration required';
-    content.innerHTML = '<div>We detected files saved with a previous version of the Winbows filesystem. They must be migrated before Winbows can start, preventing data loss and inconsistent file records.</div><div style="margin-top:1rem">This update replaces path-based storage with a file table and record IDs for more reliable access.</div>';
-    button.textContent = 'Continue';
+    title.textContent = i18n.t('migration.title');
+    const summary = document.createElement('div');
+    summary.textContent = i18n.t('migration.description');
+    const details = document.createElement('div');
+    details.style.marginTop = '1rem';
+    details.textContent = i18n.t('migration.details');
+    content.append(summary, details);
+    button.textContent = i18n.t('dialog.continue');
     button.style.cssText = buttonStyle;
     dialog.append(title, content, button);
     overlay.append(dialog);
@@ -123,14 +131,8 @@ export async function showMigrationUI(runMigration: (update: (text: string) => v
     tasks.className = 'migrate-task';
     dialog.append(progress, tasks);
 
-    const phases = [
-        ['open', 'Open previous filesystem', 'Failed to open previous filesystem'],
-        ['read', 'Read previous filesystem', 'Failed to read previous filesystem'],
-        ['migrate', 'Migrate files to the new filesystem', 'Failed to migrate'],
-        ['delete', 'Remove previous filesystem', 'Failed to remove previous filesystem']
-    ] as const;
     const rows = new Map<string, { bar: HTMLDivElement; row: HTMLDivElement; text: HTMLDivElement; finish: () => void; reject: () => void }>();
-    for (const [key, label] of phases) {
+    for (const key of phases) {
         const bar = document.createElement('div');
         const row = document.createElement('div');
         const text = document.createElement('div');
@@ -138,7 +140,7 @@ export async function showMigrationUI(runMigration: (update: (text: string) => v
         row.className = 'migrate-task-item';
         row.innerHTML = '<div class="migrate-task-icon"><svg class="migrate-loading-spinner" width="16" height="16" viewBox="0 0 16 16"><circle cx="8px" cy="8px" r="7px"></circle></svg></div>';
         text.className = 'migrate-task-item-text';
-        text.textContent = label;
+        text.textContent = i18n.t(`migration.${key}.label`);
         row.append(text); progress.append(bar); tasks.append(row);
         rows.set(key, {
             bar, row, text,
@@ -155,27 +157,31 @@ export async function showMigrationUI(runMigration: (update: (text: string) => v
         });
     }
     let active = 0;
-    const update = (message: string) => {
-        const next = message.startsWith('Opening') ? 0 : message.startsWith('Reading') ? 1 : message.startsWith('Migrating') ? 2 : 3;
-        while (active < next) rows.get(phases[active++][0])!.finish();
-        rows.get(phases[next][0])!.text.textContent = message;
+    const update: MigrationUpdate = (phase, params) => {
+        const next = phases.indexOf(phase);
+        while (active < next) rows.get(phases[active++])!.finish();
+        const key = `migration.${phase}.${params?.skipped ? 'skipped' : 'progress'}`;
+        rows.get(phase)!.text.textContent = i18n.t(key, params);
         active = next;
     };
 
     const run = async (): Promise<void> => {
         try {
             await runMigration(update);
-            phases.forEach(([key]) => rows.get(key)!.finish());
+            phases.forEach(key => rows.get(key)!.finish());
             const continueButton = document.createElement('button');
-            continueButton.textContent = 'Continue';
+            continueButton.textContent = i18n.t('dialog.continue');
             continueButton.style.cssText = 'color: rgb(255, 255, 255);padding: 0.625rem 1.25rem;background: rgb(0, 103, 192);border-radius: 0.5rem;font-size: 1rem;text-decoration: none;cursor: pointer;user-select: none;-webkit-user-drag: none;outline: 0px;border: 0px;margin-top: 1rem;font-family: inherit;font-weight: 600;';
             dialog.append(continueButton);
             await new Promise<void>(resolve => continueButton.addEventListener('click', () => location.reload(), { once: true }));
             overlay.remove();
         } catch (error) {
             console.error(error)
-            rows.get(phases[active][0])!.reject();
-            rows.get(phases[active][0])!.text.textContent = `${phases[active][2]}: ${error instanceof Error ? error.message : (error as any)?.message || String(error)}`;
+            const phase = phases[active];
+            rows.get(phase)!.reject();
+            rows.get(phase)!.text.textContent = i18n.t(`migration.${phase}.error`, {
+                detail: error instanceof Error ? error.message : String(error)
+            });
             const buttons = document.createElement('div');
             const laterBtn = document.createElement('button');
             const retryBtn = document.createElement('button');
@@ -184,8 +190,8 @@ export async function showMigrationUI(runMigration: (update: (text: string) => v
             laterBtn.className = 'migrate-button outline';
             retryBtn.className = 'migrate-button';
 
-            laterBtn.innerHTML = 'Migrate later';
-            retryBtn.innerHTML = 'Retry';
+            laterBtn.textContent = i18n.t('migration.later');
+            retryBtn.textContent = i18n.t('migration.retry');
 
             dialog.appendChild(buttons);
             buttons.append(laterBtn, retryBtn);

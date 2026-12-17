@@ -1,6 +1,6 @@
 //! $RTH={"type":"gui"}
 
-process.title = 'File Transfer';
+process.title = Localization.t('transfer.title');
 
 import './index.css';
 
@@ -8,8 +8,8 @@ let lastTime = Date.now();
 const startTime = lastTime;
 
 let state = {
-    title: 'Loading...',
-    current: 'Unknown',
+    title: null,
+    current: null,
     processed: 0,
     total: 0
 };
@@ -61,15 +61,16 @@ document.body.appendChild(infoElement);
 document.body.classList.add('winui');
 
 function updateItems() {
-    percentElement.textContent = ~~((state.processed / state.total) * 100) + '% complete';
-    progressBar.style.width = (state.processed / state.total) * 100 + '%';
-    titleElement.textContent = state.title;
-    nameElement.textContent = `Name: ${state.current}`;
-    lastElement.textContent = `Remaining items: ${state.total - state.processed}`;
+    const percent = state.total ? Math.floor(state.processed / state.total * 100) : 0;
+    percentElement.textContent = Localization.t('transfer.percent', { percent });
+    progressBar.style.width = percent + '%';
+    titleElement.textContent = state.title ?? Localization.t('transfer.loading');
+    nameElement.textContent = Localization.t('transfer.name', { name: state.current ?? Localization.t('transfer.unknown') });
+    lastElement.textContent = Localization.t('transfer.remainingItems', { count: state.total - state.processed });
 }
 
 function updateTime() {
-    timeElement.textContent = `Remaining times: ${predictTime()}`;
+    timeElement.textContent = Localization.t('transfer.remainingTime', { time: predictTime() });
 }
 
 function predictTime() {
@@ -77,15 +78,15 @@ function predictTime() {
     const lastItems = state.total - state.processed;
     const seconds = ~~(avarageTime * lastItems);
     if (state.processed == 0) {
-        return 'Calculating...';
+        return Localization.t('transfer.calculating');
     } else if (seconds < 60) {
-        return `${seconds} sencond(s)`;
+        return Localization.t('transfer.seconds', { count: seconds });
     } else if (seconds < 60 * 60) {
-        return `${~~(seconds / 60)} minute(s) and ${seconds % 60} sencond(s)`;
+        return Localization.t('transfer.minutesAndSeconds', { minutes: Math.floor(seconds / 60), seconds: seconds % 60 });
     } else if (seconds < 60 * 60 * 24) {
-        return `${~~(seconds / (60 * 60))} hour(s)`;
+        return Localization.t('transfer.hours', { count: Math.floor(seconds / 3600) });
     } else {
-        return 'more than one day';
+        return Localization.t('transfer.overDay');
     }
 }
 
@@ -93,6 +94,11 @@ updateTime();
 updateItems();
 
 const intervalId = setInterval(update, 1000);
+Localization.onChange(() => {
+    process.title = Localization.t('transfer.title');
+    updateTime();
+    updateItems();
+});
 
 function update() {
     updateTime();

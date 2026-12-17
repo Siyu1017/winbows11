@@ -3,6 +3,7 @@ import { driveIcon, folderIcon, formatBytes, getImageURL, renderDirectory } from
 import { bindNavigationButtons, loadExplorerPage, mountSidebar, renderVolumes, updateNavigationButtons } from '../shared/explorer/navigation.js';
 import { createDirectoryItemRenderer } from '../shared/explorer/items.js';
 import { bindMarqueeSelection } from '../shared/explorer/selection.js';
+import { localize } from '../shared/explorer/localize.js';
 
 export async function setupTab(browserWindow, tab, page = 'pages://home') {
     const layout = mountExplorerLayout(tab.tabviewItem, {
@@ -20,8 +21,22 @@ export async function setupTab(browserWindow, tab, page = 'pages://home') {
         setSelected
     });
 
-    let winTitle = 'File Explorer';
+    let pageData;
+    let winTitle = Localization.t('app.explorer');
     let directorySizeAbortController = null;
+
+    function updateTitle() {
+        if (!pageData) return;
+        tab.changeTitle(pageData.title);
+        winTitle = Localization.t('app.explorerPage', { page: pageData.title });
+        if (tab.tab.classList.contains('active')) browserWindow.changeTitle(winTitle);
+    }
+    const stopTitles = Localization.onChange(updateTitle);
+    tab.on('close', () => {
+        layout.stopLocalization();
+        stopTitles();
+        directorySizeAbortController?.abort();
+    });
 
     function throwIfDirectorySizeCalculationAborted(signal) {
         if (signal?.aborted) {
@@ -89,13 +104,11 @@ export async function setupTab(browserWindow, tab, page = 'pages://home') {
             }
 
             const isDriveRoot = /^[a-zA-Z]:(\/|\\)$/.test(pagePath);
-            const pageData = sidebarNavigation.pages.get(pagePath) ?? {
+            pageData = sidebarNavigation.pages.get(pagePath) ?? {
                 title: isDriveRoot ? pagePath : path.basename(pagePath),
                 icon: isDriveRoot ? driveIcon : folderIcon
             };
-            tab.changeTitle(pageData.title);
-            browserWindow.changeTitle(pageData.title + ' - File Explorer');
-            winTitle = pageData.title + ' - File Explorer';
+            updateTitle();
 
             getImageURL(pageData.icon).then(url => {
                 tab.changeIcon(url);
@@ -135,19 +148,20 @@ export async function setupTab(browserWindow, tab, page = 'pages://home') {
     }
 
     function updateSummary(pagePath, _stat, count) {
-        footerPageItems.textContent = `${count} Items`;
-        footerPageSize.innerHTML = 'Calculating size…';
+        localize(footerPageItems, 'directory.items', { count });
+        localize(footerPageSize, 'directory.calculatingSize');
         const sizeAbortController = new AbortController();
         directorySizeAbortController = sizeAbortController;
         void getDirectorySize(pagePath, sizeAbortController.signal).then(size => {
             if (!sizeAbortController.signal.aborted && router.getCurrentRoute().replace(/\/$/, '') === pagePath.replace(/\/$/, '')) {
-                footerPageSize.innerHTML = formatBytes(size);
+                delete footerPageSize.dataset.explorerText;
+                footerPageSize.textContent = formatBytes(size);
             }
         }).catch(error => {
             if (sizeAbortController.signal.aborted || error?.name === 'AbortError') return;
             console.warn(`Failed to calculate size for ${pagePath}:`, error);
             if (router.getCurrentRoute().replace(/\/$/, '') === pagePath.replace(/\/$/, '')) {
-                footerPageSize.innerHTML = 'Size unavailable';
+                localize(footerPageSize, 'directory.sizeUnavailable');
             }
         }).finally(() => {
             if (directorySizeAbortController === sizeAbortController) {

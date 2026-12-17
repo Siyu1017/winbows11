@@ -57,20 +57,33 @@ if (!photoPath) {
     await chooseFile();
 }
 
-function chooseFile(message) {
+function chooseFile(messageKey, params) {
     content.style = `width: -webkit-fill-available;
     height: -webkit-fill-available;display: flex;align-items: center;
     justify-content: center;flex-direction: column;`
-    content.innerHTML = `${message ? `<div>${message}</div>` : ''}<div style="
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-">Select an image file from <span data-bind="run" style="text-decoration: underline;margin: 0 4px;cursor: pointer;">File Explorer</span> and open with Photos to view the file</div>`;
+    const message = document.createElement('div');
+    const label = document.createElement('div');
+    const fileExplorer = document.createElement('span');
+    const before = document.createTextNode('');
+    const after = document.createTextNode('');
+    fileExplorer.style = 'text-decoration: underline;margin: 0 4px;cursor: pointer;';
+    label.append(before, fileExplorer, after);
+    content.replaceChildren(...(messageKey ? [message, label] : [label]));
+    function updateLabels() {
+        before.data = Localization.t('photo.chooseBefore');
+        fileExplorer.textContent = Localization.t('photo.explorer');
+        after.data = Localization.t('photo.chooseAfter');
+        if (messageKey) message.textContent = Localization.t(messageKey, params);
+    }
+    updateLabels();
+    const unsubscribe = Localization.onChange(updateLabels);
 
     return new Promise((resolve, reject) => {
-        document.querySelector('[data-bind="run"]').addEventListener('click', async function () {
+        fileExplorer.addEventListener('click', async function () {
             const items = await Explorer.FilePicker();
+            if (!items?.length) return;
             photoPath = items[0];
+            unsubscribe();
             content.style = '';
             content.innerHTML = '';
             resolve();
@@ -87,12 +100,12 @@ function check() {
             const photoExtension = (photoBlobType || path.extname(photoPath)).toLowerCase();
             const photoURL = URL.createObjectURL(blob);
             if (!supportedExtensions.includes(photoExtension)) {
-                resolve(chooseFile(`<div>Unsupported file type ( ${photoExtension} )</div><br>`));
+                resolve(chooseFile('photo.unsupported', { extension: photoExtension }));
             } else {
                 resolve();
             }
         } catch (e) {
-            resolve(chooseFile(`<div>Unsupported file type ( ${photoExtension} )</div><br>`));
+            resolve(chooseFile('photo.notFound', { path: photoPath }));
             console.warn(e);
         }
     })
@@ -150,7 +163,7 @@ viewerActionbarControls.appendChild(viewerActionbarZoomInput);
 viewerActionbarControls.appendChild(viewerActionbarZoomIn);
 
 viewerActionbarInfoResolution.textContent = `0 x 0`;
-viewerActionbarInfoSize.textContent = `Loading...`;
+viewerActionbarInfoSize.textContent = Localization.t('photo.loading');
 viewerActionbarZoomInput.value = 100;
 viewerActionbarZoomIn.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="viewer-actionbar-control-button-icon"><circle cx="11" cy="11" r="8"/><line x1="21" x2="16.65" y1="21" y2="16.65"/><line x1="11" x2="11" y1="8" y2="14"/><line x1="8" x2="14" y1="11" y2="11"/></svg>`;
 viewerActionbarZoomOut.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="viewer-actionbar-control-button-icon"><circle cx="11" cy="11" r="8"/><line x1="21" x2="16.65" y1="21" y2="16.65"/><line x1="8" x2="14" y1="11" y2="11"/></svg>`;
@@ -433,7 +446,8 @@ image.onerror = (e) => {
     height: -webkit-fill-available;
     align-items: center;
     justify-content: center;
-">Failed to load image: ${photoPath}</div>`;
+"></div>`;
+    content.firstElementChild.textContent = Localization.t('photo.failed', { path: photoPath });
 }
 
 function render() {

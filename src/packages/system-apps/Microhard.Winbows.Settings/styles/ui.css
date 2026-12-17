@@ -83,14 +83,16 @@ input.setting-switch-input:checked~.setting-switch-slider:before {
     border-radius: 1000px;
     padding: .25rem .5rem;
     margin-left: .25rem;
-}
-
-.beta::before {
-    content: 'Beta';
     line-height: 1;
     font-size: .875rem;
     height: fit-content;
     display: block;
+}
+
+select.setting-language-select {
+    font: inherit;
+    color: inherit;
+    field-sizing: content;
 }
 
 .new {

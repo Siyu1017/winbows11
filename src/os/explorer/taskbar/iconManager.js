@@ -9,7 +9,7 @@ import ModuleManager from "../../moduleManager.js";
 import StartMenu from "./startMenu.js";
 import Taskview from "./taskview.js";
 
-export default async function IconManager({ taskbarIconsApps, taskbarIconsItems, resizeAppIcons }) {
+export default async function IconManager({ taskbarIconsApps, taskbarIconsItems, resizeAppIcons, onLocaleChange }) {
     timer.group('Icon Manager');
 
     const fs = getSystemFS();
@@ -771,7 +771,7 @@ export default async function IconManager({ taskbarIconsApps, taskbarIconsItems,
                     icon: config.icon
                 });
                 if (config.handler) {
-                    const { open, close } = await config.handler(icon);
+                    const { open, close } = await config.handler(icon, onLocaleChange);
                     icon.on('open', open);
                     icon.on('close', close);
                 }

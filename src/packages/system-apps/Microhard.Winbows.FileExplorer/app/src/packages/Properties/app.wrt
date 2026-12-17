@@ -5,7 +5,7 @@ async function main() {
 
     let mainWindow;
 
-    process.title = 'Properties';
+    process.title = Localization.t('menu.properties');
 
     app.on('ready', () => {
         mainWindow = new BrowserWindow({
@@ -17,7 +17,7 @@ async function main() {
             resizable: false,
             minimizable: false,
             snappable: false,
-            title: 'Properties',
+            title: Localization.t('menu.properties'),
             theme: 'system'
         }, {
             env: {

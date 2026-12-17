@@ -10,7 +10,7 @@ import terminal from "./terminal.js";
 import Logger from "../runtime/logger.js";
 import { UserData, UserPreference } from "./userData.ts";
 import Network from "./panels/network.ts";
-// import i18n from "../i18n/i18n.js";
+import i18n from "../i18n/i18n.ts";
 
 const { root } = viewport;
 const events = {
@@ -114,37 +114,37 @@ export default function Devtool() {
 
     const consoleTab = tabview.add({
         id: 'console',
-        title: 'Console', //i18n.t('devtool.tab.console'),
+        title: i18n.t('devtool.tab.console'),
         content: devtool.devtool,
         closable: false
     })
     const performanceMonitorTab = tabview.add({
         id: 'performance-monitor',
-        title: 'Performance Monitor', //i18n.t('devtool.tab.performance-monitor'),
+        title: i18n.t('devtool.tab.performance-monitor'),
         content: performanceMonitor.container,
         closable: false
     })
     const networkTab = tabview.add({
         id: 'network',
-        title: 'Network', //i18n.t('devtool.tab.performance-monitor'),
+        title: i18n.t('devtool.tab.network'),
         content: Network(),
         closable: false
     })
     const storageTab = tabview.add({
         id: 'storage',
-        title: 'Storage', //i18n.t('devtool.tab.storage'),
+        title: i18n.t('devtool.tab.storage'),
         content: storage,
         closable: false
     })
     const tasksTab = tabview.add({
         id: 'tasks',
-        title: 'Tasks', //i18n.t('devtool.tab.tasks'),
+        title: i18n.t('devtool.tab.tasks'),
         content: tasks,
         closable: false
     })
     const terminalTab = tabview.add({
         id: 'terminal',
-        title: 'Terminal', //i18n.t('devtool.tab.terminal'),
+        title: i18n.t('devtool.tab.terminal'),
         content: terminal,
         closable: false
     })

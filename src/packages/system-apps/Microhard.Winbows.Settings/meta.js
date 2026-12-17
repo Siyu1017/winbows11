@@ -1,17 +1,8 @@
+const { sidebarItems } = await requireAsync('./sidebarItems.js');
+
 module.exports = {
-    "/accessibility": "Accessibility",
-    "/accounts": "Accounts",
-    "/applications": "Applications",
-    "/bluetooth": "Bluetooth & Devices",
-    "/gaming": "Gaming",
-    "/home": "Home",
-    "/network": "Network",
-    "/personalization": "Personalization",
-    "/personalization/background": "Background",
-    "/personalization/taskbar": "Taskbar",
-    "/personalization/themes": "Themes",
-    "/privacy": "Privacy & Security",
-    "/system": "System",
-    "/time": "Time & Language",
-    "/update": "Winbows Update"
-}
+    ...Object.fromEntries(Object.values(sidebarItems).map(item => [item.path, item.title])),
+    '/personalization/background': 'page.background',
+    '/personalization/taskbar': 'page.taskbar',
+    '/personalization/themes': 'page.themes'
+};

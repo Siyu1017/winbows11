@@ -1,3 +1,4 @@
+import i18n from "../../i18n/i18n.ts";
 import { randomID } from "../../../shared/utils.ts";
 import fsUtils from "../../fs/path.ts";
 
@@ -147,7 +148,7 @@ export default function DropHandler(ctx, parameters) {
             resizable: false,
             mica: false,
             type: 'popup',
-            title: 'File Transfer'
+            title: i18n.t('desktop.transfer.title')
         }, {
             env: {
                 pipe: id
@@ -156,8 +157,8 @@ export default function DropHandler(ctx, parameters) {
         await win.load('C:/Winbows/SystemApps/Microhard.Winbows.FileExplorer/app/dist/FileTransfer.js');
 
         let state = {
-            title: 'Uploading File to Desktop...',
-            current: 'Unknown',
+            title: i18n.t('desktop.transfer.upload'),
+            current: i18n.t('desktop.transfer.unknown'),
             processed: 0,
             total: total,
             updateCurrent(current) {

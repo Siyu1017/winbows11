@@ -7,13 +7,14 @@ import { SHA256_RE, PACKAGE_INDEX_SCHEMA_VERSION, STORE_PACKAGE_NAME } from "../
 const PROVISION_CONCURRENCY = 2;
 const PROGRESS_INTERVAL = 50;
 const INFO_PACKAGE_NAME = "Microhard.Winbows.Info";
-const INFO_UPDATE_DOWNLOAD_TIMEOUT = 10_000;
+const PACKAGE_UPDATE_DOWNLOAD_TIMEOUT = 10_000;
 
 interface SystemPackageIndexEntry {
     name: string;
     version: string;
     url: string;
     archiveSha256: string;
+    localized?: boolean;
 }
 
 interface SystemPackageIndex {
@@ -202,15 +203,15 @@ export async function provisionSystemPackages(
 
         await packageManager.requireTrustedSystemPackage(pkg.name);
 
-        if (pkg.name === INFO_PACKAGE_NAME && !needsInstall) {
+        if ((pkg.name === INFO_PACKAGE_NAME || pkg.localized === true) && !needsInstall) {
             try {
                 const reader = await packageManager.openSystemPackage(pkg.name);
                 if (isNewerRelease(release, reader.metadata.version, reader.metadata.archive.sha256)) {
-                    const signal = AbortSignal.timeout(INFO_UPDATE_DOWNLOAD_TIMEOUT);
+                    const signal = AbortSignal.timeout(PACKAGE_UPDATE_DOWNLOAD_TIMEOUT);
                     await packageManager.update(pkg.url, undefined, release, signal);
                 }
             } catch (error) {
-                warn(`Could not update startup app: ${pkg.name}`, error);
+                warn(`Could not update bundled app: ${pkg.name}`, error);
             }
         }
 

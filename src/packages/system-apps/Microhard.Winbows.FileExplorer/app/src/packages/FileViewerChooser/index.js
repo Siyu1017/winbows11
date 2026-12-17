@@ -25,11 +25,16 @@ var footer = document.createElement('div');
 var alwaysButton = document.createElement('button');
 var onceButton = document.createElement('button');
 
-header.innerHTML = `Select the application to open the ${getCategoryString()} file`;
+function updateLabels() {
+    browserWindow.changeTitle(Localization.t('menu.openWith'));
+    header.textContent = Localization.t('chooser.title', { file: getCategoryString() });
+    alwaysButton.textContent = Localization.t('chooser.always');
+    onceButton.textContent = Localization.t('chooser.once');
+}
+updateLabels();
+Localization.onChange(updateLabels);
 // recommendedLabel.innerHTML = 'Suggested apps';
 // moreOptionLabel.innerHTML = 'More options';
-alwaysButton.innerHTML = 'Always';
-onceButton.innerHTML = 'Once';
 
 container.className = 'container';
 header.className = 'header';
@@ -100,7 +105,7 @@ Object.keys(viewers).forEach(viewer => {
     item.className = 'viewer';
     itemIcon.className = 'viewer-icon';
     itemName.className = 'viewer-name';
-    itemName.innerHTML = viewers[viewer].name;
+    itemName.textContent = viewers[viewer].name;
     fs.readFile(app.icon).then(bytes => URL.createObjectURL(new Blob([bytes]))).then(url => {
         itemIcon.style.backgroundImage = `url(${url})`;
     })

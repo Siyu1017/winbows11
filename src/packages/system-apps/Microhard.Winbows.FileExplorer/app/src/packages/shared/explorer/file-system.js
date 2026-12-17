@@ -1,3 +1,5 @@
+import { localize } from './localize.js';
+
 export function appPath(relativePath) {
     return path.resolve('C:/Winbows/SystemApps/Microhard.Winbows.FileExplorer/app/', relativePath);
 }
@@ -40,10 +42,10 @@ export function formatBytes(bytes, decimals = 2) {
     return parseFloat((bytes / Math.pow(k, i)).toFixed(decimals)) + ' ' + sizes[i];
 }
 
-function folderMessage(text) {
+function folderMessage(key) {
     const message = document.createElement('span');
     message.style = 'width: 100%;text-align: center;color: var(--label-color);padding: 1rem;display: block;';
-    message.textContent = text;
+    localize(message, key);
     return message;
 }
 
@@ -60,7 +62,7 @@ export async function renderDirectory(directory, {
 }) {
     if (!directory.endsWith('/')) directory += '/';
     if (!await fs.exists(directory)) {
-        return folderMessage('This folder can not be found.');
+        return folderMessage('directory.notFound');
     }
 
     const names = await fs.readdir(directory);
@@ -76,7 +78,7 @@ export async function renderDirectory(directory, {
 
     directorySummary && updateSummary(directory, directoryStat, folders.length + files.length);
     if (!folders.length && !files.length) {
-        return folderMessage('This folder is empty.');
+        return folderMessage('directory.empty');
     }
 
     const viewer = document.createElement('div');
