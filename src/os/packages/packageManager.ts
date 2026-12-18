@@ -9,6 +9,8 @@ import { PackageReader } from "./packageReader";
 import { PACKAGE_NAME_RE } from "../../shared/packages/constants";
 import { isNewerRelease } from "./packageVersion";
 import { isRequiredSystemPackage } from "./requiredSystemPackages";
+import { PackageOperation } from "./packageDiagnostics";
+import { setDiagnosticState } from "../runtime/debugLog.js";
 
 const PACKAGE_ROOTS: Array<{
     root: string;
@@ -68,8 +70,22 @@ export class PackageManager {
     }
 
     async initialize(): Promise<void> {
-        await this.registry.load();
-        await this.reconcile();
+        const diagnostic = new PackageOperation("initialize", "installed");
+        await diagnostic.run(async () => {
+            setDiagnosticState("packageRegistry", { status: "initializing" });
+            try {
+                diagnostic.step("load-registry");
+                await this.registry.load();
+                const registered = (await this.registry.list()).length;
+                diagnostic.step("reconcile", { registered });
+                const installed = await this.reconcile();
+                setDiagnosticState("packageRegistry", { status: "ready", previouslyRegistered: registered, installed: installed.length });
+                diagnostic.record("reconciled", { installed: installed.length });
+            } catch (error) {
+                setDiagnosticState("packageRegistry", { status: "failed" });
+                throw error;
+            }
+        });
     }
 
     private async mutate<T>(name: string, operation: () => Promise<T>): Promise<T> {
@@ -83,17 +99,23 @@ export class PackageManager {
         }
     }
 
-    async install(packageUrl: string, onProgress?: PackageInstallProgressHandler, expected?: PackageRelease): Promise<PackageRegistryEntry> {
-        const pkg = await loadPackage(packageUrl, onProgress, expected);
-        return this.mutate(pkg.metadata.name, async () => {
-            const current = await this.registry.get(pkg.metadata.name);
-            if (current) {
-                const location = await this.getInstalledLocation(current.name);
-                if (location.packageType !== pkg.packageType) {
-                    throw new Error(`Package type mismatch for install: ${current.name}`);
+    async install(packageUrl: string, onProgress?: PackageInstallProgressHandler, expected?: PackageRelease, parentOperationId?: string): Promise<PackageRegistryEntry> {
+        const diagnostic = new PackageOperation("install", "network", expected?.name, expected?.version, parentOperationId);
+        return diagnostic.run(async () => {
+            const pkg = await loadPackage(packageUrl, onProgress, expected, undefined, diagnostic);
+            diagnostic.step("wait-for-package-lock");
+            return this.mutate(pkg.metadata.name, async () => {
+                diagnostic.step("check-installed-state");
+                const current = await this.registry.get(pkg.metadata.name);
+                diagnostic.record("local-availability", { installed: Boolean(current), installedVersion: current?.version ?? null });
+                if (current) {
+                    const location = await this.getInstalledLocation(current.name);
+                    if (location.packageType !== pkg.packageType) {
+                        throw new Error(`Package type mismatch for install: ${current.name}`);
+                    }
                 }
-            }
-            return installPackage(this.fs, pkg, installed => this.registry.register(installed), onProgress);
+                return installPackage(this.fs, pkg, installed => this.registry.register(installed), onProgress, diagnostic);
+            });
         });
     }
 
@@ -101,37 +123,50 @@ export class PackageManager {
         packageUrl: string,
         onProgress?: PackageInstallProgressHandler,
         expected?: PackageRelease,
-        signal?: AbortSignal
+        signal?: AbortSignal,
+        parentOperationId?: string
     ): Promise<PackageRegistryEntry> {
-        const pkg = await loadPackage(packageUrl, onProgress, expected, signal);
-        const name = pkg.metadata.name;
+        const diagnostic = new PackageOperation("update", "network", expected?.name, expected?.version, parentOperationId);
+        return diagnostic.run(async () => {
+            const pkg = await loadPackage(packageUrl, onProgress, expected, signal, diagnostic);
+            const name = pkg.metadata.name;
+            diagnostic.step("wait-for-package-lock");
+            return this.mutate(name, async () => {
+                diagnostic.step("check-installed-state");
+                const installed = await this.registry.get(name);
+                diagnostic.record("local-availability", { installed: Boolean(installed), installedVersion: installed?.version ?? null });
+                if (!installed) throw new Error(`Package is not installed: ${name}`);
 
-        return this.mutate(name, async () => {
-            const installed = await this.registry.get(name);
-            if (!installed) throw new Error(`Package is not installed: ${name}`);
+                const location = await this.getInstalledLocation(name);
+                if (location.packageType !== pkg.packageType) {
+                    throw new Error(`Package type mismatch for update: ${name}`);
+                }
 
-            const location = await this.getInstalledLocation(name);
-            if (location.packageType !== pkg.packageType) {
-                throw new Error(`Package type mismatch for update: ${name}`);
-            }
+                if (expected && !isNewerRelease(expected, installed.version, location.archiveSha256)) {
+                    throw new Error(`${name} is already up to date`);
+                }
 
-            if (expected && !isNewerRelease(expected, installed.version, location.archiveSha256)) {
-                throw new Error(`${name} is already up to date`);
-            }
-
-            return installPackage(this.fs, pkg, installed => this.registry.register(installed), onProgress);
+                return installPackage(this.fs, pkg, installed => this.registry.register(installed), onProgress, diagnostic);
+            });
         });
     }
 
     async uninstall(name: string): Promise<boolean> {
-        if (isRequiredSystemPackage(name)) {
-            throw new Error(`${name} is required by Winbows and cannot be uninstalled.`);
-        }
-        return this.mutate(name, async () => {
-            if (!await this.registry.has(name)) return false;
+        const diagnostic = new PackageOperation("uninstall", "installed", name);
+        return diagnostic.run(async () => {
+            if (isRequiredSystemPackage(name)) {
+                throw new Error(`${name} is required by Winbows and cannot be uninstalled.`);
+            }
+            return this.mutate(name, async () => {
+                const installed = await this.registry.get(name);
+                diagnostic.identify(name, installed?.version);
+                diagnostic.step("check-installed-state", { installed: Boolean(installed) });
+                if (!installed) return false;
 
-            const { packageType } = await this.getInstalledLocation(name);
-            return uninstallPackage(this.fs, name, packageType, () => this.registry.unregister(name, packageType === "system"));
+                diagnostic.step("remove-installed-package");
+                const { packageType } = await this.getInstalledLocation(name);
+                return uninstallPackage(this.fs, name, packageType, () => this.registry.unregister(name, packageType === "system"));
+            });
         });
     }
 
@@ -223,17 +258,26 @@ export class PackageManager {
         return this.registry.list();
     }
 
-    async verify(name: string): Promise<InstalledPackageVerification> {
-        return verifyInstalledPackage(this.fs, name);
+    async verify(name: string, parentOperationId?: string): Promise<InstalledPackageVerification> {
+        const diagnostic = new PackageOperation("verify", "installed", name, undefined, parentOperationId);
+        return diagnostic.run(async () => {
+            const result = await verifyInstalledPackage(this.fs, name, diagnostic);
+            diagnostic.record("verification-result", {
+                valid: result.valid, receiptValid: result.receiptValid, trusted: result.trusted, role: result.role,
+                packageType: result.packageType, modifiedFiles: result.modifiedFiles.length,
+                missingFiles: result.missingFiles.length, unexpectedFiles: result.unexpectedFiles.length
+            });
+            return result;
+        });
     }
 
-    async requireTrustedSystemPackage(name: string): Promise<InstalledPackageVerification> {
+    async requireTrustedSystemPackage(name: string, parentOperationId?: string): Promise<InstalledPackageVerification> {
         const installed = await this.registry.has(name);
         if (!installed) {
             throw new Error(`Package is not installed: ${name}`);
         }
 
-        const verification = await this.verify(name);
+        const verification = await this.verify(name, parentOperationId);
         if (!verification.valid || !verification.trusted || verification.role !== "system") {
             throw new Error(`System package trust verification failed: ${name}`);
         }

@@ -117,7 +117,7 @@ async function init() {
         System.shell = new ShellInstance(pseudoProcess.process);
         System.shell.on('dispose', setupShell);
         System.shell.stderr.on('data', (dt) => {
-            logger.error(dt);
+            console.error(dt);
         })
     }
     setupShell();

@@ -29,7 +29,7 @@ const STARTUP_SYSTEM_RESOURCES = [
 
 interface Logger {
     info(message: string): void;
-    error(message: string): void;
+    error(message: string, error?: unknown): void;
 }
 
 export interface SystemResourceProgress {
@@ -51,7 +51,7 @@ function resourceUrl(resourcePath: string): string {
 async function restoreBundledResource(fs: NodeFS, resourcePath: string): Promise<void> {
     const response = await fetch(resourceUrl(resourcePath));
     if (!response.ok) {
-        throw new Error(`Failed to restore ${resourcePath}: ${response.status} ${response.statusText}`);
+        throw new Error(`Failed to restore ${resourceUrl(resourcePath)}: HTTP ${response.status}`);
     }
 
     await fs.mkdir(path.dirname(resourcePath), { recursive: true });
@@ -96,9 +96,12 @@ export async function ensureSystemResources({
             await restoreBundledResource(fs, resourcePath);
             logger.info(`Critical system resource ${resourcePath} was restored.`);
         } catch (error) {
-            logger.error(error instanceof Error ? error.message : String(error));
-            recordCorruptedInstallation();
-            throw new Error(`Critical system resource could not be restored: ${resourcePath}`);
+            try {
+                recordCorruptedInstallation();
+            } catch (recordError) {
+                logger.error("Could not record the installation failure", recordError);
+            }
+            throw new Error(`Critical system resource could not be restored: ${resourceUrl(resourcePath)}`, { cause: error });
         }
     }
 
@@ -109,7 +112,7 @@ export async function ensureSystemResources({
                 await restoreBundledResource(fs, resourcePath);
                 logger.info(`System resource ${resourcePath} was restored.`);
             } catch (error) {
-                logger.error(error instanceof Error ? error.message : String(error));
+                logger.error(`Could not restore system resource ${resourceUrl(resourcePath)}`, error);
             }
         }
 
