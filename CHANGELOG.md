@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+## v1.2.0-beta.1 (2026-12-18)
+
 ### Added
 
 - Added English and Traditional Chinese display languages for the Winbows desktop, installer, and bundled apps
