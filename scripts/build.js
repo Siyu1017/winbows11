@@ -23,7 +23,8 @@ function parseArgs() {
     if (!["production", "development", "none"].includes(mode)) throw new Error(`Invalid webpack mode: ${mode}`);
     return {
         mode,
-        watch: args.includes("--watch")
+        watch: args.includes("--watch"),
+        privateSourceMaps: args.includes("--private-source-maps")
     };
 }
 
@@ -141,15 +142,19 @@ function printWebpackStats(stats) {
 }
 
 async function main() {
-    const { mode, watch } = parseArgs();
+    const { mode, watch, privateSourceMaps } = parseArgs();
     const buildId = createBuildId();
+    if (privateSourceMaps && (mode !== "production" || watch)) {
+        throw new Error("--private-source-maps requires a one-time production build");
+    }
+    const mapDirectory = privateSourceMaps && path.join(rootDir, "logs", "private-source-maps", buildId);
 
     await clean();
     await bundleVSCodeWrtTypes();
 
     const { default: webpackConfig } = await import("../webpack.config.js");
     const config = typeof webpackConfig === "function"
-        ? webpackConfig({ BUILD_ID: buildId }, { mode })
+        ? webpackConfig({ BUILD_ID: buildId, PRIVATE_SOURCE_MAPS: mapDirectory }, { mode })
         : webpackConfig;
 
     const configs = Array.isArray(config) ? config : [config];
@@ -192,6 +197,7 @@ async function main() {
 
         try {
             await finalizeBuild(buildId);
+            if (mapDirectory) console.log(`Private kernel source maps: ${mapDirectory}`);
         } catch (error) {
             console.error("Failed to finalize build:", error);
             process.exitCode = 1;

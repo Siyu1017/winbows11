@@ -132,10 +132,16 @@ async function supportsNativeEd25519(): Promise<boolean> {
     return nativeSupport;
 }
 
+export interface Ed25519VerificationTrace {
+    backend?: "webcrypto" | "noble";
+    step?: "key-import" | "verify";
+}
+
 export async function verifyEd25519(
     publicKeyPem: string,
     signature: Uint8Array,
-    data: Uint8Array
+    data: Uint8Array,
+    trace?: Ed25519VerificationTrace
 ): Promise<boolean> {
     if (!(signature instanceof Uint8Array)) {
         throw new TypeError("Ed25519 signature must be a Uint8Array");
@@ -150,9 +156,14 @@ export async function verifyEd25519(
     }
 
     if (await supportsNativeEd25519()) {
+        if (trace) Object.assign(trace, { backend: "webcrypto", step: "key-import" });
         const key = await getNativePublicKey(publicKeyPem);
+        if (trace) trace.step = "verify";
         return crypto.subtle.verify({ name: "Ed25519" }, key, toArrayBuffer(signature), toArrayBuffer(data));
     }
 
-    return ed25519.verify(signature, data, getRawPublicKey(publicKeyPem), { zip215: false });
+    if (trace) Object.assign(trace, { backend: "noble", step: "key-import" });
+    const key = getRawPublicKey(publicKeyPem);
+    if (trace) trace.step = "verify";
+    return ed25519.verify(signature, data, key, { zip215: false });
 }

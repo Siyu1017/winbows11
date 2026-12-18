@@ -4,6 +4,24 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+### Added
+
+- Added build-specific private kernel source maps with the `--private-source-maps` production build option and an offline stack trace resolver
+- Added debug log downloads for legacy filesystem migration failures and automated diagnostics coverage for startup, package failures, storage fallback, and crash reporting
+
+### Improved
+
+- Improved debug log serialization to preserve error names, messages, stacks, causes, nested errors, and custom properties, while handling circular values and bounding log retention
+- Expanded debug logs with build and browser information, browser capabilities, storage and migration state, and boot stage outcomes and durations
+- Added structured diagnostics for concurrent package operations, including metadata resolution, downloads, integrity and signature verification, installation, and rollback. Signature failures now report specific reasons and verification backend information
+- Improved VFS and WRT diagnostics for storage initialization, filesystem recovery, runtime failures, and process exit hooks, with sensitive diagnostic values filtered from exports
+
+### Fixed
+
+- Fixed BSOD reports losing the original exception or displaying the crash handler's stack trace instead of the original stack
+- Preserved installation and recovery errors when rollback or recovery reporting also fails, and handled boot image loading failures
+- Fixed system information initialization when access to local storage is unavailable
+
 ## v1.1.0 (2026-12-15)
 
 This release brings together the changes from v1.1.0-beta.1 through v1.1.0-rc.2.

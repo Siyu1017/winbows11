@@ -269,35 +269,35 @@ export class VFS {
         return result;
     }
 
-    private async repairDanglingDirectoryEntries(inodeId: number, visited = new Set<number>()): Promise<void> {
-        if (visited.has(inodeId)) return;
+    private async repairDanglingDirectoryEntries(inodeId: number, visited = new Set<number>()): Promise<number> {
+        if (visited.has(inodeId)) return 0;
         visited.add(inodeId);
         const table = await this.loadDirTable(inodeId);
         const orphanedInodes: number[] = [];
-        let changed = false;
+        let removedHere = 0;
+        let removedBelow = 0;
         for (const [name, childId] of Object.entries(table)) {
             const child = await this.tryLoadInode(childId);
             if (!child) {
-                console.warn(`VFS repair: removed dangling entry '${name}' from directory inode ${inodeId}.`);
                 delete table[name];
-                changed = true;
+                removedHere++;
                 continue;
             }
             if (child.type === 'dir') {
                 if (!await this.driver.exists(`dir:${childId}`)) {
-                    console.warn(`VFS repair: removed directory entry '${name}' whose table no longer exists.`);
                     delete table[name];
                     orphanedInodes.push(childId);
-                    changed = true;
+                    removedHere++;
                 } else {
-                    await this.repairDanglingDirectoryEntries(childId, visited);
+                    removedBelow += await this.repairDanglingDirectoryEntries(childId, visited);
                 }
             }
         }
-        if (!changed) return;
+        if (!removedHere) return removedBelow;
         
         await this.saveDirTable(inodeId, table);
         for (const orphanId of orphanedInodes) await this.driver.delete(`inode:${orphanId}`);
+        return removedHere + removedBelow;
     }
 
     private async format() {
@@ -509,8 +509,8 @@ export class VFS {
     async init() {
         if (this.initialized) return;
 
-        if (!await this.driver.exists(IDENTIFIER.signature)) {
-            console.warn("No file system identifier found");
+        const formatted = !await this.driver.exists(IDENTIFIER.signature);
+        if (formatted) {
             await this.format();
         } else {
             const bytes = await this.driver.read(IDENTIFIER.signature);
@@ -518,12 +518,17 @@ export class VFS {
                 throw new Error("Failed to read filesystem identifier");
             }
 
-            const identifier = JSON.parse(new TextDecoder().decode(bytes));
+            let identifier;
+            try {
+                identifier = JSON.parse(new TextDecoder().decode(bytes));
+            } catch {
+                throw new Error("Filesystem identifier contains invalid JSON");
+            }
             if (identifier.signature !== IDENTIFIER.signature) {
                 throw new Error("Invalid or unsupported file system");
             }
             if (identifier.rootInodeId !== ROOT_INODE_ID) {
-                throw new Error(`Unexpected root inode id: ${identifier.rootInodeId}`);
+                throw new Error("Unexpected root inode id");
             }
 
             // Always use root inode id from identifier
@@ -535,8 +540,9 @@ export class VFS {
             this.rootInodeId = identifier.rootInodeId;
         }
 
-        await this.repairDanglingDirectoryEntries(this.rootInodeId);
+        const repairedEntries = await this.repairDanglingDirectoryEntries(this.rootInodeId);
         this.initialized = true;
+        return { formatted, repairedEntries };
     }
 
     resolvePath(path: string, cwd: string = "/"): string {

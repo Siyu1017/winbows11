@@ -1,10 +1,18 @@
 import { Driver, RawData, DriverOptions, DriverState } from "./driver";
+import { WinbowsDebugLog } from "../../runtime/debugLog.js";
 
 const dbName = "winbows_fs";
+
+function reportBlocked(phase: string, event: IDBVersionChangeEvent) {
+    WinbowsDebugLog.append({ module: 'IndexedDB', level: 'warn', args: [
+        { event: 'database-open-blocked', phase, oldVersion: event.oldVersion, newVersion: event.newVersion }
+    ] });
+}
 
 function openDB(dbName: string, version?: number): Promise<IDBDatabase> {
     return new Promise((resolve, reject) => {
         const request = indexedDB.open(dbName, version);
+        request.onblocked = event => reportBlocked('open', event);
         request.onerror = () => reject(request.error);
         request.onsuccess = () => resolve(request.result);
         request.onupgradeneeded = event => {
@@ -21,6 +29,7 @@ async function ensureStore(dbName: string, db: IDBDatabase, storeName: string): 
 
     return new Promise((resolve, reject) => {
         const request = indexedDB.open(dbName, newVersion);
+        request.onblocked = event => reportBlocked('ensure-store', event);
         request.onupgradeneeded = () => {
             const db2 = request.result;
             if (!db2.objectStoreNames.contains(storeName)) {

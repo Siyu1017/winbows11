@@ -371,7 +371,6 @@ async function main() {
     })
     pseudoProcess.main();
 
-    logger.debug("WRT context", pseudoProcess);
     logger.info("Kernel pseudo-process created");
     logger.info("Kernel initialized");
     timer.mark('Kernel process');

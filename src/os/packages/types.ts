@@ -82,6 +82,19 @@ export interface PackageSignatureResult {
     trusted: boolean;
     keyId: string | null;
     role: PackageTrustRole | null;
+    diagnostics: {
+        reason: "missing-signature" | "unknown-key" | "unsupported-algorithm" | "payload-construction-failed" |
+            "invalid-base64" | "invalid-signature-length" | "key-import-failed" | "verifier-error" |
+            "signature-mismatch" | null;
+        algorithm?: "Ed25519";
+        trustedKeyRole?: PackageTrustRole;
+        backend?: "webcrypto" | "noble";
+        signatureBytes?: number;
+        payloadBytes?: number;
+        payloadSha256?: string;
+        keyFingerprint?: string;
+        error?: unknown;
+    };
 }
 
 export interface PackageRegistryEntry {
