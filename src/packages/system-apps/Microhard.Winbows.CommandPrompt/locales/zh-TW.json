@@ -1,0 +1,6 @@
+{
+    "app.title": "命令提示字元",
+    "console.welcome": "Winbows11 [版本 {{version}}]\n(c) Microhard Corporation。著作權所有。\n\n輸入「help」查看可用的命令。\n",
+    "console.continue": "按任意鍵繼續…",
+    "console.ready": "您的 Winbows 應用程式已準備就緒。"
+}

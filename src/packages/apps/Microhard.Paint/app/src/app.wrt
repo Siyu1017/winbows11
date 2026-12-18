@@ -3,11 +3,11 @@ async function main() {
 
     let mainWindow;
 
-    process.title = 'Paint';
+    process.title = Localization.t('app.title');
 
     app.on('ready', () => {
         mainWindow = new BrowserWindow({
-            title: 'Paint'
+            title: process.title
         });
         mainWindow.load('../dist/index.js');
 

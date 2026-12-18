@@ -1,3 +1,5 @@
+const { localize } = await requireAsync('../localize.js');
+
 function isElement(obj) {
     try {
         return obj instanceof HTMLElement;
@@ -37,8 +39,8 @@ function SettingItemCollapsible(data, collapsedContent) {
         SettingItemCollapsibleContainer.setAttribute('data-collapsed', SettingItemCollapsibleContainer.getAttribute('data-collapsed') === 'false' ? 'true' : 'false');
     })
 
-    settingItemTitle.innerText = data.title;
-    settingItemDescription.innerText = data.description;
+    localize(settingItemTitle, data.title);
+    localize(settingItemDescription, data.description);
 
     if (Array.isArray(collapsedContent)) {
         collapsedContent.forEach(row => {

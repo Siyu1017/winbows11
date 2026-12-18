@@ -1,5 +1,6 @@
 const path = await requireAsync('node:path');
 const { createThumbnail } = await requireAsync('../../utils.js');
+const { localize } = await requireAsync('../../localize.js');
 
 const backgrounds = [
     ['img0.jpg', 'Bloom'], ['img19.jpg', 'Bloom (dark)'], ['img20.jpg', 'Glow1'], ['img21.jpg', 'Glow2'],
@@ -18,8 +19,8 @@ module.exports = function main() {
     title.className = 'personalization-section-title';
     description.className = 'personalization-section-description';
     choices.className = 'personalization-choice-grid';
-    title.innerText = 'Choose your background';
-    description.innerText = 'Select one of the built-in desktop backgrounds.';
+    localize(title, 'background.choose');
+    localize(description, 'background.description');
 
     backgrounds.forEach(async ([fileName, label]) => {
         const imagePath = path.join('C:/Winbows/Web/Wallpaper', fileName);
@@ -31,7 +32,7 @@ module.exports = function main() {
         preview.className = 'personalization-choice-preview';
         text.className = 'personalization-choice-label';
         text.innerText = label;
-        button.title = `Use ${label} as the desktop background`;
+        localize(button, 'background.use', { label }, 'title');
         if (currentBackground === imagePath) button.classList.add('selected');
         fs.exists(imagePath).then(async exists => {
             if (!exists) {

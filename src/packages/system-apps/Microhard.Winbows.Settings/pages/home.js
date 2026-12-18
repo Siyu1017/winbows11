@@ -1,5 +1,6 @@
 const { Link } = await requireAsync('../components/link.js');
 const path = await requireAsync('node:path');
+const { localize } = await requireAsync('../localize.js');
 
 module.exports = function main() {
     const container = document.createElement('div');
@@ -39,12 +40,12 @@ module.exports = function main() {
     updateTitle.className = 'home-update-title';
     updateTime.className = 'home-update-time';
 
-    deviceName.innerHTML = 'Supercomputer';
-    deviceModel.innerHTML = `Super Computer (${new Date().getFullYear()})`;
-    networkName.innerHTML = 'Wifi';
-    networkStatus.innerHTML = 'Connected';
-    updateTitle.innerHTML = 'Winbows Update';
-    updateTime.innerHTML = 'Last checked: Just now';
+    localize(deviceName, 'home.deviceName');
+    localize(deviceModel, 'home.deviceModel', { year: new Date().getFullYear() });
+    localize(networkName, 'home.networkName');
+    localize(networkStatus, 'home.connected');
+    localize(updateTitle, 'page.update');
+    localize(updateTime, 'home.lastCheck');
 
     fs.readFile(Explorer.backgroundImage.get()).then(bytes => URL.createObjectURL(new Blob([bytes]))).then(url => {
         deviceImage.style.backgroundImage = `url(${url})`;

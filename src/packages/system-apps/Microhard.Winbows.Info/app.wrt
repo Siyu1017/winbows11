@@ -2,13 +2,13 @@
 
 const { app, BrowserWindow } = WApplication;
 
-process.title = 'Info';
+process.title = Localization.t('app.title');
 
 let mainWindow;
 
 app.on('ready', () => {
     mainWindow = new BrowserWindow({
-        title: 'Info',
+        title: process.title,
         width: 360,
         height: 510,
         maximizable: false,

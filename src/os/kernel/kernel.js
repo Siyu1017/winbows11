@@ -10,8 +10,6 @@ import options from "../runtime/systemOptions.ts";
 import initializeWRT from "./wrt/wrt.ts";
 
 async function main() {
-    // TODO: i18n
-
     const logger = new Logger({
         module: 'Kernel'
     })

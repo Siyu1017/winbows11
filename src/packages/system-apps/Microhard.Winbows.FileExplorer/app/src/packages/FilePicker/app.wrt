@@ -3,7 +3,7 @@ async function main() {
 
     let mainWindow;
 
-    process.title = 'Choose File';
+    process.title = Localization.t('picker.title');
 
     app.on('ready', () => {
         mainWindow = new BrowserWindow({
@@ -15,7 +15,7 @@ async function main() {
             maximizable: false,
             minimizable: false,
             snappable: false,
-            title: 'Choose File...'
+            title: Localization.t('picker.titleEllipsis')
         }, {
             env: {
                 pipe: process.env.pipe

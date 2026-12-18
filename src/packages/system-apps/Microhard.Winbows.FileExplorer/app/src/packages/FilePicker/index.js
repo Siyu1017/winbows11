@@ -6,7 +6,11 @@ import { createDirectoryItemRenderer } from '../shared/explorer/items.js';
 import { bindMarqueeSelection } from '../shared/explorer/selection.js';
 
 applyExplorerWindowTheme(browserWindow);
-process.title = 'File Picker';
+function updateTitle() {
+    process.title = Localization.t('app.picker');
+}
+updateTitle();
+Localization.onChange(updateTitle);
 
 const pipe = process.env.pipe;
 const channel = IPC.connect(pipe);
@@ -24,8 +28,8 @@ let selected = [];
 const layout = mountExplorerLayout(document.body, {
     showPageInfo: false,
     footerActions: [
-        { id: 'cancel', label: 'Cancel', onClick: () => finishPicking('cancel', []) },
-        { id: 'confirm', label: 'Confirm', onClick: () => finishPicking('confirm', selected) }
+        { id: 'cancel', label: 'picker.cancel', onClick: () => finishPicking('cancel', []) },
+        { id: 'confirm', label: 'picker.confirm', onClick: () => finishPicking('confirm', selected) }
     ]
 });
 const { canvas, footerPageItems, footerPageSize, footerSelectedItems, navigationButtons, sidebar, viewerContainer } = layout;

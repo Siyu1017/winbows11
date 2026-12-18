@@ -1,0 +1,11 @@
+{
+    "navigation.search": "搜尋…",
+    "navigation.back": "上一頁",
+    "navigation.next": "下一頁",
+    "navigation.refresh": "重新整理",
+    "viewer.index": "{{path}} 的索引",
+    "viewer.empty": "這個資料夾是空的。",
+    "viewer.notFound": "找不到檔案。",
+    "bookmark.author": "Winbows11 作者",
+    "bookmark.shader": "體積著色器"
+}

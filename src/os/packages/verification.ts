@@ -1,4 +1,5 @@
 import { createPackageSigningPayload } from "../../shared/packages/signing-payload.js";
+import { parsePackageLocales } from "../../shared/packages/locales.js";
 import { TRUSTED_PACKAGE_KEYS } from "./trustedKeys";
 import { PACKAGE_NAME_RE, VERSION_RE, SHA256_RE, COMMAND_RE, PROTOCOL_RE, PACKAGE_TYPES, SYSTEM_PACKAGE_PREFIX } from "../../shared/packages/constants";
 import type { AppType, PackageMetadata, PackageSignatureResult, PackageTrustRole, PackageType } from "./types";
@@ -141,6 +142,12 @@ export function parsePackageMetadata(value: unknown): PackageMetadata {
 
         if (typeof file.sha256 !== "string" || !SHA256_RE.test(file.sha256)) {
             throw new Error(`Package content SHA-256 is invalid: ${name}`);
+        }
+    }
+
+    for (const file of Object.values(parsePackageLocales(value.locales) ?? {})) {
+        if (!Object.hasOwn(value.content.files, file)) {
+            throw new Error(`Locale resource is missing from package content metadata: ${file}`);
         }
     }
 

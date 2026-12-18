@@ -1,22 +1,23 @@
 import { appPath, driveIcon, formatBytes, getImageURL, iconRoot } from './file-system.js';
+import { localize } from './localize.js';
 
 const thisPC = 'pages://this_pc';
 const sidebarGroups = [
     [
-        ['Home', 'pages://home', 'home.ico'],
-        ['Gallery', 'pages://gallery', 'gallery.ico']
+        ['location.home', 'pages://home', 'home.ico'],
+        ['location.gallery', 'pages://gallery', 'gallery.ico']
     ],
     [
-        ['Desktop', 'C:/User/Desktop', 'desktop.ico'],
-        ['Downloads', 'C:/User/Downloads', 'downloads.ico'],
-        ['Documents', 'C:/User/Documents', 'documents.ico'],
-        ['Pictures', 'C:/User/Pictures', 'pictures.ico'],
-        ['Music', 'C:/User/Music', 'music.ico'],
-        ['Videos', 'C:/User/Videos', 'videos.ico']
+        ['location.desktop', 'C:/User/Desktop', 'desktop.ico'],
+        ['location.downloads', 'C:/User/Downloads', 'downloads.ico'],
+        ['location.documents', 'C:/User/Documents', 'documents.ico'],
+        ['location.pictures', 'C:/User/Pictures', 'pictures.ico'],
+        ['location.music', 'C:/User/Music', 'music.ico'],
+        ['location.videos', 'C:/User/Videos', 'videos.ico']
     ],
     [
-        ['This PC', thisPC, 'monitor.ico'],
-        ['Network', 'pages://network', 'network.ico']
+        ['location.thisPC', thisPC, 'monitor.ico'],
+        ['location.network', 'pages://network', 'network.ico']
     ]
 ];
 
@@ -33,16 +34,16 @@ export function mountSidebar(sidebar, router) {
     for (const entries of sidebarGroups) {
         const group = document.createElement('div');
         group.className = 'explorer-sidebar-group';
-        for (const [title, pagePath, iconName] of entries) {
+        for (const [titleKey, pagePath, iconName] of entries) {
             const icon = `${iconRoot}/${iconName}`;
-            pages.set(pagePath, { title, icon });
+            pages.set(pagePath, { get title() { return Localization.t(titleKey); }, icon });
             const item = document.createElement('div');
             const itemIcon = document.createElement('div');
             const itemHeader = document.createElement('div');
             item.className = 'explorer-sidebar-item';
             itemIcon.className = 'explorer-sidebar-item-icon';
             itemHeader.className = 'explorer-sidebar-item-header';
-            itemHeader.textContent = title;
+            localize(itemHeader, titleKey);
             item.addEventListener('click', () => {
                 router.push(pagePath);
                 activate(pagePath);
@@ -96,7 +97,7 @@ export async function loadExplorerPage(pagePath, router, pageCache) {
         return page || document.createElement('div');
     } catch (error) {
         const message = document.createElement('div');
-        message.textContent = 'Not found!';
+        localize(message, 'navigation.notFound');
         message.style = 'width: 100%;text-align: center;color: var(--label-color);padding: 1rem;display: block;';
         console.warn(error);
         return message;
@@ -108,7 +109,7 @@ export async function renderVolumes(router, footerPageItems, footerPageSize) {
     viewer.className = 'explorer-item-viewer';
     const volumes = await System.storage.enumerateVolumes();
     if (footerPageItems) {
-        footerPageItems.textContent = `${volumes.length} Items`;
+        localize(footerPageItems, 'directory.items', { count: volumes.length });
     }
 
     for (const volume of volumes) {
@@ -132,7 +133,7 @@ export async function renderVolumes(router, footerPageItems, footerPageSize) {
             icon.style.backgroundImage = `url(${url})`;
         });
 
-        name.innerHTML = volume.label || `${volume.id}:`;
+        name.textContent = volume.label || `${volume.id}:`;
         item.append(icon, info);
         info.append(name, totalBar, usedText);
         totalBar.appendChild(usedBar);
@@ -153,6 +154,7 @@ export async function renderVolumes(router, footerPageItems, footerPageSize) {
         usedBar.style.width = hasTotal ? Math.min(size / total * 100, 100) + '%' : '0%';
         usedText.textContent = hasTotal ? `${formatBytes(size)} / ${formatBytes(total)}` : formatBytes(size);
         if (footerPageSize) {
+            delete footerPageSize.dataset.explorerText;
             footerPageSize.textContent = formatBytes(size);
         }
     }

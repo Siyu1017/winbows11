@@ -1,61 +1,61 @@
 const sidebarItems = {
     home: {
-        title: 'Home',
+        title: 'page.home',
         icon: './icons/home.webp',
         path: "/home"
     },
     system: {
-        title: 'System',
+        title: 'page.system',
         icon: './icons/system.webp',
         path: "/system"
     },
     bluetooth: {
-        title: 'Bluetooth & Devices',
+        title: 'page.bluetooth',
         icon: "./icons/bluetooth.webp",
         path: "/bluetooth"
     },
     network: {
-        title: 'Network',
+        title: 'page.network',
         icon: "./icons/network.webp",
         path: "/network"
     },
     personalization: {
-        title: 'Personalization',
+        title: 'page.personalization',
         icon: "./icons/personalization.webp",
         path: "/personalization"
     },
     applications: {
-        title: 'Applications',
+        title: 'page.applications',
         icon: "./icons/applications.webp",
         path: "/applications"
     },
     accounts: {
-        title: 'Accounts',
+        title: 'page.accounts',
         icon: "./icons/accounts.webp",
         path: "/accounts"
     },
     time: {
-        title: 'Time & Language',
+        title: 'page.time',
         icon: "./icons/time.webp",
         path: "/time"
     },
     gaming: {
-        title: 'Gaming',
+        title: 'page.gaming',
         icon: "./icons/gaming.webp",
         path: "/gaming"
     },
     accessibility: {
-        title: 'Accessibility',
+        title: 'page.accessibility',
         icon: "./icons/accessibility.webp",
         path: "/accessibility"
     },
     privacy: {
-        title: 'Privacy & Security',
+        title: 'page.privacy',
         icon: "./icons/privacy.webp",
         path: "/privacy"
     },
     update: {
-        title: 'Winbows Update',
+        title: 'page.update',
         icon: "./icons/update.webp",
         path: "/update"
     },

@@ -1,31 +1,31 @@
 [
     {
-        "title": "Desktop",
+        "titleKey": "location.desktop",
         "path": "C:/User/Desktop",
         "icon": "./desktop.ico"
     },
     {
-        "title": "Downloads",
+        "titleKey": "location.downloads",
         "path": "C:/User/Downloads",
         "icon": "./downloads.ico"
     },
     {
-        "title": "Documents",
+        "titleKey": "location.documents",
         "path": "C:/User/Documents",
         "icon": "./documents.ico"
     },
     {
-        "title": "Pictures",
+        "titleKey": "location.pictures",
         "path": "C:/User/Pictures",
         "icon": "./pictures.ico"
     },
     {
-        "title": "Music",
+        "titleKey": "location.music",
         "path": "C:/User/Music",
         "icon": "./music.ico"
     },
     {
-        "title": "Videos",
+        "titleKey": "location.videos",
         "path": "C:/User/Videos",
         "icon": "./videos.ico"
     }

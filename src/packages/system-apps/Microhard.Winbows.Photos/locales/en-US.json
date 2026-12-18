@@ -1,0 +1,10 @@
+{
+    "app.title": "Photos",
+    "photo.chooseBefore": "Select an image file from ",
+    "photo.explorer": "File Explorer",
+    "photo.chooseAfter": " and open with Photos to view the file",
+    "photo.unsupported": "Unsupported file type ( {{extension}} )",
+    "photo.notFound": "Could not open the file: {{path}}",
+    "photo.failed": "Failed to load image: {{path}}",
+    "photo.loading": "Loading..."
+}

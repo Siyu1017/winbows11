@@ -2,7 +2,7 @@ import { setupTab } from './tab.js';
 import { applyExplorerWindowTheme } from '../shared/explorer/layout.js';
 
 applyExplorerWindowTheme(browserWindow);
-process.title = 'File Explorer';
+process.title = Localization.t('app.explorer');
 
 // Use tabview
 const tabview = browserWindow.useTabview({

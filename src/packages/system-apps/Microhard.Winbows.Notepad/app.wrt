@@ -4,11 +4,11 @@ const { app, BrowserWindow } = WApplication;
 
 let mainWindow;
 
-process.title = 'Notepad';
+process.title = Localization.t('app.title');
 
 app.on('ready', () => {
     mainWindow = new BrowserWindow({
-        title: 'Notepad',
+        title: Localization.t('app.title'),
         x: 120,
         y: 60,
         mica: true

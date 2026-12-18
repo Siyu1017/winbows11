@@ -16,7 +16,7 @@ const container = document.createElement('div');
 container.style = `height: 100%;`;
 document.body.appendChild(container);
 
-process.title = 'Command Prompt';
+process.title = Localization.t('app.title');
 
 const deleteSequence = /^\x1B\[3(?:;\d+)?~$/;
 
@@ -261,6 +261,6 @@ if (shell.active) {
         process.exit(shell.lastExitCode);
     } else {
         completed = true;
-        term.write('\r\r\nPress any key to continue...');
+        term.write('\r\r\n' + Localization.t('console.continue'));
     }
 }

@@ -1,4 +1,5 @@
 import { unzipSync } from "fflate";
+import { parsePackageLocales } from "../../shared/packages/locales.js";
 import { evaluatePackagePolicy, parsePackageMetadata, sha256Hex, verifyPackageSignature } from "./verification";
 import { VERSION_RE, COMMAND_RE, PROTOCOL_RE, SHA256_RE, PACKAGE_TYPES, PACKAGE_NAME_RE } from "../../shared/packages/constants";
 import type { AppType, LoadedPackage, PackageIntegrity, PackageManifest, PackageMetadata, PackageType, PackageInstallProgressHandler, PackageRelease } from "./types";
@@ -297,6 +298,9 @@ function validateMetadataMatch(manifest: PackageManifest, metadata: PackageMetad
 
     if (!stringListsEqual(manifest.protocols, metadata.protocols)) {
         throw new Error("Package metadata does not match manifest field: protocols");
+    }
+    if (JSON.stringify(parsePackageLocales(manifest.locales)) !== JSON.stringify(parsePackageLocales(metadata.locales))) {
+        throw new Error("Package metadata does not match manifest field: locales");
     }
 }
 

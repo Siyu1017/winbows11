@@ -1,0 +1,8 @@
+{
+    "app.title": "Task Manager",
+    "app.search": "Search...",
+    "task.noMatch": "No matched tasks",
+    "task.name": "Name",
+    "task.unknown": "App",
+    "task.kill": "Kill process"
+}

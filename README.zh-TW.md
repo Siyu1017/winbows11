@@ -293,6 +293,8 @@ npm run packages:create-app
 
 應用程式原始碼位於 `src/packages/apps/`，系統應用程式原始碼位於 `src/packages/system-apps/`。WRT TypeScript 型別宣告維護於 `types/wrt/`，可執行的 SDK 範例位於 `public/User/Documents/sdk-v1/examples/`。
 
+如需新增套件翻譯或貢獻 Winbows11 顯示語言，請參閱 [WRT 套件在地化指南](src/os/kernel/wrt/README.md#localizing-a-wrt-package)。
+
 ## 專案結構
 
 ```text

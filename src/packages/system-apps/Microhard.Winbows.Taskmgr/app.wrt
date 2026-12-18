@@ -4,11 +4,11 @@ const { app, BrowserWindow } = WApplication;
 
 let mainWindow;
 
-process.title = 'Task Manager';
+process.title = Localization.t('app.title');
 
 app.on('ready', () => {
     mainWindow = new BrowserWindow({
-        title: 'Task Manager',
+        title: process.title,
         mica: true,
         theme: 'system'
     });

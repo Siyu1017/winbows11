@@ -16,6 +16,8 @@ import _process from "./lib/process.js";
 import { createDefaultWRTModuleLoader } from "./moduleLoader";
 import type { WRTModuleLoader, WRTModuleResolveContext } from "./moduleLoader";
 import type { PackageReader } from "../../packages/packageReader";
+import { createRuntimeLocalization } from "../../i18n/runtimeLocalization";
+import type { WRTLauncher } from "./wrtLauncher";
 import minimist from "minimist";
 
 type WRTType = "cli" | "gui";
@@ -284,6 +286,7 @@ class WRT extends EventEmitter {
     private readonly debugConsole = new Console();
     private readonly proxyConsole: any;
     private readonly processFSPromise: Promise<NodeFS>;
+    private readonly localization: ReturnType<typeof createRuntimeLocalization>;
 
     constructor({
         code = "",
@@ -404,6 +407,8 @@ class WRT extends EventEmitter {
             return this.processFSPromise;
         });
 
+        this.localization = createRuntimeLocalization(packageReader, ModuleManager.get("PackageManager"));
+        this.mountAPI({ name: "Localization", api: this.localization.api });
         this.installBuiltins();
 
         this.process.on("exit", () => {
@@ -569,12 +574,16 @@ class WRT extends EventEmitter {
                     throw new Error(`Program not found: ${resolvedFile}`);
                 }
 
-                const childCode = await childFS.readFile(resolvedFile, "utf8");
+                const launcher: WRTLauncher | undefined = ModuleManager.get("WRTLauncher");
+                const source = await launcher?.readFileSource(resolvedFile);
+                const childCode = source?.code ?? await childFS.readFile(resolvedFile, "utf8");
 
                 return new WRT({
                     code: childCode,
                     __filename: resolvedFile,
                     __dirname: path.dirname(resolvedFile),
+                    packageReader: source?.packageReader ?? undefined,
+                    moduleLoader: source?.moduleLoader ?? undefined,
                     argv: args,
                     type: "cli",
                     parentProcess: parent,
@@ -629,6 +638,7 @@ class WRT extends EventEmitter {
         };
 
         const runtimeFS = await this.processFSPromise;
+        await this.localization.ready();
 
         this.modules.get("fs")!.exports = runtimeFS;
         this.modules.get("fs/promises")!.exports = runtimeFS.promises;
@@ -776,6 +786,7 @@ class WRT extends EventEmitter {
         tasklist.remove(this.runtimeId);
         this.timers.clearAll();
         this.filesystemManager.removeAll();
+        this.localization.dispose();
 
         runtimeEvents._emit("close", {
             runtimeId: this.runtimeId,

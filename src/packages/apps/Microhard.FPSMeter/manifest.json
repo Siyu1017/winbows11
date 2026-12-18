@@ -7,5 +7,9 @@
   "author": "Microhard",
   "type": "gui-app",
   "entry": "app/bin/App.wrt",
-  "icon": "./favicon.ico"
+  "icon": "./favicon.ico",
+  "locales": {
+    "en-US": "locales/en-US.json",
+    "zh-TW": "locales/zh-TW.json"
+  }
 }

@@ -12,7 +12,7 @@ import raiseBSOD from "../../errors/raiseBSOD.js";
 import ModuleManager from "../../moduleManager.js";
 import WindowManager from "./windowManager.js";
 import { defaultStyleDataURL } from "./styles.js";
-// import i18n from "../../i18n/i18n.js";
+import i18n from "../../i18n/i18n.ts";
 
 const fs = getSystemFS();
 
@@ -351,7 +351,7 @@ export class BrowserWindow extends EventEmitter {
             this.changeIcon(fallbackImage);
         });
 
-        this.title = options.title ?? 'App';
+        this.title = options.title ?? i18n.t('browserwindow.defaultTitle');
         this.type = ['sub-window', 'popup'].includes(options.type) ? options.type : 'main-window';
 
         if (this.type === 'sub-window' || this.type === 'popup') {
@@ -711,7 +711,7 @@ export class BrowserWindow extends EventEmitter {
                 {
                     className: "restore",
                     icon: "chrome-restore",
-                    text: "Restore", //i18n.t('browserwindow.toolbarcontextmenu.restore'),
+                    text: i18n.t('browserwindow.toolbarcontextmenu.restore'), //i18n.t('browserwindow.toolbarcontextmenu.restore'),
                     disabled: !this.isMaximized == true,
                     action: () => {
                         this.unmaximizeWindow();
@@ -719,7 +719,7 @@ export class BrowserWindow extends EventEmitter {
                 }, {
                     className: "minimize",
                     icon: "chrome-minimize",
-                    text: "Minimize", //i18n.t('browserwindow.toolbarcontextmenu.minimize'),
+                    text: i18n.t('browserwindow.toolbarcontextmenu.minimize'), //i18n.t('browserwindow.toolbarcontextmenu.minimize'),
                     disabled: this.minimizable == false,
                     action: () => {
                         this.minimize();
@@ -728,7 +728,7 @@ export class BrowserWindow extends EventEmitter {
                 }, {
                     className: "maximize",
                     icon: "chrome-maximize",
-                    text: "Maximize", //i18n.t('browserwindow.toolbarcontextmenu.maximize'),
+                    text: i18n.t('browserwindow.toolbarcontextmenu.maximize'), //i18n.t('browserwindow.toolbarcontextmenu.maximize'),
                     disabled: !(this.isMaximized == false && !this.maximizable == false),
                     action: () => {
                         this.maximizeWindow();
@@ -738,7 +738,7 @@ export class BrowserWindow extends EventEmitter {
                 }, {
                     className: "close",
                     icon: "chrome-close",
-                    text: "Close", //i18n.t('browserwindow.toolbarcontextmenu.close'),
+                    text: i18n.t('browserwindow.toolbarcontextmenu.close'), //i18n.t('browserwindow.toolbarcontextmenu.close'),
                     action: () => {
                         this.close();
                     },
@@ -1373,7 +1373,7 @@ ${this.animationData.stat.scaleY}
         }, animateProfiles['window-close'].duration);
     }
 
-    changeTitle = (title = 'App') => {
+    changeTitle = (title = i18n.t('browserwindow.defaultTitle')) => {
         if (!title) return;
         this.title = title;
         this.toolbarTitle.innerHTML = utils.replaceHTMLTags(title);
@@ -1763,7 +1763,7 @@ ${this.animationData.stat.scaleY}
                 };
 
                 this.icon = typeof options.icon === 'string' ? options.icon : '';
-                this.title = options.title || 'New Tab';
+                this.title = options.title || i18n.t('browserwindow.newTab');
 
                 this.tab.className = 'tabview-tabstrip-tab';
                 this.tabInfo.className = 'tabview-tabstrip-tab-info';
@@ -1854,6 +1854,7 @@ ${this.animationData.stat.scaleY}
                 delete tabs[this.id];
 
                 if (index !== -1) order.splice(index, 1);
+                this._emit('close');
 
                 if (order.length === 0) {
                     cleanup();

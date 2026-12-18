@@ -9,5 +9,9 @@
   "entry": "app.wrt",
   "icon": "./favicon.ico",
   "commands": ["store"],
-  "protocols": ["store"]
+  "protocols": ["store"],
+  "locales": {
+    "en-US": "locales/en-US.json",
+    "zh-TW": "locales/zh-TW.json"
+  }
 }

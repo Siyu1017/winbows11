@@ -1,5 +1,4 @@
-import * as utils from "../../shared/utils.ts";
-// import i18n from "../i18n/i18n.js";
+import i18n from "../i18n/i18n.ts";
 
 const lockScreenContainer = document.createElement('div');
 const lockScreen = document.createElement('div');
@@ -35,44 +34,28 @@ lockScreenSignin.appendChild(lockScreenSigninAvatar);
 lockScreenSignin.appendChild(lockScreenSigninUsername);
 lockScreenSignin.appendChild(lockScreenSigninButton);
 
-lockScreenSigninUsername.innerHTML = utils.replaceHTMLTags('Admin'); //i18n.t('lockscreen.username');
-lockScreenSigninButton.innerHTML = utils.replaceHTMLTags('Sign In'); //i18n.t('lockscreen.signin');
+lockScreenSigninUsername.textContent = 'Admin';
 
 let init = true;
-const now = new Date();
-const leftToUpdateTime = (60 - now.getSeconds()) * 1000;
-const leftToUpdateDate = (((24 - now.getHours()) * 60 * 60) - (now.getMinutes() * 60) - now.getSeconds()) * 1000;
-
-lockScreenTime.innerHTML = now.format("hh") < 13 ? now.format("hh:mm") : new Date(now.getTime() - 12 * 1000 * 60 * 60).format("hh:mm");
-lockScreenDate.innerHTML = now.toLocaleDateString(void 0, {
-    weekday: "long",
-    month: "long",
-    day: "numeric"
-})
-
-function updateTime() {
+let clockTimer;
+function updateClock() {
+    clearTimeout(clockTimer);
     const now = new Date();
-    const leftToUpdateTime = (60 - now.getSeconds()) * 1000;
-    lockScreenTime.innerHTML = now.format("hh") < 13 ? now.format("hh:mm") : new Date(now.getTime() - 12 * 1000 * 60 * 60).format("hh:mm");
-    setTimeout(updateTime, leftToUpdateTime);
+    const hours = now.getHours() % 12 || 12;
+    const minutes = String(now.getMinutes()).padStart(2, '0');
+    lockScreenTime.textContent = `${hours}:${minutes}`;
+    lockScreenDate.textContent = now.toLocaleDateString(i18n.locale, {
+        weekday: "long", month: "long", day: "numeric"
+    });
+    clockTimer = setTimeout(updateClock, 60_000 - now.getTime() % 60_000);
 }
 
-function updateDate() {
-    const now = new Date();
-    const leftToUpdateDate = (((24 - now.getHours()) * 60 * 60) - ((60 - now.getMinutes()) * 60) - now.getSeconds()) * 1000;
-    lockScreenDate.innerHTML = now.toLocaleDateString(void 0, {
-        weekday: "long",
-        month: "long",
-        day: "numeric"
-    })
-    setTimeout(updateDate, leftToUpdateDate);
+function updateLabels() {
+    lockScreenSigninButton.textContent = i18n.t('lockscreen.signin');
+    updateClock();
 }
-
-//console.log('Next update of time :', new Date(Date.now() + leftToUpdateTime))
-//console.log('Next update of date :', new Date(Date.now() + leftToUpdateDate))
-
-setTimeout(updateTime, leftToUpdateTime);
-setTimeout(updateDate, leftToUpdateDate);
+updateLabels();
+i18n.onChange(updateLabels);
 
 lockScreenMain.addEventListener('click', () => {
     lockScreen.classList.add('signin');

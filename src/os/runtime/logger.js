@@ -23,9 +23,9 @@ export default class Logger {
         WinbowsDebugLog.append({ module: this.module, level, args });
         try {
             if (level === 'info' || (level === 'debug' && SystemInformation.mode === 'development')) {
-                console.log(`%c${timestamp} Σ${sum}ms Δ${delta}ms\n%c[${this.module}]:%c`, 
-                    'color: rgb(154 154 154);', 
-                    'color: rgb(192 170 251);font-weight:bold;', 
+                console.log(`%c${timestamp} Σ${sum}ms Δ${delta}ms\n%c[${this.module}]:%c`,
+                    'color: rgb(154 154 154);',
+                    'color: rgb(192 170 251);font-weight:bold;',
                     'color: unset;font-weight:bold;', ...args);
             } else if (level === 'warn') {
                 console.warn(`[${this.module}]`, ...args);

@@ -1,3 +1,4 @@
+import i18n from "../i18n/i18n.ts";
 import { viewport } from "../ui/viewport.js";
 import SystemInformation from "../runtime/systemInformation.ts";
 import { WinbowsDebugLog, getFailureContext } from "../runtime/debugLog.js";
@@ -44,14 +45,14 @@ export default function raiseBSOD(error, context = {}) {
         bsodEl.className = 'bsod';
         containerEl.className = 'bsod-container';
         headerEl.textContent = ':(';
-        contentEl.textContent = 'Your PC ran into a problem and needs to restart. We will restart for you in 10 seconds.';
+        contentEl.textContent = i18n.t('error.crash.restart');
         messageEl.textContent = message;
         stacktraceEl.textContent = stacktrace;
         reportEl.href = reportURL;
         reportEl.target = '_blank';
-        reportEl.textContent = 'Report a bug';
+        reportEl.textContent = i18n.t('error.crash.report');
         reportEl.rel = 'noopener noreferrer';
-        downloadEl.textContent = 'Download debug log';
+        downloadEl.textContent = i18n.t('error.crash.download');
         downloadEl.addEventListener('click', () => {
             const t = Date.now();
             WinbowsDebugLog.export(`winbows-debug-${t}.log`);

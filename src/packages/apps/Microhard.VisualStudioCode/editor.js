@@ -262,17 +262,14 @@ function setupToolbar() {
     menu.className = 'vscode-menu';
     document.body.appendChild(menu);
 
-    const menuBarItems = [
-        ['file', 'File'], ['edit', 'Edit'], ['selection', 'Selection'], ['view', 'View'],
-        ['go', 'Go'], ['run', 'Run'], ['terminal', 'Terminal'], ['help', 'Help']
-    ];
+    const menuBarItems = ['file', 'edit', 'selection', 'view', 'go', 'run', 'terminal', 'help'];
 
-    for (const [menuId, label] of menuBarItems) {
+    for (const menuId of menuBarItems) {
         const item = document.createElement('button');
         item.type = 'button';
         item.className = 'vscode-menubar-item';
         item.dataset.vscodeMenu = menuId;
-        item.textContent = label;
+        item.textContent = Localization.t(`menu.${menuId}`);
         item.addEventListener('click', () => {
             const subMenuItems = extensionRegistry.menus.get(menuId) || [];
             if (!subMenuItems.length) return;
@@ -298,6 +295,17 @@ function setupToolbar() {
         })
         menuBar.appendChild(item);
     }
+    Localization.onChange(() => {
+        menu.style.visibility = 'hidden';
+        for (const item of menuBar.children) {
+            item.textContent = Localization.t(`menu.${item.dataset.vscodeMenu}`);
+        }
+        const activity = document.querySelector('[data-vscode-activity="explorer"]');
+        if (activity) {
+            activity.title = Localization.t('view.explorer');
+            activity.setAttribute('aria-label', activity.title);
+        }
+    });
 
     container.append(menuBar, toolbarTitle);
     toolbarInfo.replaceChild(container, document.querySelector('.window-toolbar-title'));
@@ -406,11 +414,11 @@ WinbowsVSCode.registerCommand('vscode.openFolder', async () => {
         } catch { /* Ignore paths that cannot be inspected. */ }
     }
 });
-WinbowsVSCode.registerMenuItem('file', { label: 'New Window', command: 'vscode.newWindow' });
-WinbowsVSCode.registerMenuItem('file', { label: 'Open Folder', command: 'vscode.openFolder' });
+WinbowsVSCode.registerMenuItem('file', { get label() { return Localization.t('file.newWindow'); }, command: 'vscode.newWindow' });
+WinbowsVSCode.registerMenuItem('file', { get label() { return Localization.t('file.openFolder'); }, command: 'vscode.openFolder' });
 WinbowsVSCode.registerActivity({
     id: 'explorer',
-    title: 'Explorer',
+    title: Localization.t('view.explorer'),
     createView: () => {
         const view = document.createDocumentFragment();
         const content = document.getElementById('sidebar-content');
@@ -466,7 +474,7 @@ async function createEditor(filePath) {
     tab.appendChild(tabClose);
     tabClose.appendChild(tabCloseButton);
 
-    tabHeader.textContent = 'Untitled';
+    tabHeader.textContent = Localization.t('tab.untitled');
     const editor = monaco.editor.create(container, {
         value: '',
         language: '',

@@ -1,4 +1,5 @@
 const { Select } = await requireAsync("../../components/ui.select.js");
+const { localize } = await requireAsync('../../localize.js');
 const { SettingItemCollapsible } = await requireAsync("../../components/setting.item.collapsible.js");
 
 module.exports = function main() {
@@ -7,20 +8,25 @@ module.exports = function main() {
     var taskbarStyle = document.createElement('div');
 
     container.className = 'setting-item-group';
-    taskbarAlignment.innerHTML = 'Taskbar alignment';
-    taskbarStyle.innerHTML = 'Taskbar style<span class="beta"></span>';
+    localize(taskbarAlignment, 'taskbar.alignment');
+    const styleLabel = document.createElement('span');
+    const beta = document.createElement('span');
+    beta.className = 'beta';
+    localize(styleLabel, 'taskbar.style');
+    localize(beta, 'taskbar.beta');
+    taskbarStyle.append(styleLabel, beta);
 
     var taskbarBehaviors = SettingItemCollapsible({
-        title: 'Taskbar behaviors',
-        description: 'Taskbar alignment and style'
+        title: 'taskbar.behaviors',
+        description: 'taskbar.description'
     }, [
         [taskbarAlignment, '', Select([
             {
-                text: 'Left',
+                textKey: 'taskbar.left',
                 value: 'left',
                 selected: window.document.body.getAttribute('data-taskbar-align') === 'left'
             }, {
-                text: 'Center',
+                textKey: 'taskbar.center',
                 value: 'center',
                 selected: window.document.body.getAttribute('data-taskbar-align') !== 'left'
             }
@@ -31,11 +37,11 @@ module.exports = function main() {
         })],
         [taskbarStyle, '', Select([
             {
-                text: 'Default',
+                textKey: 'taskbar.default',
                 value: 'default',
                 selected: window.document.body.getAttribute('data-taskbar-style') !== 'floating'
             }, {
-                text: 'Floating',
+                textKey: 'taskbar.floating',
                 value: 'floating',
                 selected: window.document.body.getAttribute('data-taskbar-style') === 'floating'
             }

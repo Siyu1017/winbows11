@@ -6,9 +6,9 @@ import ModuleManager from "../../moduleManager.js";
 import { viewport } from "../../ui/viewport.js";
 import lockScreenObj from "../../ui/lockScreen.js";
 import timer from "../../runtime/timer.js";
-// import i18n from "../../i18n/i18n.js";
+import i18n from "../../i18n/i18n.ts";
 
-export default function StartMenu(icon) {
+export default function StartMenu(icon, onLocaleChange) {
     const fs = getSystemFS();
     const downEvts = ["mousedown", "touchstart", "pointerdown"];
 
@@ -34,8 +34,6 @@ export default function StartMenu(icon) {
     startMenuRecommended.className = 'start-menu-recommended';
     startMenuFooter.className = 'start-menu-footer';
 
-    startMenuSearchInput.placeholder = 'Search for apps, settings and documents';
-
     viewport.screenElement.appendChild(startMenuContainer);
     startMenuContainer.appendChild(startMenu);
     startMenu.appendChild(startMenuInner);
@@ -60,8 +58,8 @@ export default function StartMenu(icon) {
     pinnedAppsContainer.className = 'start-menu-pinned-apps-container';
     pinnedApps.className = 'start-menu-pinned-apps';
 
-    pinnedTitle.innerHTML = 'Pinned';
-    pinnedExpand.append('All apps', WinUI.createIcon('chevron-right', '.75rem'));
+    const allAppsLabel = document.createTextNode('');
+    pinnedExpand.append(allAppsLabel, WinUI.createIcon('chevron-right', '.75rem'));
 
     startMenuPinned.appendChild(pinnedHeader);
     startMenuPinned.appendChild(pinnedAppsContainer)
@@ -99,27 +97,27 @@ export default function StartMenu(icon) {
         powerMenu.setItems([
             {
                 icon: "lock",
-                text: "Lock", //i18n.t('startmenu.menu.lock'),
+                text: i18n.t('startmenu.menu.lock'), //i18n.t('startmenu.menu.lock'),
                 action: () => {
                     lockScreenObj.container.classList.add('active');
                 }
             }, {
                 icon: "quiet-hours",
-                text: "Sleep", //i18n.t('startmenu.menu.sleep'),
+                text: i18n.t('startmenu.menu.sleep'), //i18n.t('startmenu.menu.sleep'),
                 action: () => {
 
                 },
                 disabled: true
             }, {
                 icon: "power-button",
-                text: "Shut down", //i18n.t('startmenu.menu.shutdown'),
+                text: i18n.t('startmenu.menu.shutdown'), //i18n.t('startmenu.menu.shutdown'),
                 action: () => {
 
                 },
                 disabled: true
             }, {
                 icon: "update-restore",
-                text: "Restart", //i18n.t('startmenu.menu.restart'),
+                text: i18n.t('startmenu.menu.restart'), //i18n.t('startmenu.menu.restart'),
                 action: () => {
                     location.reload();
                 }
@@ -171,9 +169,22 @@ export default function StartMenu(icon) {
     const System = ModuleManager.get('System');
     const appPins = ModuleManager.get('AppPins');
     const pinnedLabels = {
-        'Microhard.Winbows.CommandPrompt': 'Command',
-        'Microhard.Winbows.Taskmgr': 'Task Manager'
+        'Microhard.Winbows.CommandPrompt': 'startmenu.command',
+        'Microhard.Winbows.Taskmgr': 'taskbar.menu.taskManager'
     };
+    function updateLabels() {
+        startMenuSearchInput.placeholder = i18n.t('startmenu.search');
+        pinnedTitle.textContent = i18n.t('startmenu.pinned');
+        allAppsLabel.data = i18n.t('startmenu.allApps');
+        footerPowerButton.setAttribute('aria-label', i18n.t('startmenu.power'));
+        for (const item of pinnedApps.querySelectorAll('[data-app-id]')) {
+            const key = pinnedLabels[item.dataset.appId];
+            if (key) item.querySelector('.start-menu-pinned-app-name').textContent = i18n.t(key);
+        }
+        powerMenu.close();
+    }
+    updateLabels();
+    onLocaleChange(updateLabels);
     const iconUrls = new Set();
 
     function renderPinnedApps() {
@@ -190,7 +201,8 @@ export default function StartMenu(icon) {
             item.dataset.appId = app.packageName;
             itemIcon.className = 'start-menu-pinned-app-icon';
             itemName.className = 'start-menu-pinned-app-name';
-            itemName.textContent = pinnedLabels[app.packageName] ?? app.displayName;
+            const label = pinnedLabels[app.packageName];
+            itemName.textContent = label ? i18n.t(label) : app.displayName;
 
             item.append(itemIcon, itemName);
             pinnedApps.appendChild(item);

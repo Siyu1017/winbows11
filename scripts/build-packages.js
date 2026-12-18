@@ -9,6 +9,8 @@ import { ZipArchive } from "archiver";
 import ignore from "ignore";
 import chokidar from "chokidar";
 import { signPackage } from "./packages/package-signing.js";
+import { parsePackageLocales } from "../src/shared/packages/locales.js";
+import { parseMessages } from "../src/shared/i18n.js";
 import { PACKAGE_SCHEMA_VERSION, PACKAGE_INDEX_SCHEMA_VERSION, PACKAGE_NAME_RE, VERSION_RE, COMMAND_RE, PROTOCOL_RE, PACKAGE_TYPES, SHA256_RE } from "../src/shared/packages/constants.js";
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
@@ -194,6 +196,9 @@ async function readManifest(packageDir) {
     const iconPath = path.resolve(packageDir, manifest.icon);
     if (!await exists(entryPath)) throw new Error(`Entry does not exist: ${manifest.entry}`);
     if (!await exists(iconPath)) throw new Error(`Icon does not exist: ${manifest.icon}`);
+    for (const file of Object.values(parsePackageLocales(manifest.locales) ?? {})) {
+        parseMessages(JSON.parse(await fsp.readFile(path.join(packageDir, file), "utf8")));
+    }
     return manifest;
 }
 
@@ -213,7 +218,8 @@ function ensureRequiredFilesIncluded(manifest, matcher) {
     const requiredFiles = [
         "manifest.json",
         normalizePackagePath(manifest.entry),
-        normalizePackagePath(manifest.icon)
+        normalizePackagePath(manifest.icon),
+        ...Object.values(manifest.locales ?? {})
     ];
     for (const file of requiredFiles) {
         if (matcher.ignores(file)) {
@@ -249,6 +255,10 @@ async function createArchive(sourceDir, outputFile, manifest) {
     const matcher = await createIgnoreMatcher(sourceDir);
     ensureRequiredFilesIncluded(manifest, matcher);
     const files = await collectFiles(sourceDir, matcher);
+    const includedPaths = new Set(files.map(file => file.relativePath));
+    for (const file of Object.values(manifest.locales ?? {})) {
+        if (!includedPaths.has(file)) throw new Error(`Locale resource is excluded from the package: ${file}`);
+    }
     await fsp.mkdir(path.dirname(outputFile), { recursive: true });
 
     await new Promise((resolve, reject) => {
@@ -335,7 +345,7 @@ async function writePackageIndex() {
         };
         const system = isSystemPackage(pkg.packageDir);
         const iconPath = normalizePackagePath(metadata.icon).split("/").map(encodeURIComponent).join("/");
-        if (system) systemEntries.push(release);
+        if (system) systemEntries.push(metadata.locales ? { ...release, localized: true } : release);
         entries.push({
             ...release,
             displayName: metadata.displayName,

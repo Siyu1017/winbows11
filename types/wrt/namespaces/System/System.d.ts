@@ -15,6 +15,14 @@ interface CommandConfig {
 }
 
 declare namespace System {
+    namespace language {
+        const locale: string;
+        const preference: string | null;
+        const supportedLocales: readonly string[];
+        /** Use null to follow the browser's language preferences. */
+        function setLocale(locale: string | null): void;
+    }
+
     namespace pins {
         type Target = 'taskbar' | 'start';
         function isPinned(packageName: string, target: Target): boolean;

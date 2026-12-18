@@ -2,6 +2,7 @@ import timer from "../../runtime/timer.js";
 import { viewport } from "../../ui/viewport.js";
 import { createIcon } from "../../ui/icons/index.ts";
 import ModuleManager from "../../moduleManager.js";
+import i18n from "../../i18n/i18n.ts";
 
 const volumeLevels = [
     { max: 0, icon: 'mute' },
@@ -10,7 +11,7 @@ const volumeLevels = [
     { max: 60, icon: 'volume2' },
 ];
 
-export function ControlPanel(taskbarControls) {
+export function ControlPanel(taskbarControls, onLocaleChange) {
     const WindowManager = ModuleManager.get('WindowManager');
     const System = ModuleManager.get('System');
     const downEvts = ["mousedown", "touchstart", "pointerdown"];
@@ -107,7 +108,6 @@ export function ControlPanel(taskbarControls) {
     quickSettingGroup.appendChild(quickSettingFooter);
 
     let quickSettingItems = [{
-        label: 'WiFi',
         status: 'enabled',
         name: 'wifi',
         icon: 'wifi',
@@ -119,7 +119,6 @@ export function ControlPanel(taskbarControls) {
             }
         }
     }, {
-        label: 'Bluetooth',
         status: 'disabled',
         name: 'bluetooth',
         icon: 'bluetooth',
@@ -127,7 +126,6 @@ export function ControlPanel(taskbarControls) {
 
         }
     }, {
-        label: 'Flight Mode',
         status: 'disabled',
         name: 'flight-mode',
         icon: 'airplane',
@@ -135,7 +133,6 @@ export function ControlPanel(taskbarControls) {
 
         }
     }, {
-        label: 'Dark Theme',
         status: System.theme.get() != 'light' ? 'enabled' : 'disabled',
         name: 'dark-theme',
         icon: 'quiet-hours-badge12',
@@ -147,7 +144,6 @@ export function ControlPanel(taskbarControls) {
             }
         }
     }, {
-        label: 'Night Light',
         status: 'disabled',
         name: 'night-light',
         icon: 'blue-light',
@@ -159,7 +155,6 @@ export function ControlPanel(taskbarControls) {
             }
         }
     }, {
-        label: 'Battery Saver',
         status: 'disabled',
         name: 'battery-saver',
         icon: 'mob-battery-saver10',
@@ -190,6 +185,7 @@ export function ControlPanel(taskbarControls) {
         }
     }];
 
+    const quickSettingLabels = new Map();
     quickSettingItems.forEach((item, i) => {
         const quickSettingBlock = document.createElement('div');
         const quickSettingButton = document.createElement('div');
@@ -202,7 +198,7 @@ export function ControlPanel(taskbarControls) {
         quickSettingLabel.className = 'control-panel-block-label';
         quickSettingIcon.classList.add(item.name);
         quickSettingIcon.append(createIcon(item.icon, '1rem'));
-        quickSettingLabel.innerHTML = item.label;
+        quickSettingLabels.set(item.name, quickSettingLabel);
         if (item.status == 'disabled') {
             quickSettingBlock.disabled = true;
         } else {
@@ -256,6 +252,7 @@ export function ControlPanel(taskbarControls) {
         slider.min = 0;
         slider.max = 100;
         slider.value = item.value;
+        quickSettingLabels.set(item.name, slider);
         slider.style.setProperty('--track-color', `linear-gradient(90deg, var(--winbows-primary-color) ${slider.value}%, #888888 ${slider.value}%)`);
         item.change({ icon, value });
 
@@ -301,7 +298,6 @@ export function ControlPanel(taskbarControls) {
     notifyList.className = 'control-sidebar-notify-list';
     notifyGroup.appendChild(notifyHeader);
     notifyGroup.appendChild(notifyList);
-    notifyHeader.innerHTML = 'Notifications';
 
     const calendarOverview = document.createElement('div');
     const calendarOverviewDate = document.createElement('div');
@@ -312,7 +308,6 @@ export function ControlPanel(taskbarControls) {
     calendarGroup.appendChild(calendarOverview);
     calendarOverview.appendChild(calendarOverviewDate);
     calendarGroup.appendChild(calendarMain);
-    calendarMain.innerHTML = 'Calendar will soon be available.';
     calendarMain.style = "display: flex;align-items: center;justify-content: center;";
 
     controlSidebarSummary.addEventListener('click', (e) => {
@@ -326,31 +321,29 @@ export function ControlPanel(taskbarControls) {
         })
     })
 
-    // Update date & time
-    !(() => {
-        const pattern = [" AM", " PM"];
-
-        function updateTime() {
-            const now = new Date();
-            const leftToUpdateTime = (60 - now.getSeconds()) * 1000;
-            controlSidebarSummaryTime.innerHTML = (now.format("hh") < 13 ? now.format("hh:mm") : new Date(Date.now() - 12 * 1000 * 60 * 60).format("hh:mm")) + (now.format("hh") < 12 ? pattern[0] : pattern[1]);
-            setTimeout(updateTime, leftToUpdateTime);
+    let clockTimer;
+    function updateClock() {
+        clearTimeout(clockTimer);
+        const now = new Date();
+        controlSidebarSummaryTime.textContent = now.toLocaleTimeString(i18n.locale, { hour: 'numeric', minute: '2-digit' });
+        controlSidebarSummaryDate.textContent = now.toLocaleDateString(i18n.locale);
+        calendarOverviewDate.textContent = now.toLocaleDateString(i18n.locale, {
+            weekday: 'long', month: 'long', day: 'numeric'
+        });
+        clockTimer = setTimeout(updateClock, 60_000 - now.getTime() % 60_000);
+    }
+    function updateLabels() {
+        for (const [name, element] of quickSettingLabels) {
+            const label = i18n.t(`taskbar.quickSettings.${name}`);
+            if (element instanceof HTMLInputElement) element.setAttribute('aria-label', label);
+            else element.textContent = label;
         }
-        function updateDate() {
-            const now = new Date();
-            const leftToUpdateDate = (((24 - now.getHours()) * 60 * 60) - ((60 - now.getMinutes()) * 60) - now.getSeconds()) * 1000;
-            controlSidebarSummaryDate.innerHTML = now.format("yyyy/MM/dd");
-            calendarOverviewDate.innerHTML = now.toLocaleDateString(void 0, {
-                weekday: "long",
-                month: "long",
-                day: "numeric"
-            })
-            setTimeout(updateDate, leftToUpdateDate);
-        }
-
-        updateTime();
-        updateDate();
-    })();
+        notifyHeader.textContent = i18n.t('taskbar.notifications');
+        calendarMain.textContent = i18n.t('taskbar.calendarComingSoon');
+        updateClock();
+    }
+    updateLabels();
+    onLocaleChange(updateLabels);
 
     function positionFloatingControls() {
         if (document.body.dataset.taskbarStyle !== 'floating') return;
@@ -381,5 +374,5 @@ export function ControlPanel(taskbarControls) {
 
     timer.mark('Control Panel')
 
-    return { panel: controlPanelContainer, sidebar: controlSidebarContainer, positionFloatingControls }
+    return { panel: controlPanelContainer, sidebar: controlSidebarContainer, positionFloatingControls, stopClock: () => clearTimeout(clockTimer) }
 }

@@ -1,5 +1,7 @@
 import { IDBFS } from "../shared/fs.js";
+import i18n, { initializeLocalization } from "../os/i18n/i18n.ts";
 
+initializeLocalization();
 const fs = new IDBFS();
 
 var index = 0;
@@ -55,7 +57,11 @@ async function provisionFile(path) {
             console.log(`Failed to fetch file: ${path}`, err);
             installWindow.style.alignItems = 'center';
             installWindow.style.justifyContent = 'center';
-            installWindow.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" style="width:5rem;height:5rem;" viewBox="0 0 24 24" fill="none" stroke="#E69264" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"></path><path d="M12 9v4"></path><path d="M12 17h.01"></path></svg><div style= "max-width: 60%;word-break: break-all;font-weight: 600;font-size: 1.25rem;margin-top: 1rem;">An error occurred and cannot be downloaded ${name}</div> <div style="font-size: .875rem;color: #454545;margin: .375rem;">It is recommended that you download in a place with a stable network connection</div><br><a href="./" style="color: #fff;margin-bottom: .5rem;padding: .75rem 1.25rem;background: #0067c0;border-radius: .5rem;text-decoration: none;cursor: pointer;user-select:none; -webkit-user-select:none;-webkit-user-drag:none;">Re-execute Winbows11?</a>`;
+            installWindow.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" style="width:5rem;height:5rem;" viewBox="0 0 24 24" fill="none" stroke="#E69264" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"></path><path d="M12 9v4"></path><path d="M12 17h.01"></path></svg><div style= "max-width: 60%;word-break: break-all;font-weight: 600;font-size: 1.25rem;margin-top: 1rem;"></div> <div style="font-size: .875rem;color: #454545;margin: .375rem;"></div><br><a href="./" style="color: #fff;margin-bottom: .5rem;padding: .75rem 1.25rem;background: #0067c0;border-radius: .5rem;text-decoration: none;cursor: pointer;user-select:none; -webkit-user-select:none;-webkit-user-drag:none;"></a>`;
+            const [headline, hint] = installWindow.querySelectorAll('div');
+            headline.textContent = i18n.t('install.fileError', { name });
+            hint.textContent = i18n.t('install.networkHint');
+            installWindow.querySelector('a').textContent = i18n.t('install.restart');
             return reject(err);
         })
     })
@@ -91,9 +97,9 @@ try {
 
         console.log('Whole size: ' + formatBytes(size).replaceAll('(', '').replaceAll(')', ''));
 
-        nameElement.innerHTML = 'Name: unknown';
-        timeElement.innerHTML = 'Remaining times: unknown';
-        lastElement.innerHTML = 'Remaining items: unknown';
+        nameElement.textContent = i18n.t('install.name', { name: i18n.t('install.unknown') });
+        timeElement.textContent = i18n.t('install.remainingTime', { time: i18n.t('install.unknown') });
+        lastElement.textContent = i18n.t('install.remainingItems', { count: i18n.t('install.unknown'), size: '' });
 
         installInfo.appendChild(nameElement);
         installInfo.appendChild(timeElement);
@@ -101,22 +107,22 @@ try {
 
         function predictTime() {
             if (installed.length == 0) {
-                return 'Calculating...';
+                return i18n.t('install.calculating');
             }
             const now = Date.now();
             const ds = (now - startTime) / 1000;
             const bytesPerSecond = downloadedSize / ds;
             const seconds = ~~((size - downloadedSize) / bytesPerSecond);
             if (seconds < 0) {
-                return '0 second';
+                return i18n.t('install.seconds', { count: 0 });
             } else if (seconds < 60) {
-                return `${seconds} sencond(s)`;
+                return i18n.t('install.seconds', { count: seconds });
             } else if (seconds < 60 * 60) {
-                return `${~~(seconds / 60)} minute(s) and ${seconds % 60} sencond(s)`;
+                return i18n.t('install.minutesAndSeconds', { minutes: Math.floor(seconds / 60), seconds: seconds % 60 });
             } else if (seconds < 60 * 60 * 24) {
-                return `${~~(seconds / (60 * 60))} hour(s)`;
+                return i18n.t('install.hours', { count: Math.floor(seconds / 3600) });
             } else {
-                return 'more than one day';
+                return i18n.t('install.overDay');
             }
         }
 
@@ -131,19 +137,19 @@ try {
         }
 
         function updateItem() {
-            installPercent.innerHTML = ~~((index / (files.length - 1)) * 100) + '% complete';
+            installPercent.textContent = i18n.t('install.percent', { percent: ~~((index / (files.length - 1)) * 100) });
             installProgressBar.style.width = (index / (files.length - 1)) * 100 + '%';
-            nameElement.innerHTML = `Name: ${name}`;
+            nameElement.textContent = i18n.t('install.name', { name });
 
             let remainingSize = size - downloadedSize;
             if (remainingSize < 0) {
                 remainingSize = 0;
             }
-            lastElement.innerHTML = `Remaining items: ${files.length - index - 1} ${formatBytes(remainingSize)}`;
+            lastElement.textContent = i18n.t('install.remainingItems', { count: files.length - index - 1, size: formatBytes(remainingSize) });
         }
         function updateTime() {
             updateItem();
-            timeElement.innerHTML = `Remaining times: ${predictTime()}`;
+            timeElement.textContent = i18n.t('install.remainingTime', { time: predictTime() });
         }
         function update() {
             updateTime();
