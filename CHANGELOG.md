@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+## v1.1.1 (2026-12-18)
+
 ### Added
 
 - Added build-specific private kernel source maps with the `--private-source-maps` production build option and an offline stack trace resolver
