@@ -3,6 +3,7 @@ import { parsePackageLocales } from "../../shared/packages/locales.js";
 import { evaluatePackagePolicy, parsePackageMetadata, sha256Hex, verifyPackageSignature } from "./verification";
 import { VERSION_RE, COMMAND_RE, PROTOCOL_RE, SHA256_RE, PACKAGE_TYPES, PACKAGE_NAME_RE } from "../../shared/packages/constants";
 import type { AppType, LoadedPackage, PackageIntegrity, PackageManifest, PackageMetadata, PackageType, PackageInstallProgressHandler, PackageRelease } from "./types";
+import type { PackageOperation } from "./packageDiagnostics";
 
 const METADATA_FIELDS: (keyof PackageManifest)[] = ["schemaVersion", "name", "displayName", "version", "description", "author", "type", "entry", "icon"];
 const DEFAULT_MAX_FILES = 4096;
@@ -385,24 +386,54 @@ export async function loadPackage(
     packageUrl: string,
     onProgress?: PackageInstallProgressHandler,
     expected?: PackageRelease,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    diagnostic?: PackageOperation
 ): Promise<LoadedPackage> {
     onProgress?.({
         stage: "metadata",
         progress: 0
     });
 
+    diagnostic?.step("fetch-metadata");
+    if (diagnostic) {
+        let endpoint = "unknown";
+        try {
+            endpoint = new URL(packageUrl, location.href).origin === location.origin ? "same-origin" : "cross-origin";
+        } catch {
+            // Fetch still handles and reports an invalid URL.
+        }
+        diagnostic.record("metadata-source", { endpoint });
+    }
     const metadataResponse = await fetch(packageUrl, { cache: "no-store", signal });
+    diagnostic?.record("response", { httpStatus: metadataResponse.status });
     if (!metadataResponse.ok) {
         throw new Error(`Failed to fetch package metadata: ${metadataResponse.status}`);
     }
 
-    const metadata = parsePackageMetadata(await metadataResponse.json());
+    diagnostic?.step("parse-metadata");
+    let document: unknown;
+    try {
+        document = await metadataResponse.json();
+    } catch (error) {
+        // Browser JSON errors can embed a snippet of the response.
+        if (error instanceof SyntaxError) throw new Error("Package metadata response contains invalid JSON");
+        throw error;
+    }
+    const metadata = parsePackageMetadata(document);
+    diagnostic?.identify(metadata.name, metadata.version);
+    diagnostic?.record("resolved", { archiveBytes: metadata.archive.size, archiveSha256: metadata.archive.sha256 });
+    diagnostic?.step("match-catalog");
     if (expected && (metadata.name !== expected.name || metadata.version !== expected.version ||
         metadata.archive.sha256 !== expected.archiveSha256)) {
+        diagnostic?.record("mismatch", {
+            nameMatches: metadata.name === expected.name, versionMatches: metadata.version === expected.version,
+            archiveHashMatches: metadata.archive.sha256 === expected.archiveSha256
+        });
         throw new Error(`The catalog entry for ${expected.name} changed. Check for updates and try again.`);
     }
+    diagnostic?.step("verify-signature");
     const signature = await verifyPackageSignature(metadata);
+    diagnostic?.signatureResult(signature);
     if (metadata.signature && !signature.valid) {
         throw new Error(`Package signature verification failed: ${signature.status}`);
     }
@@ -413,17 +444,22 @@ export async function loadPackage(
         packageName: metadata.name
     });
 
+    diagnostic?.step("evaluate-package-policy");
     const policy = evaluatePackagePolicy(metadata, signature);
     if (expected && policy.type !== expected.packageType) {
         throw new Error(`Unexpected package type for ${expected.name}`);
     }
+    diagnostic?.step("download-archive", { packageType: policy.type });
     const archiveUrl = new URL(metadata.archive.file, new URL(packageUrl, location.href));
     const archiveResponse = await fetch(archiveUrl, { cache: "no-store", signal });
+    diagnostic?.record("response", { httpStatus: archiveResponse.status });
     if (!archiveResponse.ok) {
         throw new Error(`Failed to fetch package archive: ${archiveResponse.status}`);
     }
 
     const archive = await readResponseWithProgress(archiveResponse, metadata.archive.size, onProgress, metadata.name);
+    diagnostic?.record("downloaded", { actualBytes: archive.byteLength, expectedBytes: metadata.archive.size });
+    diagnostic?.step("verify-archive-size");
     if (archive.byteLength !== metadata.archive.size) {
         throw new Error(`Package archive size mismatch: expected ${metadata.archive.size}, got ${archive.byteLength}`);
     }
@@ -434,7 +470,9 @@ export async function loadPackage(
         packageName: metadata.name
     });
 
+    diagnostic?.step("verify-archive-hash");
     const integrity = await verifyPackageArchive(metadata, archive);
+    diagnostic?.record("verified", { ...integrity });
     if (!integrity.valid) {
         throw new Error(`Package archive verification failed: ${integrity.reason}`);
     }
@@ -445,20 +483,25 @@ export async function loadPackage(
         packageName: metadata.name
     });
 
+    diagnostic?.step("extract-archive");
     const files = extractPackageArchive(archive);
+    diagnostic?.record("extracted", { files: files.size });
     onProgress?.({
         stage: "extract",
         progress: 1,
         packageName: metadata.name
     });
 
+    diagnostic?.step("verify-content");
     await verifyPackageContent(metadata, files);
+    diagnostic?.record("verified", { valid: true, files: files.size });
     onProgress?.({
         stage: "verify",
         progress: 1,
         packageName: metadata.name
     });
 
+    diagnostic?.step("validate-manifest");
     const manifest = readPackageManifest(files, metadata);
 
     return {

@@ -2,8 +2,8 @@ import { createPackageSigningPayload } from "../../shared/packages/signing-paylo
 import { parsePackageLocales } from "../../shared/packages/locales.js";
 import { TRUSTED_PACKAGE_KEYS } from "./trustedKeys";
 import { PACKAGE_NAME_RE, VERSION_RE, SHA256_RE, COMMAND_RE, PROTOCOL_RE, PACKAGE_TYPES, SYSTEM_PACKAGE_PREFIX } from "../../shared/packages/constants";
-import type { AppType, PackageMetadata, PackageSignatureResult, PackageTrustRole, PackageType, TrustedPackageKey } from "./types";
-import { verifyEd25519 } from "../../shared/crypto/ed25519";
+import type { AppType, PackageMetadata, PackageSignatureResult, PackageTrustRole, PackageType } from "./types";
+import { pemToSpki, verifyEd25519, type Ed25519VerificationTrace } from "../../shared/crypto/ed25519";
 import { sha256 } from "@noble/hashes/sha2.js";
 
 const encoder = new TextEncoder();
@@ -26,7 +26,7 @@ function validateStringList(value: unknown, field: string, pattern: RegExp): voi
     const seen = new Set<string>();
     for (const item of value) {
         if (typeof item !== "string" || !pattern.test(item)) {
-            throw new Error(`Package metadata contains an invalid ${field} entry: ${String(item)}`);
+            throw new Error(`Package metadata contains an invalid ${field} entry`);
         }
         if (seen.has(item)) {
             throw new Error(`Package metadata contains a duplicate ${field} entry: ${item}`);
@@ -70,7 +70,7 @@ export function parsePackageMetadata(value: unknown): PackageMetadata {
     }
 
     if (value.schemaVersion !== 1) {
-        throw new Error(`Unsupported package metadata schema version: ${String(value.schemaVersion)}`);
+        throw new Error("Unsupported package metadata schema version");
     }
 
     if (typeof value.name !== "string" || !PACKAGE_NAME_RE.test(value.name)) {
@@ -94,7 +94,7 @@ export function parsePackageMetadata(value: unknown): PackageMetadata {
     }
 
     if (typeof value.type !== "string" || !PACKAGE_TYPES.has(value.type as AppType)) {
-        throw new Error(`Unsupported package type: ${String(value.type)}`);
+        throw new Error("Unsupported package type in metadata");
     }
 
     if (typeof value.entry !== "string" || typeof value.icon !== "string") {
@@ -152,9 +152,10 @@ export function parsePackageMetadata(value: unknown): PackageMetadata {
     }
 
     if (value.signature !== undefined) {
-        if (!isObject(value.signature) || value.signature.algorithm !== "Ed25519" || typeof value.signature.keyId !== "string" || typeof value.signature.value !== "string") {
-            throw new Error("Package signature metadata is invalid");
-        }
+        if (!isObject(value.signature)) throw new Error("Package signature metadata must be an object");
+        if (value.signature.algorithm !== "Ed25519") throw new Error("Package signature metadata has a missing or unsupported algorithm");
+        if (typeof value.signature.keyId !== "string") throw new Error("Package signature metadata has a missing or invalid key ID");
+        if (typeof value.signature.value !== "string") throw new Error("Package signature metadata has a missing or invalid value");
     }
 
     return value as unknown as PackageMetadata;
@@ -162,81 +163,70 @@ export function parsePackageMetadata(value: unknown): PackageMetadata {
 
 export async function verifyPackageSignature(metadata: PackageMetadata): Promise<PackageSignatureResult> {
     const signature = metadata.signature;
+    const diagnostics: PackageSignatureResult["diagnostics"] = { reason: null };
+    const result = (status: PackageSignatureResult["status"], role: PackageTrustRole | null = null): PackageSignatureResult => ({
+        status, valid: status === "valid", trusted: status === "valid", keyId: signature?.keyId ?? null, role, diagnostics
+    });
     if (!signature) {
-        return {
-            status: "unsigned",
-            valid: false,
-            trusted: false,
-            keyId: null,
-            role: null
-        };
+        diagnostics.reason = "missing-signature";
+        return result("unsigned");
     }
 
-    const trustedKey = TRUSTED_PACKAGE_KEYS[signature.keyId as keyof typeof TRUSTED_PACKAGE_KEYS];
+    const trustedKey = Object.hasOwn(TRUSTED_PACKAGE_KEYS, signature.keyId)
+        ? TRUSTED_PACKAGE_KEYS[signature.keyId as keyof typeof TRUSTED_PACKAGE_KEYS]
+        : undefined;
     if (!trustedKey) {
-        return {
-            status: "unknown-key",
-            valid: false,
-            trusted: false,
-            keyId: signature.keyId,
-            role: null
-        };
+        diagnostics.reason = "unknown-key";
+        return result("unknown-key");
     }
 
+    diagnostics.trustedKeyRole = trustedKey.role;
     if (signature.algorithm !== "Ed25519" || trustedKey.algorithm !== "Ed25519") {
-        return {
-            status: "unsupported-algorithm",
-            valid: false,
-            trusted: false,
-            keyId: signature.keyId,
-            role: null
-        };
+        diagnostics.reason = "unsupported-algorithm";
+        return result("unsupported-algorithm");
     }
+    diagnostics.algorithm = "Ed25519";
 
-    let payload: string;
+    let payload: Uint8Array;
     try {
-        payload = createPackageSigningPayload(metadata);
+        payload = encoder.encode(createPackageSigningPayload(metadata));
+        diagnostics.payloadBytes = payload.byteLength;
     } catch {
-        return {
-            status: "invalid",
-            valid: false,
-            trusted: false,
-            keyId: signature.keyId,
-            role: null
-        };
+        diagnostics.reason = "payload-construction-failed";
+        return result("invalid");
     }
 
+    let signatureBytes: Uint8Array;
     try {
-        // metadata.name === 'Microhard.Winbows.CommandPrompt' && console.log(3)
-        // const publicKey = await importPublicKey(signature.keyId, trustedKey);
-        // const valid = await crypto.subtle.verify({ name: "Ed25519" }, publicKey, base64ToArrayBuffer(signature.value), encoder.encode(payload));
-
-        const valid = await verifyEd25519(trustedKey.publicKeyPem, base64ToBytes(signature.value), encoder.encode(payload));
-
-        return {
-            status: valid ? "valid" : "invalid",
-            valid,
-            trusted: valid,
-            keyId: signature.keyId,
-            role: valid ? trustedKey.role : null
-        };
-    } catch (error) {
-        return {
-            status: "invalid",
-            valid: false,
-            trusted: false,
-            keyId: signature.keyId,
-            role: null
-        };
+        signatureBytes = base64ToBytes(signature.value);
+        diagnostics.signatureBytes = signatureBytes.byteLength;
+    } catch {
+        diagnostics.reason = "invalid-base64";
+        return result("invalid");
     }
-}
 
-function toArrayBuffer(data: ArrayBuffer | Uint8Array): ArrayBuffer {
-    if (data instanceof ArrayBuffer) return data;
+    const trace: Ed25519VerificationTrace = {};
+    try {
+        const valid = await verifyEd25519(trustedKey.publicKeyPem, signatureBytes, payload, trace);
+        diagnostics.backend = trace.backend;
+        if (valid) return result("valid", trustedKey.role);
+        diagnostics.reason = "signature-mismatch";
+    } catch (error) {
+        diagnostics.backend = trace.backend;
+        diagnostics.reason = signatureBytes.byteLength !== 64 ? "invalid-signature-length" :
+            trace.step === "key-import" ? "key-import-failed" : "verifier-error";
+        diagnostics.error = error;
+    }
 
-    const buffer = new ArrayBuffer(data.byteLength);
-    new Uint8Array(buffer).set(data);
-    return buffer;
+    // Fingerprints allow a maintainer to compare the inputs with the published
+    // build. A cryptographic mismatch alone cannot identify which input differs.
+    try {
+        diagnostics.payloadSha256 = await sha256Hex(payload);
+        diagnostics.keyFingerprint = await sha256Hex(pemToSpki(trustedKey.publicKeyPem));
+    } catch {
+        // Fingerprinting is diagnostic only.
+    }
+    return result("invalid");
 }
 
 export async function sha256Hex(data: ArrayBuffer | Uint8Array): Promise<string> {

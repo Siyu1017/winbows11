@@ -3,6 +3,8 @@
 import { EventEmitter } from "../../../shared/utils";
 import stdio, { connectInput, connectOutput, type InputStream, type OutputStream } from "../../lib/stdio";
 import { processes, type ProcessSignal, type ProcessState } from "./ProcessManager";
+import { WinbowsDebugLog } from "../../runtime/debugLog.js";
+import { serializeLogValue } from "../../runtime/logSerialization.js";
 
 function createNextTick() {
     const queue: Function[] = [];
@@ -324,11 +326,24 @@ class Process extends EventEmitter {
             }
             this._emit('beforeExit', evt);
             const allPromises = Promise.all(promises.map(promise => promise.catch(e => {
-                console.error(e);
+                WinbowsDebugLog.append({ module: 'Process', level: 'warn', args: [
+                    { event: 'exit-hook-failed', pid: this.pid, exitCode: this[_exitCode], signal },
+                    serializeLogValue(e, { errorMessage: 'Process exit hook rejected' })
+                ] });
             })))
-            const timeoutPromise = new Promise(rs => setTimeout(rs, 10000));
-
-            await Promise.race([allPromises.then(), timeoutPromise]);
+            let timer: ReturnType<typeof setTimeout> | undefined;
+            const timeout = new Promise<boolean>(resolve => {
+                timer = setTimeout(() => resolve(true), 10000);
+            });
+            try {
+                if (await Promise.race([allPromises.then(() => false), timeout])) {
+                    WinbowsDebugLog.append({ module: 'Process', level: 'warn', args: [
+                        { event: 'exit-hook-timeout', pid: this.pid, exitCode: this[_exitCode], signal, timeoutMs: 10000 }
+                    ] });
+                }
+            } finally {
+                clearTimeout(timer);
+            }
         }
         const closeStdio = this[_closeStdio];
         this[_closeStdio] = () => {};

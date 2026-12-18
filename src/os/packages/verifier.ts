@@ -3,6 +3,7 @@ import path from "../fs/path";
 import { getPackageInstallRoot, getPackageReceiptPath } from "./installer";
 import { evaluatePackagePolicy, parsePackageMetadata, sha256Hex, verifyPackageSignature } from "./verification";
 import type { InstalledPackageVerification, PackageMetadata, PackageReceipt, PackageTrustRole, PackageType } from "./types";
+import { PackageOperation } from "./packageDiagnostics";
 
 function isObject(value: unknown): value is Record<string, unknown> {
     return Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -23,6 +24,17 @@ function parseReceipt(value: unknown): PackageReceipt {
     };
 }
 
+async function readReceipt(fs: NodeFS, receiptPath: string): Promise<PackageReceipt> {
+    const raw = await fs.readFile(receiptPath, "utf8");
+    let value: unknown;
+    try {
+        value = JSON.parse(raw);
+    } catch {
+        throw new Error("Package receipt contains invalid JSON");
+    }
+    return parseReceipt(value);
+}
+
 export interface VerifiedPackageIdentity {
     metadata: PackageMetadata;
     packageType: PackageType;
@@ -40,8 +52,7 @@ export async function getVerifiedPackageIdentity(fs: NodeFS, name: string): Prom
     let receipt: PackageReceipt;
 
     try {
-        const raw = await fs.readFile(receiptPath, "utf8");
-        receipt = parseReceipt(JSON.parse(raw));
+        receipt = await readReceipt(fs, receiptPath);
     } catch (error) {
         throw new Error(`Invalid package receipt: ${name}`, { cause: error });
     }
@@ -53,7 +64,12 @@ export async function getVerifiedPackageIdentity(fs: NodeFS, name: string): Prom
 
     const signature = await verifyPackageSignature(metadata);
     if (metadata.signature && !signature.valid) {
-        throw new Error(`Package signature verification failed: ${name}`);
+        const diagnostic = new PackageOperation("open-installed", "installed", metadata.name, metadata.version);
+        return diagnostic.run(async () => {
+            diagnostic.step("verify-receipt-signature");
+            diagnostic.signatureResult(signature);
+            throw new Error(`Package signature verification failed: ${name}`);
+        });
     }
 
     let policy;
@@ -112,29 +128,35 @@ function invalidResult(name: string, keyId: string | null = null): InstalledPack
     };
 }
 
-export async function verifyInstalledPackage(fs: NodeFS, name: string): Promise<InstalledPackageVerification> {
+export async function verifyInstalledPackage(fs: NodeFS, name: string, diagnostic?: PackageOperation): Promise<InstalledPackageVerification> {
+    diagnostic?.step("resolve-installed-receipt");
     const receiptPath = getPackageReceiptPath(name);
 
     if (!await fs.exists(receiptPath)) {
+        diagnostic?.record("receipt-missing");
         return invalidResult(name);
     }
 
     let receipt: PackageReceipt;
 
     try {
-        const raw = await fs.readFile(receiptPath, "utf8");
-        receipt = parseReceipt(JSON.parse(raw));
-    } catch {
+        receipt = await readReceipt(fs, receiptPath);
+    } catch (error) {
+        diagnostic?.record("receipt-invalid", { error });
         return invalidResult(name);
     }
 
     const metadata = receipt.package;
+    diagnostic?.identify(name, metadata.version);
 
     if (metadata.name !== name) {
+        diagnostic?.record("receipt-name-mismatch");
         return invalidResult(name, metadata.signature?.keyId ?? null);
     }
 
+    diagnostic?.step("verify-receipt-signature");
     const signature = await verifyPackageSignature(metadata);
+    diagnostic?.signatureResult(signature);
 
     if (metadata.signature && !signature.valid) {
         return invalidResult(name, signature.keyId);
@@ -144,10 +166,12 @@ export async function verifyInstalledPackage(fs: NodeFS, name: string): Promise<
 
     try {
         policy = evaluatePackagePolicy(metadata, signature);
-    } catch {
+    } catch (error) {
+        diagnostic?.record("policy-rejected", { error });
         return invalidResult(name, signature.keyId);
     }
 
+    diagnostic?.step("verify-installed-content");
     const installRoot = getPackageInstallRoot(name, policy.type);
     const receiptValid = true;
 
@@ -250,8 +274,7 @@ async function getVerifiedSystemPackageMetadata(fs: NodeFS, name: string): Promi
 
     let receipt: PackageReceipt;
     try {
-        const raw = await fs.readFile(receiptPath, "utf8");
-        receipt = parseReceipt(JSON.parse(raw));
+        receipt = await readReceipt(fs, receiptPath);
     } catch (error) {
         throw new Error(`Invalid package receipt: ${name}`, { cause: error });
     }

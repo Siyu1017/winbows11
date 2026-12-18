@@ -9,6 +9,8 @@ import SystemInformation from "../../runtime/systemInformation";
 import ModuleManager from "../../moduleManager.js";
 import { stat } from "../../runtime/systemState.js";
 import Logger from "../../runtime/logger.js";
+import { WinbowsDebugLog } from "../../runtime/debugLog.js";
+import { serializeLogValue } from "../../runtime/logSerialization.js";
 import { child_process } from "./lib/child_process";
 import _process from "./lib/process.js";
 import { createDefaultWRTModuleLoader } from "./moduleLoader";
@@ -439,6 +441,7 @@ class WRT extends EventEmitter {
     }
 
     async main(): Promise<WRTMainResult> {
+        let phase = 'evaluate-entry';
         try {
             const result = await this.evaluateModule(
                 this.entrySource,
@@ -446,6 +449,7 @@ class WRT extends EventEmitter {
                 this.__dirname
             );
 
+            phase = 'process-exit';
             if (this.options.keepAlive) {
                 if (!this.alive) {
                     return {
@@ -471,6 +475,12 @@ class WRT extends EventEmitter {
                 evaluation: result.evaluation ?? null
             };
         } catch (error) {
+            WinbowsDebugLog.append({ module: 'WRT', level: 'error', args: [
+                { event: 'runtime-failed', phase, runtimeId: this.runtimeId, pid: this.process.pid,
+                    packageName: this.packageName ?? null, version: this.packageReader?.metadata.version ?? null,
+                    processType: this.type },
+                serializeLogValue(error, { errorMessage: 'WRT execution failed' })
+            ] });
             console.error(error);
             const message = error instanceof Error ? error.message : String(error);
             if (this.type === 'cli') this.process.stderr.write(message + "\n");

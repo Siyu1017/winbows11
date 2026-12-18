@@ -171,7 +171,7 @@ export default function Devtool() {
         })
         //if (!UserPreference.get('console.disabled')?.includes("network")) {
         window.HMGR.on('NIC:REQUEST:RECEIVED', (e) => {
-            logger.info(`${e.method} ${e.url} ${e.statusCode}`);
+            logger.debug('Network response', { method: e.method, httpStatus: e.statusCode });
         })
         //}
     }

@@ -1,5 +1,6 @@
 import type { PackageManager } from "../packages/packageManager";
 import { fetchStoreCatalog } from "../packages/storeCatalog";
+import { WinbowsDebugLog } from "../runtime/debugLog.js";
 
 interface StartupPackageInstallationOptions {
     onStart?: () => void;
@@ -15,6 +16,9 @@ export async function installStartupPackages(
 
     const installed = new Set((await manager.list()).map(app => app.name));
     const missing = [...new Set(packageNames)].filter(name => !installed.has(name));
+    WinbowsDebugLog.append({ module: "Boot", level: "info", args: [
+        { event: "startup-package-availability", requested: packageNames.length, missing }
+    ] });
     if (!missing.length) return;
 
     onStart?.();

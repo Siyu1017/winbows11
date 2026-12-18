@@ -1,19 +1,36 @@
 import type { NodeFS, Stats } from './nodeFs';
 import type { LocalizationService, TranslationParams } from '../i18n/localization';
+import { setDiagnosticState, WinbowsDebugLog } from '../runtime/debugLog.js';
+import { serializeLogValue } from '../runtime/logSerialization.js';
 
 const LEGACY_DATABASE = 'WINBOWS_STORAGE';
 const phases = ['open', 'read', 'migrate', 'delete'] as const;
 type MigrationUpdate = (phase: typeof phases[number], params?: TranslationParams) => void;
 
+function logMigration(status: string, details = {}, error?: unknown): void {
+    const data = { event: 'storage-migration', status, ...details };
+    setDiagnosticState('migration', data);
+    WinbowsDebugLog.append({
+        module: 'VFS', level: error === undefined ? 'info' : 'warn',
+        args: error === undefined ? [data] : [data, error]
+    });
+}
+
 /** This check runs before a new VFS driver or object store is opened. */
 export async function hasLegacyFilesystem(): Promise<boolean> {
     try {
         const databases = (indexedDB as IDBFactory & { databases?: () => Promise<Array<{ name?: string }>> }).databases;
-        if (!databases) return false;
-        return (await databases.call(indexedDB)).some(database => database.name === LEGACY_DATABASE);
-    } catch {
+        if (!databases) {
+            logMigration('detection-unavailable');
+            return false;
+        }
+        const detected = (await databases.call(indexedDB)).some(database => database.name === LEGACY_DATABASE);
+        logMigration(detected ? 'pending' : 'not-detected');
+        return detected;
+    } catch (error) {
         // Private browsing can expose IndexedDB but reject every operation.
         // Migration is impossible there, so let the system mount its ephemeral disk.
+        logMigration('detection-failed', {}, error);
         return false;
     }
 }
@@ -37,6 +54,7 @@ export async function writeLegacyFile(target: Pick<NodeFS, 'writeFile'>, path: s
 }
 
 export async function migrateLegacyFilesystem(target: NodeFS, update: MigrationUpdate): Promise<void> {
+    logMigration('started');
     update('open');
     const { IDBFS } = await import('../../shared/fs.js');
     const legacy: any = IDBFS('~VFS-MIGRATION');
@@ -61,6 +79,7 @@ export async function migrateLegacyFilesystem(target: NodeFS, update: MigrationU
             const directoryPaths = new Set(records.filter(record => record.isDirectory).map(record => record.path));
             let completed = 0;
             let skippedConflicts = 0;
+            let writeFailures = 0;
             update('migrate', { completed, total: records.length, skipped: skippedConflicts });
             for (const record of records) {
                 if (record.isDirectory) await target.mkdir(record.path, { recursive: true });
@@ -77,7 +96,9 @@ export async function migrateLegacyFilesystem(target: NodeFS, update: MigrationU
                             await target.mkdir(parent, { recursive: true });
                             await writeLegacyFile(target, path, await legacy.readFile(record.source));
                         } catch (e) {
-                            console.warn(e);
+                            if (writeFailures++ === 0) {
+                                logMigration('write-failed', {}, serializeLogValue(e, { errorMessage: 'Could not copy a legacy file' }));
+                            }
                             skippedConflicts++;
                         }
                     }
@@ -85,6 +106,7 @@ export async function migrateLegacyFilesystem(target: NodeFS, update: MigrationU
                 completed++;
                 update('migrate', { completed, total: records.length, skipped: skippedConflicts });
             }
+            logMigration('copy-finished', { records: completed, skippedRecords: skippedConflicts, writeFailures });
         }
         update('delete');
         await new Promise<void>((resolve, reject) => {
@@ -93,6 +115,7 @@ export async function migrateLegacyFilesystem(target: NodeFS, update: MigrationU
             request.onerror = () => reject(request.error);
             request.onblocked = () => reject(new Error('Close other Winbows tabs before migration can finish.'));
         });
+        logMigration('completed');
     } finally {
         legacy.quit?.();
     }
@@ -176,8 +199,8 @@ export async function showMigrationUI(i18n: Pick<LocalizationService, 't'>, runM
             await new Promise<void>(resolve => continueButton.addEventListener('click', () => location.reload(), { once: true }));
             overlay.remove();
         } catch (error) {
-            console.error(error)
             const phase = phases[active];
+            logMigration('failed', { phase }, serializeLogValue(error, { errorMessage: `Legacy migration failed during ${phase}` }));
             rows.get(phase)!.reject();
             rows.get(phase)!.text.textContent = i18n.t(`migration.${phase}.error`, {
                 detail: error instanceof Error ? error.message : String(error)
@@ -185,22 +208,27 @@ export async function showMigrationUI(i18n: Pick<LocalizationService, 't'>, runM
             const buttons = document.createElement('div');
             const laterBtn = document.createElement('button');
             const retryBtn = document.createElement('button');
+            const downloadBtn = document.createElement('button');
 
             buttons.className = 'migrate-buttons';
             laterBtn.className = 'migrate-button outline';
             retryBtn.className = 'migrate-button';
+            downloadBtn.className = 'migrate-button outline';
 
             laterBtn.textContent = i18n.t('migration.later');
             retryBtn.textContent = i18n.t('migration.retry');
+            downloadBtn.textContent = i18n.t('error.crash.download');
+            downloadBtn.addEventListener('click', () => WinbowsDebugLog.export(`winbows-debug-${Date.now()}.log`));
 
             dialog.appendChild(buttons);
-            buttons.append(laterBtn, retryBtn);
+            buttons.append(laterBtn, retryBtn, downloadBtn);
 
             return new Promise(resolve => {
                 retryBtn.addEventListener('click', () => {
                     location.reload();
                 })
                 laterBtn.addEventListener('click', () => {
+                    logMigration('deferred', { phase: phases[active] });
                     overlay.remove();
                     resolve();
                 })

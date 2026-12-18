@@ -113,8 +113,8 @@ export class PackageRegistry {
         let data: unknown;
         try {
             data = JSON.parse(raw);
-        } catch (error) {
-            throw new Error(`Failed to parse package registry: ${error instanceof Error ? error.message : String(error)}`);
+        } catch {
+            throw new Error("Package registry contains invalid JSON");
         }
 
         validateRegistry(data);

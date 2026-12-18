@@ -145,7 +145,11 @@ async function cleanup(fs: NodeFS, target: string, recursive = false): Promise<v
     }
 }
 
-export async function installPackage<T>(fs: NodeFS, pkg: LoadedPackage, commit: (pkg: InstalledPackage) => Promise<T>, onProgress?: PackageInstallProgressHandler): Promise<T> {
+export async function installPackage<T>(
+    fs: NodeFS, pkg: LoadedPackage, commit: (pkg: InstalledPackage) => Promise<T>,
+    onProgress?: PackageInstallProgressHandler, diagnostic?: import("./packageDiagnostics").PackageOperation
+): Promise<T> {
+    diagnostic?.step("prepare-installation");
     validateLoadedPackage(pkg);
 
     const installRoot = getPackageInstallRoot(pkg.metadata.name, pkg.packageType);
@@ -159,6 +163,7 @@ export async function installPackage<T>(fs: NodeFS, pkg: LoadedPackage, commit: 
 
     const hadExistingPackage = await fs.exists(installRoot);
     const hadExistingReceipt = await fs.exists(receiptPath);
+    diagnostic?.record("local-availability", { hadExistingPackage, hadExistingReceipt });
 
     let packageBackedUp = false;
     let receiptBackedUp = false;
@@ -172,6 +177,7 @@ export async function installPackage<T>(fs: NodeFS, pkg: LoadedPackage, commit: 
         await fs.rm(receiptStagingPath, { force: true });
         await fs.rm(receiptBackupPath, { force: true });
 
+        diagnostic?.step("write-staging-files");
         onProgress?.({
             stage: "write",
             progress: 0,
@@ -183,6 +189,7 @@ export async function installPackage<T>(fs: NodeFS, pkg: LoadedPackage, commit: 
         const receipt = createPackageReceipt(pkg);
         await writeReceipt(fs, receiptStagingPath, receipt);
 
+        diagnostic?.step("activate-staged-package");
         onProgress?.({
             stage: "commit",
             progress: 0,
@@ -213,6 +220,7 @@ export async function installPackage<T>(fs: NodeFS, pkg: LoadedPackage, commit: 
             packageName: pkg.metadata.name
         });
 
+        diagnostic?.step("commit-package-registry");
         const result = await commit({
             name: pkg.metadata.name,
             displayName: pkg.metadata.displayName,
@@ -231,26 +239,30 @@ export async function installPackage<T>(fs: NodeFS, pkg: LoadedPackage, commit: 
         }
         return result;
     } catch (error) {
-        if (receiptInstalled) {
-            await fs.rm(receiptPath, { force: true });
-        } else {
-            await fs.rm(receiptStagingPath, { force: true });
+        diagnostic?.record("rollback-started", { receiptInstalled, receiptBackedUp, packageInstalled, packageBackedUp });
+        try {
+            if (receiptInstalled) {
+                await fs.rm(receiptPath, { force: true });
+            } else {
+                await fs.rm(receiptStagingPath, { force: true });
+            }
+            if (receiptBackedUp) {
+                await fs.rename(receiptBackupPath, receiptPath);
+            }
+            if (packageInstalled) {
+                await fs.rm(installRoot, { recursive: true, force: true });
+            } else {
+                await fs.rm(stagingRoot, { recursive: true, force: true });
+            }
+            if (packageBackedUp) {
+                await fs.rename(backupRoot, installRoot);
+            }
+        } catch (rollbackError) {
+            diagnostic?.record("rollback-failed", { error: rollbackError });
+            throw new AggregateError([error, rollbackError], "Package installation and rollback failed", { cause: error });
         }
 
-        if (receiptBackedUp) {
-            await fs.rename(receiptBackupPath, receiptPath);
-        }
-
-        if (packageInstalled) {
-            await fs.rm(installRoot, { recursive: true, force: true });
-        } else {
-            await fs.rm(stagingRoot, { recursive: true, force: true });
-        }
-
-        if (packageBackedUp) {
-            await fs.rename(backupRoot, installRoot);
-        }
-
+        diagnostic?.record("rollback-completed");
         throw error;
     } finally {
         await cleanup(fs, stagingRoot, true);

@@ -3,6 +3,7 @@ import { IndexedDBDriver } from "../drivers/IndexedDBDriver";
 import { MemoryDriver } from "../drivers/memoryDriver";
 import type { Driver } from "../drivers/driver";
 import raiseBSOD from "../../errors/raiseBSOD.js";
+import { setDiagnosticState, WinbowsDebugLog } from "../../runtime/debugLog.js";
 
 /** The boot volume is configured here; no other filesystem layer selects C:. */
 export const SYSTEM_VOLUME = Object.freeze({ id: 'C', storeName: 'volume_C' });
@@ -23,35 +24,54 @@ export type VolumeInfo = {
 /** Mount the internal C: volume. Migration policy is owned by boot, not VFS. */
 export function initializeSystemVFS(): Promise<VFS> {
     initialization ??= (async () => {
-        let driver: Driver;
         try {
-            driver = new IndexedDBDriver(SYSTEM_VOLUME);
-            await driver.init();
-            const indexedDBVFS = new VFS(driver);
-            indexedDBVFS.addEventListener('fatal', event => reportFilesystemCorruption(event?.path || event));
-            await indexedDBVFS.init();
-            systemDriver = driver;
-            return indexedDBVFS;
+            return await mount(new IndexedDBDriver(SYSTEM_VOLUME), "IndexedDB");
         } catch (error) {
             if (error instanceof VFSCorruptionError) throw error;
             // Safari private browsing may expose indexedDB but reject open() or
             // transactions. Keep the desktop usable with a session-only volume.
-            console.warn('IndexedDB is unavailable; using an in-memory filesystem for this session.', error);
-            driver = new MemoryDriver(SYSTEM_VOLUME);
-            await driver.init();
+            WinbowsDebugLog.append({ module: 'VFS', level: 'warn', args: [
+                { event: 'storage-fallback', from: 'IndexedDB', to: 'Memory' }
+            ] });
+            const vfs = await mount(new MemoryDriver(SYSTEM_VOLUME), "Memory");
             usingMemoryDriver = true;
+            return vfs;
         }
-        systemDriver = driver;
-        const memoryVFS = new VFS(driver);
-        memoryVFS.addEventListener('fatal', event => reportFilesystemCorruption(event?.path || event));
-        await memoryVFS.init();
-        return memoryVFS;
     })();
     return initialization;
 }
 
-function reportFilesystemCorruption(error: VFSCorruptionError): void {
-    raiseBSOD(error);
+async function mount(driver: Driver, storageDriver: string): Promise<VFS> {
+    const started = performance.now();
+    const fields = { event: 'storage-mount', driver: storageDriver, persistent: driver.capabilities.persistent };
+    let phase = 'initialize-driver';
+    let volume: Awaited<ReturnType<VFS['init']>>;
+    function report(status: string, error?: unknown) {
+        const data = { ...fields, ...volume, phase, status, durationMs: Math.round(performance.now() - started) };
+        setDiagnosticState('storage', data);
+        WinbowsDebugLog.append({
+            module: 'VFS', level: status === 'failed' ? 'error' : 'info',
+            args: status === 'failed' ? [data, error] : [data]
+        });
+    }
+    report('started');
+    try {
+        await driver.init();
+        phase = 'initialize-filesystem';
+        report('started');
+        const vfs = new VFS(driver);
+        volume = await vfs.init();
+        vfs.addEventListener('fatal', ({ path: error }: { path: VFSCorruptionError }) => {
+            setDiagnosticState('storage', { ...fields, phase: 'runtime', status: 'corrupt' });
+            raiseBSOD(error, { caller: 'VFS', driver: storageDriver });
+        });
+        systemDriver = driver;
+        report('ready');
+        return vfs;
+    } catch (error) {
+        report('failed', error);
+        throw error;
+    }
 }
 
 export function isUsingMemorySystemVFS(): boolean {

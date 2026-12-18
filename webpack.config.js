@@ -1,4 +1,5 @@
 import path from "path";
+import { mkdir, writeFile } from "node:fs/promises";
 import webpack from "webpack";
 import TerserPlugin from "terser-webpack-plugin";
 import pkg from "./package.json" with { type: "json" };
@@ -8,10 +9,33 @@ import MiniCssExtractPlugin from "mini-css-extract-plugin";
 import CssMinimizerPlugin from "css-minimizer-webpack-plugin";
 import RemoveEmptyScriptsPlugin from "webpack-remove-empty-scripts";
 
+function privateKernelSourceMaps(directory) {
+    return {
+        apply(compiler) {
+            const mapsByCompilation = new WeakMap();
+            compiler.hooks.thisCompilation.tap("PrivateKernelSourceMaps", compilation => {
+                compilation.hooks.afterProcessAssets.tap("PrivateKernelSourceMaps", () => {
+                    const maps = compilation.getAssets().filter(asset => asset.name.endsWith(".js.map"));
+                    mapsByCompilation.set(compilation, maps);
+                    for (const asset of maps) compilation.deleteAsset(asset.name);
+                });
+            });
+            compiler.hooks.afterEmit.tapPromise("PrivateKernelSourceMaps", async compilation => {
+                if (compilation.errors.length) return;
+                const maps = mapsByCompilation.get(compilation);
+                if (!maps?.length) throw new Error("No private kernel source maps were generated");
+                await mkdir(directory, { recursive: true });
+                await Promise.all(maps.map(asset => writeFile(path.join(directory, path.basename(asset.name)), asset.source.buffer())));
+            });
+        }
+    };
+}
+
 export default (env = {}, argv = {}) => {
     const mode = argv.mode == "production" ? "production" : "development";
     const production = mode === "production";
     const BUILD_ID = env.BUILD_ID;
+    const sourceMapDir = production && env.PRIVATE_SOURCE_MAPS;
     const SITE_URL = "https://winbows11-beta.vercel.app";
     const scriptFilename = production
         ? "assets/scripts/[name].[contenthash:8].js"
@@ -24,6 +48,7 @@ export default (env = {}, argv = {}) => {
     return [{
         name: "kernel",
         entry: "./src/os/startup/boot.js",
+        ...(sourceMapDir && { devtool: false }),
         output: {
             path: path.resolve("public/assets/scripts/"),
             filename: "kernel.js"
@@ -40,7 +65,10 @@ export default (env = {}, argv = {}) => {
                 },
                 {
                     test: /\.ts$/,
-                    use: "ts-loader",
+                    use: sourceMapDir ? {
+                        loader: "ts-loader",
+                        options: { compilerOptions: { sourceMap: true } }
+                    } : "ts-loader",
                     exclude: /node_modules/
                 },
                 {
@@ -85,7 +113,11 @@ export default (env = {}, argv = {}) => {
  * Github : Siyu1017/winbows11
  */;`,
                 raw: true
-            })
+            }),
+            ...(sourceMapDir ? [
+                new webpack.SourceMapDevToolPlugin({ filename: "[file].map", append: false, noSources: true }),
+                privateKernelSourceMaps(sourceMapDir)
+            ] : [])
         ]
     }, {
         name: "pages",
