@@ -13,7 +13,6 @@ module.exports = function main() {
     const beta = document.createElement('span');
     beta.className = 'beta';
     localize(styleLabel, 'taskbar.style');
-    localize(beta, 'taskbar.beta');
     taskbarStyle.append(styleLabel, beta);
 
     var taskbarBehaviors = SettingItemCollapsible({

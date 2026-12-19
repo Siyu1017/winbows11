@@ -4,6 +4,24 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+### Changed
+
+- Replaced the external Developer Tools submodule with a local TypeScript component library containing Winbows Console and Object Inspector. Developer Tools, WRT console windows, and the Debug Log Parser now share the bundled Console component
+- Migrated the Developer Tools entry point and panels to TypeScript and added type declarations for WRT tasks and hardware manager events
+- Enabled WRT console output by default in both development and production builds
+- Standardized the taskbar style Beta badge across display languages
+
+### Improved
+
+- Updated Winbows Console to 1.5.0 with virtualized log and object rendering, lazy object inspection, and reduced DOM and layout work when displaying large logs and object graphs
+- Localized Network panel column headings, pending duration labels, and duration units in English and Traditional Chinese
+- Preloaded desktop item icons before displaying them and added debug log warnings for invalid icons. Kernel build and version information is now logged at the info level
+
+### Fixed
+
+- Fixed Console rendering when it becomes visible or is resized, preserved scroll position and nested log groups during updates, and corrected error stack traces and object format specifiers
+- Fixed the Network panel failing to update the first recorded request when its response arrives
+
 ## v1.2.0-beta.1 (2026-12-18)
 
 ### Added

@@ -1,7 +1,7 @@
-import { VirtualScroll } from "../components/virtual-scroll";
-import { formatBytes } from "../../../shared/utils";
-import "./network.css";
-import time from "../../../packages/system-apps/Microhard.Winbows.Settings/pages/time";
+import { VirtualScroll } from "../../components/virtual-scroll";
+import { formatBytes } from "../../../../shared/utils";
+import "./index.css";
+import i18n from "../../../i18n/i18n";
 
 interface NetworkRecord {
     id: string;
@@ -52,7 +52,7 @@ export default function Network() {
     timelineHeader.style.gridTemplateColumns = gridTemplateColumnsString;
     timeline.className = 'devtool-network-timeline-items';
 
-    renderRow(timelineHeader, ['Name', 'Status', 'Type', 'Size', 'Time']);
+    renderRow(timelineHeader, ['name', 'status', 'type', 'size', 'time'].map(x => i18n.t(`devtool.network.tableHeader.${x}`)));
 
     container.append(timelineContainer);
     timelineContainer.append(timelineHeader, timeline);
@@ -78,7 +78,7 @@ export default function Network() {
             String(item.status !== 'pending' ? item.statusCode : item.status),
             item.destination,
             formatBytes(item.size || 0),
-            ((item.duration || item.duration === 0) && formatDuration(item.duration)) || '(Pending...)'
+            ((item.duration || item.duration === 0) && formatDuration(item.duration)) || i18n.t('devtool.network.status.pending')
         ];
 
         row.classList.toggle('failed', item.status === 'failed');
@@ -87,14 +87,11 @@ export default function Network() {
     }
 
     function formatDuration(ms: number): string {
-        if (ms < 1000) {
-            return `${ms}ms`;
-        } else if (ms < 1000 * 60) {
-            return `${(ms / 1000).toFixed(2)}s`;
-        } else if (ms < 1000 * 60 * 60) {
-            return `${(ms / 1000 / 60).toFixed(2)}m`;
-        }
-        return `${(ms / 1000 / 60 / 60).toFixed(2)}h`;
+        const [unit, count] = ms < 1000 ? ['ms', ms] :
+            ms < 1000 * 60 ? ['s', (ms / 1000).toFixed(2)] :
+                ms < 1000 * 60 * 60 ? ['m', (ms / 1000 / 60).toFixed(2)] :
+                    ['h', (ms / 1000 / 60 / 60).toFixed(2)];
+        return i18n.t(`devtool.network.functions.foramtDuration.${unit}`, { count });
     }
 
     const records: NetworkRecord[] = [];
@@ -143,7 +140,7 @@ export default function Network() {
     });
 
     (window as any).HMGR.on('NIC:REQUEST:RECEIVED', (e: HMGR_NIC_REQUEST_RECEIVED_EVENT) => {
-        if (queue[e.id]) {
+        if (e.id in queue) {
             const recordIndex = queue[e.id];
             const record = records[recordIndex];
             try {
@@ -167,7 +164,9 @@ export default function Network() {
                     headers: responseHeaders
                 });
                 record.size = e.ok ? e.response.byteLength : record.size;
-            } catch (e) { console.log(e) };
+            } catch (err) {
+                console.warn(err);
+            };
 
             vs.updateItem(recordIndex);
         }

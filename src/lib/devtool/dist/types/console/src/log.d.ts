@@ -1,0 +1,44 @@
+import ObjectInspector from "../../object-inspector/src/index";
+type ViewportBounds = Pick<DOMRectReadOnly, 'top' | 'bottom'>;
+type LogType = 'log' | 'info' | 'debug' | 'warn' | 'error' | 'group' | 'groupCollapsed' | 'table' | 'trace' | 'clear';
+export type PreviousLog = Log | {
+    type: 'groupEnd';
+    noSep?: undefined;
+} | null;
+export default class Log {
+    readonly type: LogType;
+    readonly args: readonly unknown[];
+    readonly noSep: boolean;
+    count: number;
+    groupStack: Log[];
+    isSimple: boolean;
+    private errorStacks?;
+    isCollapsed: boolean;
+    private detailsCollapsed;
+    private inspectors;
+    height: number;
+    index: number;
+    private readonly stack;
+    first: boolean;
+    previousNoSep?: boolean;
+    onChange?: (collapsed: boolean) => void;
+    container: HTMLDivElement | null;
+    private logIndent;
+    private logItem;
+    private logIconContainer;
+    private logIcon;
+    private logContent;
+    private logCountContainer;
+    private logCount;
+    constructor(type: LogType | undefined, args: readonly unknown[]);
+    mount(): HTMLDivElement;
+    unmount(): void;
+    private releaseDOM;
+    destroy(): void;
+    private build;
+    equals(log: PreviousLog): log is Log;
+    addCount(): void;
+    private updateCount;
+    readInspectorViewports(viewport: ViewportBounds, updates: ObjectInspector[]): void;
+}
+export {};

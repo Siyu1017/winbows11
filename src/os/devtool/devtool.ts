@@ -1,23 +1,18 @@
-import * as utils from "../../shared/utils.ts";
-import WinbowsDevtool from "../../lib/winbows-devtool/dist/index.js";
-import "../../lib/winbows-devtool/dist/index.css";
+import * as utils from "../../shared/utils";
+import Console from "../../lib/devtool/dist/console";
 import { viewport } from "../ui/viewport.js";
-import { Tabview } from "./components/tabview.ts";
-import storage from "./storage.js";
-import performanceMonitor from "./performance-monitor.js";
-import tasks from "./tasks.js";
-import terminal from "./terminal.js";
-import Logger from "../runtime/logger.js";
-import { UserData, UserPreference } from "./userData.ts";
-import Network from "./panels/network.ts";
-import i18n from "../i18n/i18n.ts";
+import { Tabview } from "./components/tabview";
+import storage from "./panels/storage/index";
+import performanceMonitor from "./panels/performance-monitor/index";
+import tasks from "./panels/tasks/index";
+import terminal from "./panels/terminal/index";
+import Logger from "../runtime/logger";
+import { UserData, UserPreference } from "./userData";
+import Network from "./panels/network/index";
+import i18n from "../i18n/i18n";
+import { VERSION } from "./version";
 
 const { root } = viewport;
-const events = {
-    "start": ["mousedown", "touchstart", "pointerdown"],
-    "move": ["mousemove", "touchmove", "pointermove"],
-    "end": ["mouseup", "touchend", "pointerup", "blur"]
-}
 
 export default function Devtool() {
     let side = 'right';
@@ -35,7 +30,7 @@ export default function Devtool() {
     const content = document.createElement('div');
     const tabview = new Tabview(devContainer);
     const footer = document.createElement('div');
-    const devtool = new WinbowsDevtool();
+    const consoleView = new Console();
     const lastClicked = UserData.get('tabview.last_clicked');
 
     resizer.className = 'winbows-devtool-resizer';
@@ -43,8 +38,7 @@ export default function Devtool() {
     devContainer.className = 'winbows-devtool-container winui-dark winui-no-background';
     devContainer.style = `right: 0; top: 0; width: ${realWidth}px; height: var(--winbows-screen-height);`;
     footer.className = 'winbows-devtool-footer';
-
-    footer.textContent = `Winbows Devtool v${devtool.version}`
+    footer.textContent = `Winbows Devtool v${VERSION}`
 
     document.body.appendChild(devContainer);
     devContainer.appendChild(resizer);
@@ -56,13 +50,13 @@ export default function Devtool() {
     let startX = 0;
     let orgWidth = 0;
 
-    function onStart(e) {
+    function onStart(e: PointerEvent) {
         pointerDown = true;
         startX = utils.getPointerPosition(e).x;
         orgWidth = devContainer.offsetWidth;
     }
 
-    function onDrag(e) {
+    function onDrag(e: PointerEvent) {
         if (pointerDown == false) return;
         const x = utils.getPointerPosition(e).x;
         if (side == 'right') {
@@ -80,27 +74,20 @@ export default function Devtool() {
         } catch { };
     }
 
-    function onEnd(e) {
+    function onEnd(e: PointerEvent) {
         if (pointerDown == false) return;
         pointerDown = false;
         let realWidth = width;
         if (width > window.innerWidth) {
             realWidth = window.innerWidth;
         }
-        devContainer.width = `${realWidth}px`;
+        devContainer.style.width = `${realWidth}px`;
         root.style.width = `calc(100% - ${realWidth}px)`;
     }
 
-
-    events.start.forEach(event => {
-        resizer.addEventListener(event, onStart);
-    })
-    events.move.forEach(event => {
-        window.addEventListener(event, onDrag);
-    })
-    events.end.forEach(event => {
-        window.addEventListener(event, onEnd);
-    })
+    resizer.addEventListener("pointerdown", onStart);
+    window.addEventListener("pointermove", onDrag);
+    window.addEventListener("pointerup", onEnd);
 
     const observer = new ResizeObserver(() => {
         let realWidth = width;
@@ -115,7 +102,7 @@ export default function Devtool() {
     const consoleTab = tabview.add({
         id: 'console',
         title: i18n.t('devtool.tab.console'),
-        content: devtool.devtool,
+        content: consoleView.container,
         closable: false
     })
     const performanceMonitorTab = tabview.add({
@@ -149,7 +136,7 @@ export default function Devtool() {
         closable: false
     })
     tabview.select('console');
-    tabview.on('select', id => {
+    tabview.on('select', (id: string) => {
         if (id != 'performance-monitor') {
             performanceMonitor.monitors.forEach(monitor => {
                 monitor.stop();
@@ -163,9 +150,9 @@ export default function Devtool() {
 
     tabview.select(lastClicked);
 
-    devtool.console.info("Winbows Devtool Version:", devtool.version);
+    consoleView.console.info("Winbows Console Version:", consoleView.version);
 
-    if (window.HMGR) {
+    if ("HMGR" in window) {
         const logger = new Logger({
             module: 'Network'
         })
@@ -176,41 +163,43 @@ export default function Devtool() {
         //}
     }
 
-    ;["log", "info", "warn", "error", "debug", "group", "groupCollapsed", "groupEnd", "count", "countReset", "time", "timeLog", "timeEnd", "table", "trace", "assert", "clear"].forEach(method => {
+    const methods = ["log", "info", "warn", "error", "debug", "group", "groupCollapsed", "groupEnd", "count", "countReset", "time", "timeLog", "timeEnd", "table", "trace", "assert", "clear"] as const satisfies readonly (keyof typeof console)[];
+
+    methods.forEach((method) => {
         const original = console[method];
         console[method] = function (...args) {
-            devtool.console[method].apply(devtool.console, args);
+            consoleView.console[method].apply(consoleView.console, args);
             original.apply(console, args);
         };
     });
 
     window.addEventListener('unhandledrejection', (e) => {
-        devtool.console.error(e.reason);
+        consoleView.console.error(e.reason);
     });
 
-    document.addEventListener('click', e => {
-        const el = e.target.closest('[data-href]');
-        if (!el) return;
+    // document.addEventListener('click', e => {
+    //     const el = e.target.closest('[data-href]');
+    //     if (!el) return;
 
-        const url = el.dataset.href;
-        //console.log('Clicked:', url);
+    //     const url = el.dataset.href;
+    //     console.log('Clicked:', url);
 
-        //const shell = new ShellInstance(process);
-        //shell.stderr.on('data', (data) => {
-        //    console.error(data);
-        //})
-        //shell.execCommand('start code://' + url);
-        //shell.dispose();
-    });
+    //     const shell = new ShellInstance(process);
+    //     shell.stderr.on('data', (data) => {
+    //        console.error(data);
+    //     })
+    //     shell.execCommand('start code://' + url);
+    //     shell.dispose();
+    // });
 
-    document.addEventListener('keydown', e => {
-        if (e.key !== 'Enter' && e.key !== ' ') return;
-        const el = e.target.closest('[data-href]');
-        if (!el) return;
+    // document.addEventListener('keydown', e => {
+    //     if (e.key !== 'Enter' && e.key !== ' ') return;
+    //     const el = e.target.closest('[data-href]');
+    //     if (!el) return;
 
-        e.preventDefault();
-        el.click();
-    });
+    //     e.preventDefault();
+    //     el.click();
+    // });
 
-    return { devtool }
+    return { consoleView }
 }

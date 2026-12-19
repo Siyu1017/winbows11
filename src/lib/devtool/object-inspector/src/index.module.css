@@ -1,0 +1,172 @@
+.inspector {
+    --bg: rgb(30, 30, 30);
+    --color: rgb(227, 227, 227);
+    --hover-bg: #33373f;
+    --key-color: #8eacf2;
+    --expand-icon: url("data:image/svg+xml;charset=utf-8,%3Csvg width=%2714%27 height=%2714%27 fill=%27none%27 xmlns=%27http://www.w3.org/2000/svg%27%3E%3Cpath d=%27M10.5 6.65 4.9 2.8v7.7%27 fill=%27%23000%27/%3E%3C/svg%3E");
+    background: var(--bg);
+    color: var(--color);
+    width: inherit;
+    height: inherit;
+    display: block;
+    cursor: default;
+    overflow: auto;
+}
+
+.inspector *::selection {
+    background: #b8c6ff;
+    color: #000;
+}
+
+.inspector,
+.inspector * {
+    box-sizing: border-box;
+    font-family: monospace;
+    font-size: 12px;
+}
+
+.measure {
+    position: static;
+    width: fit-content;
+    min-width: 0;
+    visibility: hidden;
+    z-index: -1;
+    pointer-events: none;
+    height: 0;
+}
+
+.rows {
+    position: relative;
+    width: inherit;
+    height: auto;
+}
+
+.row {
+    display: flex;
+    align-items: center;
+    position: absolute;
+    width: 100%;
+}
+
+.row.getter .row-preview:hover {
+    text-decoration: underline;
+}
+
+.row-indent {
+    display: block;
+    height: inherit;
+    background-image: linear-gradient(to right, transparent 9px, #727272 9px, #727272 10px, transparent 10px);
+    background-size: 16px;
+}
+
+.row-content {
+    display: flex;
+    align-items: center;
+    width: inherit;
+    min-width: 0;
+    border-radius: .25rem;
+    padding: 0 .25rem 0 .125rem;
+}
+
+.row-content:hover {
+    background: var(--hover-bg);
+}
+
+.row-expand {
+    height: 14px;
+    mask-size: auto;
+    min-height: 14px;
+    min-width: 14px;
+    transition: transform .1s ease-in-out;
+    width: 14px;
+}
+
+.row-expand.visible {
+    background-color: currentColor;
+    mask-image: var(--expand-icon);
+}
+
+.row-expand.visible.expanded {
+    transform: rotate(90deg);
+}
+
+.row-key {
+    color: var(--key-color);
+    font-weight: bolder;
+    white-space: nowrap;
+}
+
+.row-key.property {
+    opacity: .6;
+}
+
+.row-key.virtualKey {
+    color: #868686;
+    font-weight: 400;
+}
+
+.row-key.prototype {
+    opacity: .6;
+    font-weight: 400;
+}
+
+.row-colon {
+    white-space: pre;
+}
+
+.row-preview {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.contextmenu {
+    position: fixed;
+    z-index: 9999999;
+    background: rgb(24, 24, 24);
+    flex-direction: column;
+    padding: .5rem;
+    border-radius: .75rem;
+    box-shadow: rgba(0, 0, 0, .1) 0px 2px 16px 4px;
+    border: 1px solid #252525;
+    gap: .125rem;
+}
+
+.contextmenu * {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen-Sans, Ubuntu, Cantarell, "Helvetica Neue", sans-serif;
+    color: #fff;
+    font-size: .75rem;
+}
+
+.contextmenu-item {
+    border-radius: .25rem;
+    padding: .375rem .75rem;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.contextmenu-item:hover {
+    background: rgb(36, 36, 36);
+}
+
+.widthIntrinsic,
+.widthIntrinsic .rows {
+    width: fit-content;
+}
+
+.widthIntrinsic .row {
+    min-width: fit-content;
+}
+
+.heightIntrinsic {
+    height: auto;
+    width: 100%;
+    background: transparent;
+    overflow: hidden;
+}
+
+.row.measure {
+    position: static;
+    width: fit-content;
+    min-width: 0;
+}

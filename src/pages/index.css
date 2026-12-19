@@ -1907,7 +1907,7 @@ body {
 
 .winbows-devtool-container {
     position: fixed;
-    z-index: 999999999;
+    z-index: 999999;
     background: rgb(30, 30, 30);
     /*top: 0;
     left: 0;*/

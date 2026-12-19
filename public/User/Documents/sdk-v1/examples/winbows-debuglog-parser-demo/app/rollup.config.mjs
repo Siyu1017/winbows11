@@ -3,6 +3,8 @@ import terser from "@rollup/plugin-terser";
 import fs from "fs";
 import postcss from "rollup-plugin-postcss";
 import commonjs from '@rollup/plugin-commonjs';
+import typescript from '@rollup/plugin-typescript';
+import { fileURLToPath } from 'node:url';
 
 fs.rmSync('./dist', { recursive: true, force: true });
 
@@ -20,7 +22,17 @@ export default [{
         plugins: [terser()]
     },
     plugins: [
-        resolve(),
+        resolve({ extensions: [".mjs", ".js", ".json", ".node", ".ts"] }),
+        typescript({
+            tsconfig: fileURLToPath(new URL("../../../../../../../tsconfig.json", import.meta.url)),
+            filterRoot: fileURLToPath(new URL("../../../../../../../", import.meta.url)),
+            include: ["src/lib/devtool/**/*.ts"],
+            compilerOptions: {
+                allowJs: false,
+                outDir: fileURLToPath(new URL("./dist", import.meta.url)),
+                types: []
+            }
+        }),
         commonjs(),
         postcss({
             minimize: true

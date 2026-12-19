@@ -1,0 +1,27 @@
+{
+  "name": "winbows-devtool-components",
+  "version": "1.4.2",
+  "private": true,
+  "description": "Developer tool components for Winbows11",
+  "type": "module",
+  "packageManager": "pnpm@11.23.0",
+  "exports": {
+    ".": "./dist/index.ts",
+    "./console": "./dist/console.ts",
+    "./object-inspector": "./dist/object-inspector.ts"
+  },
+  "scripts": {
+    "build": "rollup -c",
+    "dev": "rollup -c --watch",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@rollup/plugin-typescript": "^12.4.0",
+    "postcss": "^8.5.16",
+    "rollup": "^4.71.1",
+    "rollup-plugin-postcss": "^4.0.2",
+    "tslib": "^2.8.1",
+    "typescript": "^5.9.3"
+  },
+  "license": "MIT"
+}

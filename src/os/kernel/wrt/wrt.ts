@@ -3,7 +3,7 @@ import { initializeSystemFS } from "../../fs/systemFs";
 import type { NodeFS } from "../../fs/nodeFs";
 import { Process, type ProcessOptions, type StdioTTY } from "./process";
 import * as utils from "../../../shared/utils";
-import Console from "../../../lib/winbows-devtool/dist/index.js";
+import Console from "../../../lib/devtool/dist/console";
 import raiseBSOD from "../../errors/raiseBSOD.js";
 import SystemInformation from "../../runtime/systemInformation";
 import ModuleManager from "../../moduleManager.js";
@@ -428,7 +428,7 @@ class WRT extends EventEmitter {
         }
 
         this.options = {
-            allowedConsoleOutput: options.allowedConsoleOutput ?? SystemInformation.mode === "development",
+            allowedConsoleOutput: options.allowedConsoleOutput ?? true, // ?? SystemInformation.mode === "development",
             keepAlive: options.keepAlive ?? false,
             withConsoleWindow: options.withConsoleWindow ?? this.process.argv.includes('--with-console-window') ?? runtimeHeader.withConsoleWindow ?? false
         };
@@ -475,12 +475,16 @@ class WRT extends EventEmitter {
                 evaluation: result.evaluation ?? null
             };
         } catch (error) {
-            WinbowsDebugLog.append({ module: 'WRT', level: 'error', args: [
-                { event: 'runtime-failed', phase, runtimeId: this.runtimeId, pid: this.process.pid,
-                    packageName: this.packageName ?? null, version: this.packageReader?.metadata.version ?? null,
-                    processType: this.type },
-                serializeLogValue(error, { errorMessage: 'WRT execution failed' })
-            ] });
+            WinbowsDebugLog.append({
+                module: 'WRT', level: 'error', args: [
+                    {
+                        event: 'runtime-failed', phase, runtimeId: this.runtimeId, pid: this.process.pid,
+                        packageName: this.packageName ?? null, version: this.packageReader?.metadata.version ?? null,
+                        processType: this.type
+                    },
+                    serializeLogValue(error, { errorMessage: 'WRT execution failed' })
+                ]
+            });
             console.error(error);
             const message = error instanceof Error ? error.message : String(error);
             if (this.type === 'cli') this.process.stderr.write(message + "\n");
@@ -796,7 +800,7 @@ class WRT extends EventEmitter {
     }
 }
 
-export type { WRT, WRTType, WRTOptions, WRTProcessOptions, WRTConstructorOptions, WRTModuleLoader, WRTModuleResolveContext, WRTModule, WRTRuntimeHeader, WRTRequireContext, WRTEvaluationResult, WRTMainResult };
+export type { WRT, WRTType, WRTOptions, WRTProcessOptions, WRTConstructorOptions, WRTModuleLoader, WRTModuleResolveContext, WRTModule, WRTRuntimeHeader, WRTRequireContext, WRTEvaluationResult, WRTMainResult, WRTTaskList };
 
 export default function main() {
     stat.set("Kernel.WRT.available", true);

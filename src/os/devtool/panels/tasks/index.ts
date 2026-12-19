@@ -1,11 +1,12 @@
-import fsUtils from "../fs/path.ts";
-import { getSystemFS } from "../fs/systemFs.ts";
-import { createFileURL } from "../fs/fileUrl.ts";
-import ModuleManager from "../moduleManager.js";
+import fsUtils from "../../../fs/path";
+import { getSystemFS } from "../../../fs/systemFs";
+import { createFileURL } from "../../../fs/fileUrl";
+import ModuleManager from "../../../moduleManager.js";
 //import { tasklist } from "../WRT/kernel.js";
 //import { appRegistry } from "../appRegistry.js";
 //import { apis } from "../kernelRuntime.js";
-import "./tasks.css";
+import "./index.css";
+import type { WRT, WRTTaskList } from "../../../kernel/wrt/wrt";
 
 //const { fs } = apis;
 const fs = getSystemFS();
@@ -48,9 +49,15 @@ table.appendChild(header);
 table.appendChild(body);
 header.appendChild(headerRow);
 
-const taskItems = {};
+type TaskItem = {
+    updateIcon: (icon: string) => void;
+    updateTitle: (title: string) => void;
+    tr: HTMLTableRowElement;
+}
 
-function createRow(task) {
+const taskItems: Record<string, TaskItem> = {};
+
+function createRow(task: Partial<WRT>) {
     const tr = document.createElement('tr');
     const iconCell = document.createElement('td');
     const iconImage = document.createElement('div');
@@ -76,7 +83,7 @@ function createRow(task) {
     runtimeIdCell.textContent = task.runtimeId || 'UNKNOWN';
     pidCell.textContent = String(task.process?.pid) || 'UNKNOWN';
 
-    function updateIcon(icon) {
+    function updateIcon(icon: string) {
         if (icon.startsWith('C:/')) {
             createFileURL(fs, icon || 'C:/Winbows/System32/icons/files/program.ico').then(url => {
                 iconImage.style.backgroundImage = `url(${url})`;
@@ -86,7 +93,7 @@ function createRow(task) {
         }
     }
 
-    function updateTitle(title) {
+    function updateTitle(title: string) {
         titleCell.textContent = title;
     }
 
@@ -97,35 +104,34 @@ function createRow(task) {
     tr.appendChild(runtimeIdCell);
     tr.appendChild(pidCell);
 
-    taskItems[task.runtimeId] = {
+    taskItems[task.runtimeId as string] = {
         updateIcon, updateTitle, tr
     };
 }
 
-ModuleManager.on('register', (e) => {
+ModuleManager.on('register', (e: any) => {
     if (e.name === 'tasklist') {
-        const tasklist = ModuleManager.get('tasklist')
-        tasklist.list().forEach(runtimeId => {
-            createRow({
-                runtimeId,
-                ...tasklist.get(runtimeId)
-            });
+        const tasklist: WRTTaskList = ModuleManager.get('tasklist');
+
+        [...tasklist.list()].forEach((runtimeId: string) => {
+            const wrt = tasklist.get(runtimeId);
+            wrt && createRow(wrt);
         })
 
-        tasklist.on('add', (e) => {
+        tasklist.on('add', (e: any) => {
             createRow({
                 runtimeId: e.id,
                 ...e.task
             });
         })
-        tasklist.on('remove', (e) => {
+        tasklist.on('remove', (e: any) => {
             const item = taskItems[e.id];
             if (item) {
                 item.tr.remove();
                 delete taskItems[e.id];
             }
         })
-        tasklist.on('update', (e) => {
+        tasklist.on('update', (e: any) => {
             const item = taskItems[e.id];
             if (item) {
                 if (e.key == 'title') {

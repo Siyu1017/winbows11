@@ -1,12 +1,29 @@
-import { canvasClarifier } from "../../shared/utils.ts";
-import "./performance-monitor.css";
+import { canvasClarifier, formatDate } from "../../../../shared/utils";
+import "./index.css";
 
-function createPerformanceMonitor(container, options = {}) {
+type PerformanceMonitorOptions = {
+    max?: number;
+    unit?: string;
+    smooth?: boolean;
+    color?: number[];
+    dataProvider?: () => number;
+    title?: string;
+}
+
+interface PerformanceWithMemory extends Performance {
+    memory?: {
+        jsHeapSizeLimit: number;
+        totalJSHeapSize: number;
+        usedJSHeapSize: number;
+    };
+}
+
+function createPerformanceMonitor(container: Element, options: PerformanceMonitorOptions = {}) {
     const header = document.createElement('div');
     const titleEl = document.createElement('div');
     const valueEl = document.createElement('div');
     const canvas = document.createElement('canvas');
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas.getContext('2d')!;
 
     header.className = 'devtool-performance-monitor-header';
     titleEl.className = 'devtool-performance-monitor-title';
@@ -36,7 +53,7 @@ function createPerformanceMonitor(container, options = {}) {
     const dataUpdateInterval = 500;
     const topPadding = 24;
 
-    let dataBuffer = [];
+    let dataBuffer: { value: number; timestamp: number }[] = [];
     let currentMax = 0;
     let running = true;
 
@@ -96,7 +113,7 @@ function createPerformanceMonitor(container, options = {}) {
             const chartHeight = h - topPadding;
             const now = Date.now();
 
-            function convertY(y) {
+            function convertY(y: number) {
                 return (1 - y / max) * chartHeight + topPadding;
             }
 
@@ -146,7 +163,7 @@ function createPerformanceMonitor(container, options = {}) {
             const chartHeight = h - topPadding;
             const now = Date.now();
 
-            function convertY(y) {
+            function convertY(y: number) {
                 return (1 - y / max) * chartHeight + topPadding;
             }
 
@@ -163,7 +180,7 @@ function createPerformanceMonitor(container, options = {}) {
                 ctx.moveTo(x, 0);
                 ctx.lineTo(x, h);
                 if (sec >= 0 && sec % labelDistanceSeconds === 0) {
-                    ctx.fillText(new Date(sec * 1000).format('hh:mm:ss'), x + 4, 12);
+                    ctx.fillText(formatDate(new Date(sec * 1000), 'hh:mm:ss'), x + 4, 12);
                 }
                 ctx.strokeStyle = sec % labelDistanceSeconds ? '#ffffff0d' : '#ffffff35';
                 ctx.stroke();
@@ -237,16 +254,17 @@ monitors.push(createPerformanceMonitor(fpsMonitor, {
     dataProvider: () => fps,
 }));
 
-if (performance.memory) {
-    performanceMonitor.appendChild(usedJSHeapSizeMonitor);
-    monitors.push(createPerformanceMonitor(usedJSHeapSizeMonitor, {
-        title: 'Used JS Heap Size',
-        unit: 'MB',
-        color: [175, 113, 255],
-        smooth: false,
-        dataProvider: () => (performance.memory.usedJSHeapSize / 1024 / 1024).toFixed(1)
-    }))
-}
+performanceMonitor.appendChild(usedJSHeapSizeMonitor);
+monitors.push(createPerformanceMonitor(usedJSHeapSizeMonitor, {
+    title: `Used JS Heap Size${!("memory" in performance) ? ' (Unavailable)' : ''}`,
+    unit: 'MB',
+    color: [175, 113, 255],
+    smooth: false,
+    dataProvider: () => {
+        const usedHeap = (performance as PerformanceWithMemory).memory?.usedJSHeapSize ?? 0;
+        return +((usedHeap / 1024 / 1024).toFixed(1) || 0);
+    }
+}))
 
 export default {
     container: performanceMonitor,

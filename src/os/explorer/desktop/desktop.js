@@ -10,6 +10,7 @@ import ModuleManager from "../../moduleManager.js";
 import { viewport } from "../../ui/viewport.js";
 import DropHandler from "./dropHandler.js";
 import { Link } from "../../system/link/index.ts";
+import { WinbowsDebugLog } from "../../runtime/logger.js";
 
 const desktop = {
     init
@@ -239,6 +240,16 @@ async function init(wrt) {
     })
     desktopItemsEl.addEventListener('scroll', render);
 
+    async function preloadImage(url) {
+        if (!url) throw new Error(`Unable to load image: ${url}`);
+        return new Promise((resolve, reject) => {
+            const img = new Image();
+            img.onload = () => resolve(url);
+            img.onerror = () => reject(new Error(`Unable to load image: ${url}`));
+            img.src = url;
+        });
+    }
+
     function generateItem() {
         const item = document.createElement('div');
         const itemIcon = document.createElement('div');
@@ -290,10 +301,20 @@ async function init(wrt) {
             name = value;
             return false;
         }
-        function setIcon(value) {
+        async function setIcon(value) {
             if (icon == value) return true;
-            itemIcon.style.backgroundImage = `url('${value}')`;
             icon = value;
+
+            try {
+                await preloadImage(value);
+                icon == value && (itemIcon.style.backgroundImage = `url('${value}')`);
+            } catch (e) {
+                WinbowsDebugLog.append({
+                    module: 'Explorer.Desktop', level: 'warn', args: [
+                        { event: 'invalid-desktop-item-icon', icon: value }
+                    ]
+                });
+            }
             return false;
         }
         function setAction(value) {

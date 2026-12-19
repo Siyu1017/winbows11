@@ -11,6 +11,7 @@
     "outDir": "dist",
     "moduleResolution": "bundler",
     "types": [
+      "./types/global.d.ts",
       "./types/wrt/index.d.ts"
     ],
     // "noEmit": true,

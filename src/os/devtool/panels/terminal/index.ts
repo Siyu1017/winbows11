@@ -1,10 +1,11 @@
-import WinUI from "../../lib/winui/winui.js";
+import WinUI from "../../../../lib/winui/winui.js";
 import { FitAddon } from '@xterm/addon-fit';
 import "xterm/css/xterm.css";
-import SystemInformation from "../runtime/systemInformation.ts";
-import "./terminal.css";
-import ModuleManager from "../moduleManager.js";
-import path from "../fs/path.ts";
+import SystemInformation from "../../../runtime/systemInformation";
+import "./index.css";
+import ModuleManager from "../../../moduleManager.js";
+import path from "../../../fs/path";
+import type { Terminal } from "xterm";
 
 const terminal = document.createElement('div');
 const container = document.createElement('div');
@@ -28,7 +29,7 @@ term.write(`Winbows11 [Version ${SystemInformation.version}]\n(c) Microhard Corp
 terminal.appendChild(container);
 
 let initialized = false;
-ModuleManager.on('register', (e) => {
+ModuleManager.on('register', (e: any) => {
     if (e.name === 'System' && !initialized) {
         init();
         initialized = true;
@@ -41,7 +42,7 @@ const observer = new ResizeObserver(() => {
 })
 observer.observe(container);
 
-function hexToRgb(hex) {
+function hexToRgb(hex: string) {
     const bigint = parseInt(hex.replace('#', ''), 16);
     const r = (bigint >> 16) & 255;
     const g = (bigint >> 8) & 255;
@@ -49,12 +50,12 @@ function hexToRgb(hex) {
     return [r, g, b];
 }
 
-function writeHexColor(term, text, hex) {
+function writeHexColor(term: Terminal, text: string, hex: string) {
     const [r, g, b] = hexToRgb(hex);
     term.write(`\x1b[38;2;${r};${g};${b}m${text}\x1b[0m`);
 }
 
-function applyHexColor(term, hex) {
+function applyHexColor(term: Terminal, hex?: string) {
     if (!hex) {
         term.write('\x1b[0m');
     } else {
@@ -76,19 +77,19 @@ function init(type = "normal") {
     const ShellInstance = ModuleManager.get('System').ShellInstance;
     const shell = new ShellInstance(process);
 
-    let inputType = null;
+    let inputType: string | null = null;
     let startInNewLine = true;
     let promptType = 'normal';
     let beginningText = '';
 
     let cursor = 0;
     let lastCols = term.cols;
-    let inputHistory = [];
+    let inputHistory: string[] = [];
     let inputHistoryIndex = 0;
 
     let normalBuffer = '';
     let promptBuffer = '';
-    let promptStdin = null;
+    let promptStdin: string | null = null;
 
     function replaceInput() {
         const pwd = `${path.normalize(shell.root + shell.pwd)}>`;
@@ -97,7 +98,7 @@ function init(type = "normal") {
         term.write(`\x1B[${pwd.length + 1 + cursor}G`)
     }
 
-    function updateCursor(term, prompt, current, target) {
+    function updateCursor(term: Terminal, prompt: string, current: number, target: number) {
         const len = prompt.length;
         current += len;
         target += len;
@@ -145,10 +146,10 @@ function init(type = "normal") {
         lastCols = term.cols;
     });
 
-    function updateCommandInput(orgCursor, cursor, buffer) {
+    function updateCommandInput(orgCursor: number, cursor: number, buffer: string) {
         const toWrite = buffer.slice(orgCursor);
         const matched = buffer.match(/\S+/);
-        if (matched) {
+        if (matched && matched.index) {
             const endIndex = matched.index + matched[0].length;
             if (endIndex > orgCursor) {
                 applyHexColor(term, '#ffc96d');
@@ -172,7 +173,7 @@ function init(type = "normal") {
         term.write(beginningText);
 
         const matched = normalBuffer.match(/\S+/);
-        if (matched) {
+        if (matched && matched.index) {
             const endIndex = matched.index + matched[0].length;
             applyHexColor(term, '#ffc96d');
             term.write(normalBuffer.slice(0, endIndex));
@@ -184,7 +185,7 @@ function init(type = "normal") {
         term.write(`\x1B[${beginningText.length + 1 + cursor}G`);
     }
 
-    async function handleNormalInput(data) {
+    async function handleNormalInput(data: string) {
         switch (data) {
             case '\x1B[A':  // Up
                 if (inputHistoryIndex > 0) {
@@ -303,7 +304,7 @@ function init(type = "normal") {
         }
     }
 
-    function handlePromptInput(data) {
+    function handlePromptInput(data: string) {
         if (inputType != 'prompt') return;
         if (/^\x1B\[.*[A-D]$/.test(data)) return;
 
@@ -336,26 +337,26 @@ function init(type = "normal") {
     });
 
     // Not to use this
-    term.attachCustomKeyEventHandler(async (e) => {
-        return;
+    term.attachCustomKeyEventHandler((e) => {
+        return true;
     });
 
-    shell.stdout.on('data', dt => {
+    shell.stdout.on('data', (dt: string) => {
         if (!shell.active) return;
         term.write(dt);
         return;
     })
-    shell.stderr.on('data', dt => {
+    shell.stderr.on('data', (dt: string) => {
         writeHexColor(term, dt, '#ff796d');
         return;
     })
-    shell.on('input', (e) => {
+    shell.on('input', (e: any) => {
         promptBuffer = '';
         promptStdin = e.stdin || shell.stdin;
         inputType = 'prompt';
         promptType = e.type;
     })
-    shell.on('dispose', async code => {
+    shell.on('dispose', async (code: number) => {
         process.exit(0);
 
         try {
