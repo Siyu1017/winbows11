@@ -1,13 +1,15 @@
 import { viewport } from "../../ui/viewport.js";
 import ModuleManager from "../../moduleManager.js";
 import WinUI from "../../../lib/winui/winui.js";
-import { EventEmitter, getPosition } from "../../../shared/utils.ts";
-import { ControlPanel } from "./controlPanel.js";
+import { EventEmitter, getPosition } from "../../../shared/utils";
+import { ControlPanel } from "./controlPanel";
 import timer from "../../runtime/timer.js";
-import IconManager from "./iconManager.js";
-import i18n from "../../i18n/i18n.ts";
+import IconManager from "./iconManager";
+import i18n from "../../i18n/i18n";
+import type { Process } from "../../kernel/wrt/process";
+import type { ExplorerSystem, OnLocaleChange } from "../types";
 
-async function Taskbar(explorerProcess) {
+async function Taskbar(explorerProcess: Process) {
     timer.group('Taskbar');
 
     const savedAlignment = localStorage.getItem('WINBOWS_TASKBAR_ALIGNMENT');
@@ -20,7 +22,7 @@ async function Taskbar(explorerProcess) {
     }
 
     const { screenElement } = viewport;
-    const System = ModuleManager.get('System');
+    const System = ModuleManager.get('System') as ExplorerSystem;
 
     const taskbar = document.createElement('div');
     const taskbarIcons = document.createElement('div');
@@ -28,7 +30,7 @@ async function Taskbar(explorerProcess) {
     const taskbarIconsItems = document.createElement('div');
     const taskbarIconsApps = document.createElement('div');
     const taskbarControls = document.createElement('div');
-    const onLocaleChange = listener => {
+    const onLocaleChange: OnLocaleChange = listener => {
         if (explorerProcess.alive) explorerProcess.once('exit', i18n.onChange(listener));
     };
     const taskbarMenu = WinUI.contextMenu([]);
@@ -72,7 +74,7 @@ async function Taskbar(explorerProcess) {
 
     ["mousedown", "touchstart", "pointerdown"].forEach(event => {
         window.addEventListener(event, (e) => {
-            if (!taskbarMenu.container.contains(e.target)) {
+            if (!taskbarMenu.container.contains(e.target as Node | null)) {
                 taskbarMenu.close();
                 taskbarMenu.container.style.right = 'unset';
             }
@@ -83,13 +85,7 @@ async function Taskbar(explorerProcess) {
     taskbar.appendChild(taskbarControls);
     taskbar.addEventListener('contextmenu', (e) => {
         e.preventDefault();
-        let x = e.pageX;
-        let y = e.pageY;
-        if (e.type.startsWith('touch')) {
-            const touch = e.touches[0] || e.changedTouches[0];
-            x = touch.pageX;
-            y = touch.pageY;
-        }
+        const x = e.pageX;
         taskbarMenu.container.style.setProperty('--contextmenu-bg', 'var(--winbows-taskbar-bg)');
         taskbarMenu.container.style.setProperty('--contextmenu-backdrop-filter', 'saturate(3) blur(20px)');
         taskbarMenu.open(x, taskbar.offsetHeight + 4, 'left-bottom');
@@ -104,14 +100,14 @@ async function Taskbar(explorerProcess) {
     const resizeElements = [taskbarIcons, taskbarControls, controlPanel.panel, controlPanel.sidebar];
     const resizeMotion = { duration: 160, easing: 'cubic-bezier(.2, .8, .2, 1)' };
     const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
-    const resizeAnimations = [];
+    const resizeAnimations: Animation[] = [];
 
     function cancelResizeAnimation() {
         for (const animation of resizeAnimations) animation.cancel();
         resizeAnimations.length = 0;
     }
 
-    function resizeAppIcons(width) {
+    function resizeAppIcons(width: string) {
         if (taskbarIconsApps.style.width === width) return;
         if (document.body.dataset.taskbarStyle !== 'floating' || reduceMotion.matches) {
             cancelResizeAnimation();
@@ -120,7 +116,7 @@ async function Taskbar(explorerProcess) {
         }
 
         // Sample any in-flight motion, then commit the new layout before animating its visual offset.
-        const previousPositions = resizeElements.map(element => [element, element.getBoundingClientRect().left]);
+        const previousPositions = resizeElements.map(element => [element, element.getBoundingClientRect().left] as const);
         const previousBackgroundWidth = taskbarIconsBackground.getBoundingClientRect().width;
         cancelResizeAnimation();
         taskbarIconsApps.style.width = width;
@@ -130,7 +126,7 @@ async function Taskbar(explorerProcess) {
         if (!screenScale) return;
 
         const offsets = previousPositions.map(([element, left]) =>
-            [element, (left - element.getBoundingClientRect().left) / screenScale]);
+            [element, (left - element.getBoundingClientRect().left) / screenScale] as const);
         const backgroundWidth = taskbarIconsBackground.getBoundingClientRect().width;
 
         for (const [element, offset] of offsets) {
@@ -150,7 +146,7 @@ async function Taskbar(explorerProcess) {
     }
 
     let wasFloating = document.body.dataset.taskbarStyle === 'floating';
-    let restoreStyleTransitions;
+    let restoreStyleTransitions = 0;
     const resizeSettingsObserver = new MutationObserver(() => {
         cancelResizeAnimation();
 

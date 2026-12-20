@@ -1,3 +1,5 @@
+import { getKnownFolders } from "../users/userProfile";
+import path from "../fs/path";
 import { STORE_PACKAGE_NAME } from "../../shared/packages/constants";
 import { createFileURL } from "../fs/fileUrl";
 import type { NodeFS } from "../fs/nodeFs";
@@ -54,7 +56,7 @@ export function createPackageStoreAPI(
         const name = (previous ?? current)?.packageName;
         if (!name) return;
 
-        const shortcutPath = `C:/User/Desktop/${name}.link`;
+        const shortcutPath = path.join(getKnownFolders().Desktop, `${name}.link`);
         if (await fs.exists(shortcutPath)) {
             if (!previous) return;
             const shortcut = await Link.open(shortcutPath).catch(() => null);

@@ -1,14 +1,18 @@
-import { getSystemFS } from "../../fs/systemFs.ts";
-import { createFileURL } from "../../fs/fileUrl.ts";
+import { getSystemFS } from "../../fs/systemFs";
+import { createFileURL } from "../../fs/fileUrl";
 import WinUI from "../../../lib/winui/winui.js";
-import * as utils from "../../../shared/utils.ts";
+import * as utils from "../../../shared/utils";
 import ModuleManager from "../../moduleManager.js";
 import { viewport } from "../../ui/viewport.js";
 import lockScreenObj from "../../ui/lockScreen.js";
 import timer from "../../runtime/timer.js";
-import i18n from "../../i18n/i18n.ts";
+import { getCurrentUser } from "../../users/userProfile";
+import i18n from "../../i18n/i18n";
 
-export default function StartMenu(icon, onLocaleChange) {
+import type { ExplorerSystem, OnLocaleChange, SystemIcon } from "../types";
+import type { createAppPins } from "../appPins";
+
+export default function StartMenu(icon: SystemIcon, onLocaleChange: OnLocaleChange) {
     const fs = getSystemFS();
     const downEvts = ["mousedown", "touchstart", "pointerdown"];
 
@@ -16,7 +20,7 @@ export default function StartMenu(icon, onLocaleChange) {
     const startMenu = document.createElement('div');
     const startMenuInner = document.createElement('div');
     const startMenuSearch = document.createElement('div');
-    const startMenuSearchIcon = WinUI.createIcon('search', '1rem');
+    const startMenuSearchIcon = WinUI.createIcon('search', '1rem')!;
     const startMenuSearchInput = document.createElement('input');
     const startMenuApps = document.createElement('div');
     const startMenuPinned = document.createElement('div');
@@ -59,7 +63,7 @@ export default function StartMenu(icon, onLocaleChange) {
     pinnedApps.className = 'start-menu-pinned-apps';
 
     const allAppsLabel = document.createTextNode('');
-    pinnedExpand.append(allAppsLabel, WinUI.createIcon('chevron-right', '.75rem'));
+    pinnedExpand.append(allAppsLabel, WinUI.createIcon('chevron-right', '.75rem')!);
 
     startMenuPinned.appendChild(pinnedHeader);
     startMenuPinned.appendChild(pinnedAppsContainer)
@@ -79,12 +83,12 @@ export default function StartMenu(icon, onLocaleChange) {
     footerProfileAvatar.className = 'start-menu-footer-profile-avatar';
     footerProfileUsername.className = 'start-menu-footer-profile-username';
     footerPowerButton.className = 'start-menu-footer-power-button';
-    footerPowerButton.append(WinUI.createIcon('power-button', '1rem'));
+    footerPowerButton.append(WinUI.createIcon('power-button', '1rem')!);
 
     createFileURL(fs, 'C:/Winbows/System32/icons/user.png').then(url => {
         footerProfileAvatar.style.backgroundImage = `url(${url})`;
     })
-    footerProfileUsername.innerHTML = utils.replaceHTMLTags('Admin');
+    footerProfileUsername.textContent = getCurrentUser().displayName;
 
     startMenuFooter.appendChild(footerProfile);
     startMenuFooter.appendChild(footerPower);
@@ -131,7 +135,7 @@ export default function StartMenu(icon, onLocaleChange) {
 
     downEvts.forEach(event => {
         window.addEventListener(event, (e) => {
-            if (!powerMenu.container.contains(e.target)) {
+            if (!powerMenu.container.contains(e.target as Node | null)) {
                 powerMenu.close();
             }
         })
@@ -157,18 +161,18 @@ export default function StartMenu(icon, onLocaleChange) {
     downEvts.forEach(event => {
         viewport.root.addEventListener(event, (e) => {
             if (
-                startMenuContainer.contains(e.target) ||    // Start menu
-                powerMenu.container.contains(e.target) ||   // Contextmenu
-                icon.iconEl.contains(e.target)              // Taskbar icon
+                startMenuContainer.contains(e.target as Node | null) ||    // Start menu
+                powerMenu.container.contains(e.target as Node | null) ||   // Contextmenu
+                icon.iconEl.contains(e.target as Node | null)              // Taskbar icon
             ) return;
 
             icon.close(null, true);
         })
     })
 
-    const System = ModuleManager.get('System');
-    const appPins = ModuleManager.get('AppPins');
-    const pinnedLabels = {
+    const System = ModuleManager.get('System') as ExplorerSystem;
+    const appPins = ModuleManager.get('AppPins') as ReturnType<typeof createAppPins>;
+    const pinnedLabels: Record<string, string> = {
         'Microhard.Winbows.CommandPrompt': 'startmenu.command',
         'Microhard.Winbows.Taskmgr': 'taskbar.menu.taskManager'
     };
@@ -177,15 +181,16 @@ export default function StartMenu(icon, onLocaleChange) {
         pinnedTitle.textContent = i18n.t('startmenu.pinned');
         allAppsLabel.data = i18n.t('startmenu.allApps');
         footerPowerButton.setAttribute('aria-label', i18n.t('startmenu.power'));
-        for (const item of pinnedApps.querySelectorAll('[data-app-id]')) {
-            const key = pinnedLabels[item.dataset.appId];
-            if (key) item.querySelector('.start-menu-pinned-app-name').textContent = i18n.t(key);
+        for (const item of pinnedApps.querySelectorAll<HTMLElement>('[data-app-id]')) {
+            const key = pinnedLabels[item.dataset.appId ?? ''];
+            const name = item.querySelector('.start-menu-pinned-app-name');
+            if (key && name) name.textContent = i18n.t(key);
         }
         powerMenu.close();
     }
     updateLabels();
     onLocaleChange(updateLabels);
-    const iconUrls = new Set();
+    const iconUrls = new Set<string>();
 
     function renderPinnedApps() {
         pinnedApps.replaceChildren();

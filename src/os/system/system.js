@@ -8,7 +8,7 @@ import ThemeManager from "./themeManager.js";
 import i18n, { languageSettings } from "../i18n/i18n.ts";
 import rom from "../storage/rom.js";
 // import { tasklist } from "../kernel/wrt/wrt.ts";
-import initializeExplorer from "../explorer/explorer.wrt";
+import initializeExplorer from "../explorer/explorer.ts";
 import SystemInformation from "../runtime/systemInformation.ts";
 import Logger from "../runtime/logger.js";
 import timer, { getDuration, marks } from "../runtime/timer.js";
@@ -21,6 +21,7 @@ import { createAppPins } from "../explorer/appPins.ts";
 import { STORE_PACKAGE_NAME } from "../../shared/packages/constants.js";
 import path from "../fs/path.ts"
 import { Link } from "./link/index.ts";
+import { getCurrentUser, getKnownFolders } from "../users/userProfile.ts";
 
 async function init() {
     try {
@@ -77,6 +78,10 @@ async function init() {
     System.fileViewers = fileViewers;
     System.fileIcons = fileIcons;
     System.storage = Object.freeze({ enumerateVolumes });
+    Object.defineProperties(System, {
+        user: { get: getCurrentUser, enumerable: true },
+        knownFolders: { get: () => getKnownFolders(), enumerable: true }
+    });
     System.Link = Link;
 
     const _WRT = ModuleManager.get('WRT');
@@ -138,15 +143,6 @@ async function init() {
 
     ModuleManager.register('System', System, 'original');
 
-    try {
-        for (const path of ['C:/User', 'C:/User/Desktop', 'C:/User/Documents', 'C:/User/Downloads', 'C:/User/Music', 'C:/User/Pictures', 'C:/User/Videos', 'C:/User/AppData', 'C:/User/AppData/Local', 'C:/User/AppData/Local/Temp']) {
-            await fs.mkdir(path, { recursive: true }).catch(error => { if (error?.code !== 'EEXIST') throw error; });
-        }
-    } catch (e) {
-        logger.error(e);
-    }
-
-    timer.mark('Setting up directory');
     logger.info('System initialized');
     await initializeExplorer();
     clearInterval(loading.updateProgressId);

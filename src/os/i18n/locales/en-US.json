@@ -1,5 +1,4 @@
 {
-    "lockscreen.username": "Admin",
     "lockscreen.signin": "Sign In",
     "devtool.tab.console": "Console",
     "devtool.tab.performance-monitor": "Performance Monitor",
@@ -69,6 +68,8 @@
     "error.crash.report": "Report a bug",
     "error.crash.download": "Download debug log",
     "boot.checkResources": "Checking resource integrity...",
+    "boot.profileMigration": "Preparing your profile ({{processed}} entries)...",
+    "boot.profileVerification": "Verifying your profile ({{processed}}/{{total}})...",
     "boot.packages": "Preparing system packages",
     "boot.startupApps": "Installing startup apps…",
     "boot.system": "Initializing System...",
@@ -118,9 +119,9 @@
     "migration.migrate.progress": "Migrating {{completed}}/{{total}} files…",
     "migration.migrate.skipped": "Migrating {{completed}}/{{total}} files ({{skipped}} conflicting records skipped)…",
     "migration.migrate.error": "Failed to migrate: {{detail}}",
-    "migration.delete.label": "Remove previous filesystem",
-    "migration.delete.progress": "Removing previous filesystem…",
-    "migration.delete.error": "Failed to remove previous filesystem: {{detail}}",
+    "migration.delete.label": "Archive previous filesystem",
+    "migration.delete.progress": "Archiving previous filesystem…",
+    "migration.delete.error": "Failed to archive previous filesystem: {{detail}}",
     "migration.later": "Migrate later",
     "migration.retry": "Retry"
 }

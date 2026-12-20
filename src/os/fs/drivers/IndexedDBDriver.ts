@@ -1,4 +1,4 @@
-import { Driver, RawData, DriverOptions, DriverState } from "./driver";
+import { Driver, RawData, DriverOptions, DriverState, StorageTransactionMode, StorageTransaction } from "./driver";
 import { WinbowsDebugLog } from "../../runtime/debugLog.js";
 
 const dbName = "winbows_fs";
@@ -53,7 +53,7 @@ function request<T>(operation: IDBRequest<T>): Promise<T> {
 function transactionDone(transaction: IDBTransaction): Promise<void> {
     return new Promise((resolve, reject) => {
         transaction.oncomplete = () => resolve();
-        transaction.onabort = transaction.onerror = () => reject(transaction.error ?? new Error("IndexedDB transaction failed"));
+        transaction.onabort = () => reject(transaction.error ?? new Error("IndexedDB transaction aborted"));
     });
 }
 
@@ -70,6 +70,7 @@ export class IndexedDBDriver extends Driver {
     private [_db]: IDBDatabase | null = null;
     private [_storeName]: string = "files";
     private [_opening]: Promise<IDBDatabase> | null = null;
+    private initialization: Promise<void> | null = null;
     private [_capacity]: { used: number; total?: number } = { used: 0, total: undefined };
 
     readonly capabilities = {
@@ -112,7 +113,15 @@ export class IndexedDBDriver extends Driver {
 
     private async open(): Promise<IDBDatabase> {
         let db = await openDB(dbName);
-        db = await ensureStore(dbName, db, this[_storeName]);
+        // Another connection may upgrade to the same version for a different store.
+        while (!db.objectStoreNames.contains(this[_storeName])) {
+            try {
+                db = await ensureStore(dbName, db, this[_storeName]);
+            } catch (error) {
+                if (!(error instanceof DOMException) || error.name !== 'VersionError') throw error;
+                db = await openDB(dbName);
+            }
+        }
         this.bindDB(db);
         return db;
     }
@@ -149,21 +158,20 @@ export class IndexedDBDriver extends Driver {
 
     async init() {
         if (this[_state] === DriverState.Operational) return;
-        if (this[_state] === DriverState.Initializing && this[_opening]) {
-            await this[_opening];
-            return;
-        }
+        if (this.initialization) return this.initialization;
 
         this[_state] = DriverState.Initializing;
-
-        try {
-            this[_db] = await this.getDB();
-            this[_state] = DriverState.Operational;
-        } catch (err) {
-            this[_state] = DriverState.Error;
-            console.error("Failed to initialize IndexedDBDriver: ", err);
-            throw err;
-        }
+        this.initialization = (async () => {
+            try {
+                this[_db] = await this.getDB();
+                this[_state] = DriverState.Operational;
+            } catch (err) {
+                this[_state] = DriverState.Error;
+                console.error("Failed to initialize IndexedDBDriver: ", err);
+                throw err;
+            }
+        })();
+        try { await this.initialization; } finally { this.initialization = null; }
     }
 
     async dispose() {
@@ -173,46 +181,59 @@ export class IndexedDBDriver extends Driver {
         this[_state] = DriverState.Closed;
     }
 
-    async read(key: string) {
-        const transaction = await this.transaction("readonly");
+    async transact<T>(mode: StorageTransactionMode, operation: (storage: StorageTransaction) => Promise<T>): Promise<T> {
+        const transaction = await this.transaction(mode);
         const done = transactionDone(transaction);
-        const entry = await request(transaction.objectStore(this[_storeName]).get(key));
-        await done;
-        return entry?.v ? new Uint8Array(entry.v) : null;
+        // Observe aborts even while the callback is awaiting an individual request.
+        void done.catch(() => {});
+        const store = transaction.objectStore(this[_storeName]);
+        const storage: StorageTransaction = {
+            async read(key) {
+                const entry = await request(store.get(key));
+                return entry?.v ? new Uint8Array(entry.v) : null;
+            },
+            async write(key, data) { await request(store.put({ k: key, v: data.slice() })); },
+            async delete(key) { await request(store.delete(key)); },
+            async exists(key) { return await request(store.getKey(key)) !== undefined; },
+            async isEmpty() { return await request(store.count()) === 0; },
+            async clear() { await request(store.clear()); }
+        };
+        try {
+            const result = await operation(storage);
+            await done;
+            return result;
+        } catch (error) {
+            // Aborting rolls back all successful requests in this operation.
+            try { transaction.abort(); } catch { /* Already aborted or completed. */ }
+            await done.catch(() => {});
+            throw error;
+        }
+    }
+
+    async read(key: string) {
+        return this.transact('readonly', storage => storage.read(key));
     }
 
     async write(key: string, data: RawData) {
-        const transaction = await this.transaction("readwrite");
-        const done = transactionDone(transaction);
-        transaction.objectStore(this[_storeName]).put({ k: key, v: data.slice() });
-        await done;
+        return this.transact('readwrite', storage => storage.write(key, data));
     }
 
     async delete(key: string) {
-        const transaction = await this.transaction("readwrite");
-        const done = transactionDone(transaction);
-        transaction.objectStore(this[_storeName]).delete(key);
-        await done;
+        return this.transact('readwrite', storage => storage.delete(key));
     }
 
     async exists(key: string) {
-        const transaction = await this.transaction("readonly");
-        const done = transactionDone(transaction);
-        const keyValue = await request(transaction.objectStore(this[_storeName]).getKey(key));
-        await done;
-        return keyValue !== undefined;
+        return this.transact('readonly', storage => storage.exists(key));
     }
 
     async clear() {
-        const transaction = await this.transaction("readwrite");
-        const done = transactionDone(transaction);
-        transaction.objectStore(this[_storeName]).clear();
-        await done;
+        return this.transact('readwrite', storage => storage.clear());
     }
 
     async getCapacity() {
         const transaction = await this.transaction("readonly");
         const done = transactionDone(transaction);
+        void done.catch(() => {});
         const entries = await request(transaction.objectStore(this[_storeName]).getAll()) as Array<{ v?: ArrayBuffer | Uint8Array }>;
         await done;
 

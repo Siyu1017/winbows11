@@ -10,7 +10,7 @@ declare const require: {
     };
 };
 
-const resources = require.context("../../../public/Winbows/System/Locales", false, /^\.\/[\w-]+\.json$/);
+const resources = require.context("./locales", false, /^\.\/[\w-]+\.json$/);
 const catalogs: Record<string, unknown> = Object.create(null);
 for (const file of resources.keys()) {
     const locale = file.slice(2, -5);

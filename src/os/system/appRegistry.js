@@ -1,3 +1,4 @@
+import { getKnownFolders } from "../users/userProfile.ts";
 import { getScheme } from "./shell/shellUtils.js";
 import fsUtils from "../fs/path.ts";
 import Logger from "../runtime/logger.js";
@@ -130,9 +131,9 @@ const apps = {
         entryScript: 'C:/Program Files/JSON Viewer/app.wrt'
     },
     'debuglog-parser': {
-        basePath: 'C:/User/Documents/sdk-v1/examples/winbows-debuglog-parser-demo/',
+        basePath: getKnownFolders().Documents + "/sdk-v1/examples/winbows-debuglog-parser-demo/",
         icon: 'C:/Winbows/System32/icons/files/program.ico',
-        entryScript: 'C:/User/Documents/sdk-v1/examples/winbows-debuglog-parser-demo/app.wrt'
+        entryScript: getKnownFolders().Documents + "/sdk-v1/examples/winbows-debuglog-parser-demo/app.wrt"
     },
     'node': {
         basePath: 'C:/Program Files/nodejs/',

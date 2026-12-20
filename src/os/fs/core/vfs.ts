@@ -1,5 +1,5 @@
-import { Driver, DriverState, RawData } from "../drivers/driver";
-import { DirTable, GenericInode, IError, InodeType } from "./types";
+import { Driver, DriverState, StorageTransaction, StorageTransactionMode } from "../drivers/driver";
+import { DirTable, GenericInode, IError, InodeType, type InodeTimestamps, type FileVersionGuard, type MigrationCreation } from "./types";
 import { formatVolumePath, resolveVolumePath } from "../volume";
 
 const INVALID_PATH_SEGMENT_CHARACTERS = /[<>:"|?*\u0000-\u001F]/;
@@ -83,6 +83,13 @@ function createInode(
     }
 
     return inode;
+}
+
+function applyTimestamps(inode: GenericInode, timestamps: InodeTimestamps) {
+    for (const key of ['atime', 'mtime', 'ctime', 'btime'] as const) {
+        if (!Number.isFinite(timestamps[key]) || timestamps[key] < 0) throw new TypeError('Invalid inode timestamp');
+        inode[key] = timestamps[key];
+    }
 }
 
 const ErrorCodes = {
@@ -179,7 +186,8 @@ export class VFS {
             readonly: false
         }
     private listeners = new Map<string, Set<(event: any) => void>>();
-    private mutationQueue: Promise<void> = Promise.resolve();
+    private storage!: StorageTransaction;
+    private pendingEvents: Array<{ type: string; path: any }> = [];
 
     constructor(driver: Driver) {
         if (driver.state !== DriverState.Operational) throw new Error("Driver is not operational");
@@ -188,7 +196,6 @@ export class VFS {
 
     private raiseCorruption(message: string, cause?: unknown): never {
         const error = new VFSCorruptionError(message, cause);
-        this.emit('fatal', error);
         throw error;
     }
 
@@ -196,6 +203,9 @@ export class VFS {
         try {
             const inode = decodeJSON(raw) as GenericInode;
             if (!inode || inode.id !== id || (inode.type !== 'file' && inode.type !== 'dir')) return null;
+            if (inode.revision !== undefined && (!Number.isSafeInteger(inode.revision) || inode.revision < 0)) return null;
+            if (inode.migration !== undefined && (!inode.migration || typeof inode.migration.owner !== 'string' ||
+                !inode.migration.owner || typeof inode.migration.pristine !== 'boolean')) return null;
             return inode;
         } catch {
             return null;
@@ -206,7 +216,7 @@ export class VFS {
         if (!isValidInodeId(id)) {
             throwVFSError(ErrorCodes.IO_ERROR, 'loadInode', undefined, `Invalid inode id of type ${typeof id}`);
         }
-        const raw = await this.driver.read(`inode:${id}`);
+        const raw = await this.storage.read(`inode:${id}`);
         if (!raw) return null;
         const inode = this.decodeInode(id, raw);
         if (!inode) return this.raiseCorruption(`Filesystem corruption: inode '${id}' is invalid or cannot be decoded.`);
@@ -220,16 +230,20 @@ export class VFS {
     }
 
     private async hasInode(id: number): Promise<boolean> {
-        return await this.driver.exists(`inode:${id}`);
+        return await this.storage.exists(`inode:${id}`);
     }
 
-    private async saveInode(inode: GenericInode) {
+    private async saveInode(inode: GenericInode, owner?: string) {
+        const revision = (inode.revision ?? 0) + 1;
+        if (!Number.isSafeInteger(revision) || revision <= 0) this.raiseCorruption(`Invalid filesystem revision for inode ${inode.id}`);
+        inode.revision = revision;
+        if (inode.migration && owner !== inode.migration.owner) inode.migration.pristine = false;
         const raw = encodeJSON(inode);
-        await this.driver.write(`inode:${inode.id}`, raw);
+        await this.storage.write(`inode:${inode.id}`, raw);
     }
 
     private async loadDirTable(inodeId: number): Promise<DirTable> {
-        const raw = await this.driver.read(`dir:${inodeId}`);
+        const raw = await this.storage.read(`dir:${inodeId}`);
         if (!raw) return this.raiseCorruption(`Filesystem corruption: directory table for inode '${inodeId}' is missing.`);
         try {
             const parsed = decodeJSON(raw);
@@ -252,20 +266,34 @@ export class VFS {
 
     private async saveDirTable(inodeId: number, table: DirTable) {
         const raw = encodeJSON(table);
-        await this.driver.write(`dir:${inodeId}`, raw);
+        await this.storage.write(`dir:${inodeId}`, raw);
     }
 
     private async loadMeta(key: string): Promise<any> {
-        return await this.driver.read(`meta:${key}`);
+        return await this.storage.read(`meta:${key}`);
     }
 
     private async saveMeta(key: string, data: any) {
-        await this.driver.write(`meta:${key}`, data);
+        await this.storage.write(`meta:${key}`, data);
     }
 
-    private serializeMutation<T>(operation: () => Promise<T>): Promise<T> {
-        const result = this.mutationQueue.then(operation, operation);
-        this.mutationQueue = result.then(() => undefined, () => undefined);
+    // Each operation uses a separate view of one storage transaction. IndexedDB
+    // orders transactions on the volume's object store across all connections.
+    private async transact<T>(mode: StorageTransactionMode, operation: (scope: VFS) => Promise<T>): Promise<T> {
+        const scope = new VFS(this.driver);
+        scope.options = { ...this.options };
+        scope.rootInodeId = this.rootInodeId;
+        let result: T;
+        try {
+            result = await this.driver.transact(mode, storage => {
+                scope.storage = storage;
+                return operation(scope);
+            });
+        } catch (error) {
+            if (error instanceof VFSCorruptionError) this.emit('fatal', error);
+            throw error;
+        }
+        for (const event of scope.pendingEvents) this.emit(event.type, event.path);
         return result;
     }
 
@@ -284,7 +312,7 @@ export class VFS {
                 continue;
             }
             if (child.type === 'dir') {
-                if (!await this.driver.exists(`dir:${childId}`)) {
+                if (!await this.storage.exists(`dir:${childId}`)) {
                     delete table[name];
                     orphanedInodes.push(childId);
                     removedHere++;
@@ -296,24 +324,25 @@ export class VFS {
         if (!removedHere) return removedBelow;
         
         await this.saveDirTable(inodeId, table);
-        for (const orphanId of orphanedInodes) await this.driver.delete(`inode:${orphanId}`);
+        await this.saveInode(await this.loadInode(inodeId));
+        for (const orphanId of orphanedInodes) await this.storage.delete(`inode:${orphanId}`);
         return removedHere + removedBelow;
     }
 
     private async format() {
         // clear driver storage
-        await this.driver.clear();
+        await this.storage.clear();
 
         // identifier
-        await this.driver.write(IDENTIFIER.signature, encodeJSON(IDENTIFIER));
+        await this.storage.write(IDENTIFIER.signature, encodeJSON(IDENTIFIER));
 
         // root inode
         const rootInodeId: GenericInode = createInode(ROOT_INODE_ID, "dir", Date.now());
-        await this.driver.write(`inode:${ROOT_INODE_ID}`, encodeJSON(rootInodeId));
+        await this.storage.write(`inode:${ROOT_INODE_ID}`, encodeJSON(rootInodeId));
 
         // root dir table
         const rootDir: DirTable = createDirTable();
-        await this.driver.write(`dir:${ROOT_INODE_ID}`, encodeJSON(rootDir));
+        await this.storage.write(`dir:${ROOT_INODE_ID}`, encodeJSON(rootDir));
 
         // meta data
         await this.saveMeta('nextInodeId', encodeUint64(ROOT_INODE_ID + 1));
@@ -326,6 +355,10 @@ export class VFS {
     }
 
     private emit(type: string, path: any) {
+        if (this.storage) {
+            this.pendingEvents.push({ type, path });
+            return;
+        }
         const event = { type, path };
         for (const listener of this.listeners.get(type) ?? []) listener(event);
         if (type !== 'change') {
@@ -466,21 +499,12 @@ export class VFS {
         await this.touchDirectory(parentId);
     }
 
-    private async touchDirectory(inodeId: number) {
+    private async touchDirectory(inodeId: number, owner?: string) {
         const inode = await this.loadInode(inodeId);
         const now = Date.now();
         inode.mtime = now;
         inode.ctime = now;
-        await this.saveInode(inode);
-    }
-
-    private async reclaimUnlinkedInode(inodeId: number) {
-        try {
-            await this.driver.delete(`data:${inodeId}`);
-            await this.driver.delete(`inode:${inodeId}`);
-        } catch (error) {
-            console.warn(`VFS: could not reclaim unlinked inode ${inodeId}; it is unreachable.`, error);
-        }
+        await this.saveInode(inode, owner);
     }
 
     private async allocateInode(type: "file" | "dir"): Promise<GenericInode> {
@@ -508,12 +532,18 @@ export class VFS {
 
     async init() {
         if (this.initialized) return;
+        const result = await this.transact('readwrite', scope => scope.initializeVolume());
+        this.initialized = true;
+        return result;
+    }
 
-        const formatted = !await this.driver.exists(IDENTIFIER.signature);
+    private async initializeVolume() {
+        const formatted = !await this.storage.exists(IDENTIFIER.signature);
         if (formatted) {
+            if (!await this.storage.isEmpty()) this.raiseCorruption('Filesystem identifier is missing from a nonempty volume.');
             await this.format();
         } else {
-            const bytes = await this.driver.read(IDENTIFIER.signature);
+            const bytes = await this.storage.read(IDENTIFIER.signature);
             if (!bytes) {
                 throw new Error("Failed to read filesystem identifier");
             }
@@ -532,7 +562,7 @@ export class VFS {
             }
 
             // Always use root inode id from identifier
-            const rootExists = await this.driver.exists(`inode:${identifier.rootInodeId}`);
+            const rootExists = await this.storage.exists(`inode:${identifier.rootInodeId}`);
             if (!rootExists) {
                 throw new Error("Corrupted FS: root inode missing");
             }
@@ -541,7 +571,6 @@ export class VFS {
         }
 
         const repairedEntries = await this.repairDanglingDirectoryEntries(this.rootInodeId);
-        this.initialized = true;
         return { formatted, repairedEntries };
     }
 
@@ -584,15 +613,42 @@ export class VFS {
      * accept_types="file"
      * update_inode=[m,c]
      */
-    async write(path: string, data: Uint8Array) {
-        return this.serializeMutation(() => this.writeUnlocked(path, data));
+    async write(path: string, data: Uint8Array, guards?: readonly FileVersionGuard[]) {
+        return this.transact('readwrite', async scope => {
+            await scope.checkVersions(guards);
+            return scope.writeUnlocked(path, data);
+        });
     }
 
     async append(path: string, data: Uint8Array) {
-        return this.serializeMutation(() => this.writeUnlocked(path, data, true));
+        return this.transact('readwrite', scope => scope.writeUnlocked(path, data, { append: true }));
     }
 
-    private async writeUnlocked(path: string, data: Uint8Array, append = false) {
+    /** Create a file without replacing another entry in one storage transaction. */
+    async createFile(path: string, data: Uint8Array, timestamps?: InodeTimestamps, migration?: MigrationCreation) {
+        return this.transact('readwrite', async scope => {
+            await scope.checkVersions(migration?.guards);
+            return scope.writeUnlocked(path, data, { exclusive: true, timestamps, migration });
+        });
+    }
+
+    private async checkVersions(guards?: readonly FileVersionGuard[]) {
+        for (const guard of guards ?? []) {
+            let inode: GenericInode | undefined;
+            try {
+                inode = (await this.resolveExisting(guard.path, 'verify')).inode;
+            } catch (error) {
+                if (!(error instanceof VFSError) || error.code !== ErrorCodes.PATH_NOT_FOUND) throw error;
+            }
+            if ('missing' in guard ? inode !== undefined : !inode || inode.id !== guard.inode || (inode.revision ?? 0) !== guard.revision) {
+                throwVFSError(ErrorCodes.RESOURCE_BUSY, 'verify', guard.path, 'Filesystem entry changed during migration');
+            }
+        }
+    }
+
+    private async writeUnlocked(path: string, data: Uint8Array, options: {
+        append?: boolean; exclusive?: boolean; timestamps?: InodeTimestamps; migration?: MigrationCreation;
+    } = {}) {
         this.assertWritable('write', path);
         if (!(data instanceof Uint8Array)) throw new TypeError('VFS.write data must be a Uint8Array');
         path = '/' + normalizePath(path).join("/");
@@ -606,19 +662,20 @@ export class VFS {
         const existing = existingId === undefined ? null : await this.tryLoadInode(existingId);
 
         if (existing) {
+            if (options.exclusive) throwVFSError(ErrorCodes.ALREADY_EXISTS, "write", path);
             if (existing.type !== "file") {
                 throwVFSError(ErrorCodes.IS_A_DIRECTORY, 'write', path);
             }
-            if (append) {
+            if (options.append) {
                 if (!data.length) return;
-                const previous = await this.driver.read(`data:${existing.id}`);
+                const previous = await this.storage.read(`data:${existing.id}`);
                 if (!previous) throwVFSError(ErrorCodes.PATH_NOT_FOUND, 'read', path);
                 const combined = new Uint8Array(previous.length + data.length);
                 combined.set(previous);
                 combined.set(data, previous.length);
                 data = combined;
             }
-            await this.driver.write(`data:${existing.id}`, data);
+            await this.storage.write(`data:${existing.id}`, data);
             existing.mtime = Date.now();
             existing.ctime = existing.mtime;
             existing.size = data.length;
@@ -627,60 +684,53 @@ export class VFS {
             return;
         }
 
-        // New file (or a name whose entry is dangling). The inode and its data
-        // are written before the entry is linked, so a failed write never
-        // leaves a reachable file without data.
+        // Allocation, data, metadata and parent link commit together.
         const inode = await this.allocateInode("file");
-        try {
-            await this.driver.write(`data:${inode.id}`, data);
-            inode.size = data.length;
-            await this.saveInode(inode);
-            dir[name] = inode.id;
-            await this.saveDirTable(parentId, dir);
-        } catch (error) {
-            await this.reclaimUnlinkedInode(inode.id);
-            throw error;
-        }
-        await this.touchDirectory(parentId);
+        await this.storage.write(`data:${inode.id}`, data);
+        inode.size = data.length;
+        if (options.timestamps) applyTimestamps(inode, options.timestamps);
+        if (options.migration) inode.migration = { owner: options.migration.owner, pristine: true };
+        await this.saveInode(inode, options.migration?.owner);
+        dir[name] = inode.id;
+        await this.saveDirTable(parentId, dir);
+        await this.touchDirectory(parentId, options.migration?.parentOwner);
         this.emit('create', path);
     }
 
     /**
      * update_inode=[a]
      */
-    async read(path: string): Promise<Uint8Array> {
+    async read(path: string, options?: { noatime?: boolean }): Promise<Uint8Array> {
+        const noatime = this.options.readonly || this.options.noatime || options?.noatime || !this.driver.capabilities.writable;
+        return this.transact(noatime ? 'readonly' : 'readwrite', scope => scope.readInTransaction(path, noatime));
+    }
+
+    private async readInTransaction(path: string, noatime?: boolean): Promise<Uint8Array> {
         path = '/' + normalizePath(path).join("/");
 
         const { inodeId, inode } = await this.resolveExisting(path, 'read');
         if (inode.type === "dir") throwVFSError(ErrorCodes.IS_A_DIRECTORY, 'read', path);
-        const data = await this.driver.read(`data:${inodeId}`);
+        const data = await this.storage.read(`data:${inodeId}`);
         if (!data) throwVFSError(ErrorCodes.PATH_NOT_FOUND, 'read', path);
-        if (!this.options.noatime) {
+        if (!noatime) {
             inode.atime = Date.now();
             await this.saveInode(inode);
         }
         return data.slice();
     }
 
-    async ensureDirectory(path: string) {
-        path = '/' + normalizePath(path).join('/');
-        let current = '';
-        for (const name of normalizePath(path)) {
-            current += `/${name}`;
-            try {
-                await this.mkdir(current);
-            } catch (error) {
-                if (!(error instanceof VFSError) || error.code !== ErrorCodes.ALREADY_EXISTS) throw error;
-                if ((await this.stat(current)).type !== 'dir') throwVFSError(ErrorCodes.NOT_A_DIRECTORY, 'mkdir', current);
-            }
-        }
+    async ensureDirectory(path: string, guards?: readonly FileVersionGuard[]) {
+        return this.transact('readwrite', async scope => {
+            await scope.checkVersions(guards);
+            return scope.mkdirUnlocked(path, { recursive: true }, true);
+        });
     }
 
     /**
      * update_inode=[]
      */
     async delete(path: string) {
-        return this.serializeMutation(() => this.deleteUnlocked(path));
+        return this.transact('readwrite', scope => scope.deleteUnlocked(path));
     }
 
     private async deleteUnlocked(path: string) {
@@ -696,13 +746,15 @@ export class VFS {
             return;
         }
         if (inode.type === "dir") throwVFSError(ErrorCodes.IS_A_DIRECTORY, 'delete', path);
-        await this.unlink(parentId, name);
-        await this.driver.delete(`data:${inodeId}`);
-        await this.driver.delete(`inode:${inodeId}`);
+        await this.unlinkInTransaction(parentId, name);
         this.emit('delete', path);
     }
 
     async link(parentInodeId: number, name: string, targetInodeId: number) {
+        return this.transact('readwrite', scope => scope.linkInTransaction(parentInodeId, name, targetInodeId));
+    }
+
+    private async linkInTransaction(parentInodeId: number, name: string, targetInodeId: number) {
         this.assertWritable('link', name);
         validatePathSegment(name, name, 'link');
         if (!name || /[\\/]/.test(name)) {
@@ -731,6 +783,10 @@ export class VFS {
     }
 
     async unlink(parentInodeId: number, name: string) {
+        return this.transact('readwrite', scope => scope.unlinkInTransaction(parentInodeId, name));
+    }
+
+    private async unlinkInTransaction(parentInodeId: number, name: string) {
         this.assertWritable('unlink', name);
         const parentDir = await this.loadDirTable(parentInodeId);
 
@@ -762,27 +818,36 @@ export class VFS {
         if (!inode) return;
         inode.links = (inode.links || 1) - 1;
         if (inode.links <= 0) {
-            await this.driver.delete(`inode:${inodeId}`);
+            await this.storage.delete(`inode:${inodeId}`);
             if (inode.type === "dir") {
-                await this.driver.delete(`dir:${inodeId}`);
+                await this.storage.delete(`dir:${inodeId}`);
+            } else {
+                await this.storage.delete(`data:${inodeId}`);
             }
         } else {
             await this.saveInode(inode);
         }
     }
 
-    async mkdir(path: string, options?: { recursive?: boolean }) {
-        return this.serializeMutation(() => this.mkdirUnlocked(path, options));
+    async mkdir(path: string, options?: { recursive?: boolean; timestamps?: InodeTimestamps; migration?: MigrationCreation }) {
+        return this.transact('readwrite', async scope => {
+            await scope.checkVersions(options?.migration?.guards);
+            return scope.mkdirUnlocked(path, options);
+        });
     }
 
-    private async mkdirUnlocked(path: string, options?: { recursive?: boolean }) {
+    private async mkdirUnlocked(path: string, options?: { recursive?: boolean; timestamps?: InodeTimestamps; migration?: MigrationCreation }, allowExisting = false) {
         this.assertWritable('mkdir', path);
         path = '/' + normalizePath(path).join("/");
 
         const segments = normalizePath(path);
         let currentInode = await this.loadInode(this.rootInodeId);
 
-        if (segments.length === 0) throwVFSError(ErrorCodes.ALREADY_EXISTS, 'mkdir', path);
+        if (segments.length === 0) {
+            if (allowExisting) return;
+            throwVFSError(ErrorCodes.ALREADY_EXISTS, 'mkdir', path);
+        }
+        let created = false;
 
         for (let i = 0; i < segments.length; i++) {
             const name = segments[i];
@@ -797,6 +862,12 @@ export class VFS {
 
                 const parentInode = await this.loadInode(currentInode.id);
                 const inode = await this.allocateInode("dir");
+                const migration = i === segments.length - 1 ? options?.migration : undefined;
+                if (i === segments.length - 1 && (options?.timestamps || migration)) {
+                    if (options?.timestamps) applyTimestamps(inode, options.timestamps);
+                    if (migration) inode.migration = { owner: migration.owner, pristine: true };
+                    await this.saveInode(inode, migration?.owner);
+                }
                 const now = Date.now();
                 dir[name] = inode.id;
                 await this.saveDirTable(currentInode.id, dir);
@@ -804,11 +875,13 @@ export class VFS {
                 // Update parent dir inode
                 parentInode.mtime = now;
                 parentInode.ctime = now;
-                await this.saveInode(parentInode);
+                await this.saveInode(parentInode, migration?.parentOwner);
 
                 currentInode = inode;
+                created = true;
+                if (allowExisting) this.emit('create', '/' + segments.slice(0, i + 1).join('/'));
             } else {
-                if (i === segments.length - 1)
+                if (i === segments.length - 1 && !allowExisting)
                     throwVFSError(ErrorCodes.ALREADY_EXISTS, 'mkdir', path);
 
                 if (existing.type !== "dir")
@@ -817,11 +890,11 @@ export class VFS {
                 currentInode = existing;
             }
         }
-        this.emit('create', path);
+        if (created && !allowExisting) this.emit('create', path);
     }
 
     private async readDetachedChildren(inodeId: number): Promise<number[]> {
-        const raw = await this.driver.read(`dir:${inodeId}`);
+        const raw = await this.storage.read(`dir:${inodeId}`);
         if (!raw) return [];
         try {
             const table = decodeJSON(raw);
@@ -835,20 +908,15 @@ export class VFS {
     private async removeInodeRecursive(inodeId: number) {
         const pending: Array<{ inodeId: number; removeDirectory?: boolean }> = [{ inodeId }];
         const visited = new Set<number>();
-        let removed = 0;
-
         while (pending.length > 0) {
             const next = pending.pop()!;
-            let removedInThisStep = false;
             if (next.removeDirectory) {
-                await this.driver.delete(`dir:${next.inodeId}`);
-                await this.driver.delete(`inode:${next.inodeId}`);
-                removed++;
-                removedInThisStep = true;
+                await this.storage.delete(`dir:${next.inodeId}`);
+                await this.storage.delete(`inode:${next.inodeId}`);
             } else {
                 if (visited.has(next.inodeId)) continue;
                 visited.add(next.inodeId);
-                const raw = await this.driver.read(`inode:${next.inodeId}`);
+                const raw = await this.storage.read(`inode:${next.inodeId}`);
                 const inode = raw ? this.decodeInode(next.inodeId, raw) : null;
                 if (inode?.type !== "file") {
                     // Directories, and records too damaged to classify, may own a table.
@@ -856,23 +924,18 @@ export class VFS {
                     for (const child of await this.readDetachedChildren(next.inodeId)) {
                         pending.push({ inodeId: child });
                     }
-                    if (!inode) await this.driver.delete(`data:${next.inodeId}`);
+                    if (!inode) await this.storage.delete(`data:${next.inodeId}`);
                 } else {
-                    await this.driver.delete(`data:${next.inodeId}`);
-                    await this.driver.delete(`inode:${next.inodeId}`);
-                    removed++;
-                    removedInThisStep = true;
+                    await this.storage.delete(`data:${next.inodeId}`);
+                    await this.storage.delete(`inode:${next.inodeId}`);
                 }
             }
 
-            if (removedInThisStep && removed % 64 === 0) {
-                await new Promise<void>(resolve => setTimeout(resolve, 0));
-            }
         }
     }
 
     async rmdir(path: string, options?: { recursive?: boolean }) {
-        return this.serializeMutation(() => this.rmdirUnlocked(path, options));
+        return this.transact('readwrite', scope => scope.rmdirUnlocked(path, options));
     }
 
     private async rmdirUnlocked(path: string, options?: { recursive?: boolean }) {
@@ -893,29 +956,16 @@ export class VFS {
         if (!options?.recursive && Object.keys(dir).length > 0)
             throwVFSError(ErrorCodes.DIRECTORY_NOT_EMPTY, 'rmdir', path);
 
-        // Detach the directory before reclaiming it: an interrupted reclaim then
-        // leaves unreachable records instead of a reachable dangling entry.
         await this.removeDirEntry(parentId, name, inodeId);
+        await this.removeInodeRecursive(inodeId);
         this.emit('delete', path);
-
-        try {
-            await this.removeInodeRecursive(inodeId);
-        } catch (error) {
-            if (!this.isInterruptedReclaim(error)) throw error;
-            console.warn(`VFS: '${path}' was removed, but some of its records could not be reclaimed.`, error);
-        }
-    }
-
-    private isInterruptedReclaim(error: unknown): boolean {
-        if (this.driver.state !== DriverState.Operational) return false;
-        if (error instanceof VFSCorruptionError) return false;
-        return !(error instanceof TypeError
-            || error instanceof RangeError
-            || error instanceof ReferenceError
-            || error instanceof SyntaxError);
     }
 
     async readdir(path: string): Promise<string[]> {
+        return this.transact('readonly', scope => scope.readdirInTransaction(path));
+    }
+
+    private async readdirInTransaction(path: string): Promise<string[]> {
         path = '/' + normalizePath(path).join("/");
 
         const { inode } = await this.resolveExisting(path, 'readdir');
@@ -931,6 +981,10 @@ export class VFS {
         path: string,
         callback: (path: string, inode: GenericInode) => void
     ) {
+        return this.transact('readonly', scope => scope.walkInTransaction(path, callback));
+    }
+
+    private async walkInTransaction(path: string, callback: (path: string, inode: GenericInode) => void) {
         path = '/' + normalizePath(path).join("/");
 
         const { inode } = await this.resolveExisting(path, 'walk');
@@ -941,6 +995,9 @@ export class VFS {
 
             const dir = await this.loadDirTable(inode.id);
             for (const [name, childId] of Object.entries(dir)) {
+                if (!name || name === '.' || name === '..' || /[\\/]/.test(name)) {
+                    throwVFSError(ErrorCodes.INVALID_ARGUMENT, 'walk', currentPath, 'Invalid directory entry name');
+                }
                 const child = await this.tryLoadInode(childId);
                 if (!child) continue;
                 await dfs(child, '/' + normalizePath(`${currentPath}/${name}`).join("/"));
@@ -951,6 +1008,10 @@ export class VFS {
     }
 
     async exists(path: string): Promise<boolean> {
+        return this.transact('readonly', scope => scope.existsInTransaction(path));
+    }
+
+    private async existsInTransaction(path: string): Promise<boolean> {
         path = '/' + normalizePath(path).join("/");
 
         try {
@@ -965,18 +1026,38 @@ export class VFS {
     }
 
     async stat(path: string): Promise<Partial<GenericInode>> {
+        return this.transact('readonly', scope => scope.statInTransaction(path));
+    }
+
+    private async statInTransaction(path: string): Promise<Partial<GenericInode>> {
         path = '/' + normalizePath(path).join("/");
 
         const { inode } = await this.resolveExisting(path, 'stat');
         return {
+            id: inode.id,
             type: inode.type,
             size: inode.size,
             atime: inode.atime,
             mtime: inode.mtime,
             ctime: inode.ctime,
             btime: inode.btime,
-            links: inode.links
+            links: inode.links,
+            revision: inode.revision ?? 0,
+            migration: inode.migration
         }
+    }
+
+    async setTimestamps(path: string, timestamps: InodeTimestamps, expectedInodeId: number, migration?: { owner: string; guards?: readonly FileVersionGuard[] }) {
+        return this.transact('readwrite', async scope => {
+            scope.assertWritable("setTimestamps", path);
+            await scope.checkVersions(migration?.guards);
+            const { inode } = await scope.resolveExisting(path, "setTimestamps");
+            if (inode.id !== expectedInodeId) throwVFSError(ErrorCodes.RESOURCE_BUSY, "setTimestamps", path);
+            if (migration && (inode.migration?.owner !== migration.owner || !inode.migration.pristine)) return false;
+            applyTimestamps(inode, timestamps);
+            await scope.saveInode(inode, migration?.owner);
+            return true;
+        });
     }
 
     addEventListener(event: string, listener: (event: any) => void) {
@@ -1049,9 +1130,18 @@ export class FS {
         return formatVolumePath(this.volumeId, this.cwd);
     }
 
-    async write(path: string, data: Uint8Array) {
+    private internalGuards(guards?: readonly FileVersionGuard[]) {
+        return guards?.map(guard => ({ ...guard, path: this.resolveInternal(guard.path) }));
+    }
+
+    async write(path: string, data: Uint8Array, guards?: readonly FileVersionGuard[]) {
         const absolutePath = this.resolveInternal(path);
-        return this.withVolumePath(() => this.vfs.write(absolutePath, data));
+        return this.withVolumePath(() => this.vfs.write(absolutePath, data, this.internalGuards(guards)));
+    }
+
+    async createFile(path: string, data: Uint8Array, timestamps?: InodeTimestamps, migration?: MigrationCreation) {
+        const absolutePath = this.resolveInternal(path);
+        return this.withVolumePath(() => this.vfs.createFile(absolutePath, data, timestamps, migration && { ...migration, guards: this.internalGuards(migration.guards) }));
     }
 
     async append(path: string, data: Uint8Array) {
@@ -1059,9 +1149,9 @@ export class FS {
         return this.withVolumePath(() => this.vfs.append(absolutePath, data));
     }
 
-    async read(path: string): Promise<Uint8Array> {
+    async read(path: string, options?: { noatime?: boolean }): Promise<Uint8Array> {
         const absolutePath = this.resolveInternal(path);
-        return this.withVolumePath(() => this.vfs.read(absolutePath));
+        return this.withVolumePath(() => this.vfs.read(absolutePath, options));
     }
 
     resolvePath(path: string, cwd: string = this.getcwd()): string {
@@ -1074,14 +1164,15 @@ export class FS {
         return this.withVolumePath(() => this.vfs.delete(absolutePath));
     }
 
-    async mkdir(path: string, options?: { recursive?: boolean }) {
+    async mkdir(path: string, options?: { recursive?: boolean; timestamps?: InodeTimestamps; migration?: MigrationCreation }) {
         const absolutePath = this.resolveInternal(path);
-        return this.withVolumePath(() => this.vfs.mkdir(absolutePath, options));
+        const migration = options?.migration;
+        return this.withVolumePath(() => this.vfs.mkdir(absolutePath, migration ? { ...options, migration: { ...migration, guards: this.internalGuards(migration.guards) } } : options));
     }
 
-    async ensureDirectory(path: string) {
+    async ensureDirectory(path: string, guards?: readonly FileVersionGuard[]) {
         const absolutePath = this.resolveInternal(path);
-        return this.withVolumePath(() => this.vfs.ensureDirectory(absolutePath));
+        return this.withVolumePath(() => this.vfs.ensureDirectory(absolutePath, this.internalGuards(guards)));
     }
 
     async rmdir(path: string, options?: { recursive?: boolean }) {
@@ -1107,6 +1198,11 @@ export class FS {
     async stat(path: string): Promise<Partial<GenericInode>> {
         const absolutePath = this.resolveInternal(path);
         return this.withVolumePath(() => this.vfs.stat(absolutePath));
+    }
+
+    async setTimestamps(path: string, timestamps: InodeTimestamps, expectedInodeId: number, migration?: { owner: string; guards?: readonly FileVersionGuard[] }) {
+        const absolutePath = this.resolveInternal(path);
+        return this.withVolumePath(() => this.vfs.setTimestamps(absolutePath, timestamps, expectedInodeId, migration && { ...migration, guards: this.internalGuards(migration.guards) }));
     }
 
     watch(path: string, listener: (event: { type: string; path: string }) => void) {

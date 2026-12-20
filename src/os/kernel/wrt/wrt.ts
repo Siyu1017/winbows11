@@ -342,8 +342,12 @@ class WRT extends EventEmitter {
             name: processOptions.name ?? path.basename(this.__filename),
             type: processOptions.type ?? this.type,
             ppid: processOptions.ppid ?? (parentProcess as any)?.pid ?? 0,
-            user: processOptions.user,
-            env: this.type === 'cli' ? { ...processOptions.shellEnv, ...processOptions.env } : processOptions.env,
+            user: processOptions.user ?? parentProcess?.user,
+            env: {
+                ...(processOptions.user ? undefined : parentProcess?.env),
+                ...(this.type === 'cli' ? processOptions.shellEnv : undefined),
+                ...processOptions.env
+            },
             isTTY: processOptions.isTTY ?? (this.type === 'cli' ? terminalTTY : undefined),
             stdin: processOptions.stdin,
             stdout: processOptions.stdout,
@@ -750,6 +754,8 @@ class WRT extends EventEmitter {
             const wrt = new WRT({
                 code,
                 __filename: file,
+                parentProcess: this.process,
+                processOptions: { user: this.process.user },
                 options: {
                     withConsoleWindow: false
                 }

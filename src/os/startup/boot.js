@@ -1,9 +1,9 @@
 import ModuleManager from "../moduleManager.js";
 import timer from "../runtime/timer.js";
 import { loading, viewport } from "../ui/viewport.js";
-import { initializeSystemFS } from "../fs/systemFs.ts";
+import { initializeSystemFS, isUsingMemorySystemFS } from "../fs/systemFs.ts";
 import { createFileURL } from "../fs/fileUrl.ts";
-import { hasLegacyFilesystem, migrateLegacyFilesystem, showMigrationUI } from "../fs/legacyMigration.ts";
+import { detectLegacyFilesystem, hasLegacyFilesystem, migrateLegacyFilesystem, showMigrationUI } from "../fs/legacyMigration.ts";
 import main from "../kernel/kernel.js";
 import Logger, { WinbowsDebugLog } from "../runtime/logger.js";
 import { setDiagnosticState } from "../runtime/debugLog.js";
@@ -20,6 +20,9 @@ import { getJsonFromURL } from "../../shared/utils.ts";
 import SystemInformation from "../runtime/systemInformation.ts";
 import options from "../runtime/systemOptions.ts";
 import i18n, { initializeLocalization } from "../i18n/i18n.ts";
+import { getCurrentUser, initializeUserProfile } from "../users/userProfile.ts";
+import { runProfileMigrations, withProfileMigrationLock } from "../users/profileMigration.ts";
+import { finishVerifiedLegacyImport } from "../users/profileMigrationStorage.ts";
 
 const STARTUP_PACKAGES = ['Microhard.Winbows.Edge', 'Microhard.Winbows.Info'];
 const logger = new Logger({ module: 'Boot' });
@@ -33,19 +36,47 @@ async function boot() {
         ModuleManager.register('viewport', viewport, 'original');
     });
 
-    const needsMigration = await bootStage('detect-legacy-storage', hasLegacyFilesystem);
+    const legacyStorage = await bootStage('detect-legacy-storage', detectLegacyFilesystem);
     const fs = await bootStage('mount-storage', initializeSystemFS);
+    let storageMigrationComplete = legacyStorage.status === 'absent';
 
-    if (needsMigration) {
+    if (legacyStorage.status === 'available') {
         await bootStage('migrate-legacy-storage', async () => {
-            await showMigrationUI(i18n, async update => {
-                await migrateLegacyFilesystem(fs, update);
-            });
+            await showMigrationUI(i18n, update => withProfileMigrationLock(async () => {
+                if (isUsingMemorySystemFS()) throw new Error('Persistent storage is required to migrate the previous filesystem safely.');
+                if (await hasLegacyFilesystem(true)) await migrateLegacyFilesystem(fs, update);
+                storageMigrationComplete = true;
+            }));
         })
     }
 
     ModuleManager.register("fs", fs, "original");
     timer.mark('File System');
+
+    const user = getCurrentUser();
+    await bootStage('migrate-user-profile', async () => {
+        if (!storageMigrationComplete) {
+            const status = { status: 'deferred', reason: legacyStorage.status === 'unavailable' ? 'legacy-storage-unavailable' : 'legacy-storage-migration-pending' };
+            setDiagnosticState('profileMigration', status);
+            WinbowsDebugLog.append({ module: 'UserProfile', level: 'warn', args: [status] });
+            return;
+        }
+        await finishVerifiedLegacyImport(fs);
+        let statusText;
+        await runProfileMigrations(fs, user, status => {
+            setDiagnosticState('profileMigration', status);
+            if (status.status === 'running' || status.status === 'verifying') {
+                const text = i18n.t(status.status === 'running' ? 'boot.profileMigration' : 'boot.profileVerification', status);
+                if (statusText) statusText.update(text);
+                else statusText = loading.text(text);
+            } else {
+                WinbowsDebugLog.append({ module: 'UserProfile', level: status.status === 'failed' ? 'error' : 'info', args: [status] });
+            }
+        });
+    });
+    timer.mark('Profile migrations');
+    await bootStage('initialize-user-profile', () => initializeUserProfile(fs, user));
+    timer.mark('User profile');
 
     try {
         const params = getJsonFromURL()

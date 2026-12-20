@@ -15,7 +15,7 @@ const setiLanguageByExtension = {
     'sql': 'sql', 'ts': 'typescript', 'vue': 'vue', 'xml': 'xml', 'yml': 'yaml', 'yaml': 'yaml'
 };
 
-const userDataPath = 'C:/User/AppData/Local/VisualStudioCode/';
+const userDataPath = process.knownFolders.LocalAppData + '/VisualStudioCode/';
 if (!await fs.exists(userDataPath)) {
     await fs.mkdir(userDataPath, { recursive: true });
 }

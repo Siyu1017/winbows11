@@ -9,7 +9,7 @@ import type { StdioTTY, UserContext } from "./process";
 
 export interface WRTLaunchOptions {
     argv?: string[];
-    env?: Record<string, string>;
+    env?: Record<string, string | undefined>;
     cwd?: string;
     shellCwd?: string;
     shellEnv?: Record<string, string>;

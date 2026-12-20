@@ -13,7 +13,7 @@ declare class ShellInstance extends EventEmitter {
     root: string;
 
     /**
-     * Current working directory ( without disk letter, e.g. /User/Documents/ )
+     * Current working directory (without disk letter)
      */
     pwd: string;
     env: { [key: string]: string; };

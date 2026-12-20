@@ -1,7 +1,8 @@
-import { Driver, RawData, DriverOptions, DriverState } from "./driver";
+import { Driver, RawData, DriverOptions, DriverState, StorageTransactionMode, StorageTransaction } from "./driver";
 
 export class MemoryDriver extends Driver {
     private _storage = new Map<string, RawData>();
+    private transactionQueue: Promise<void> = Promise.resolve();
     private _label: string = "Memory Driver";
     private _state: DriverState = DriverState.Uninitialized;
     private _capacity = {
@@ -56,9 +57,30 @@ export class MemoryDriver extends Driver {
         return this._storage.has(key);
     }
 
+    async isEmpty() {
+        if (this._state !== DriverState.Operational) throw new Error("The driver is not available");
+        return this._storage.size === 0;
+    }
+
     async clear() {
         if (this._state !== DriverState.Operational) throw new Error("The driver is not available");
         this._storage.clear();
+    }
+
+    transact<T>(mode: StorageTransactionMode, operation: (storage: StorageTransaction) => Promise<T>): Promise<T> {
+        // Memory volumes share a driver instance. Writes copy their bytes, so a
+        // shallow map snapshot is sufficient to roll back a transaction.
+        const result = this.transactionQueue.then(async () => {
+            const snapshot = mode === 'readwrite' ? new Map(this._storage) : undefined;
+            try {
+                return await operation(this);
+            } catch (error) {
+                if (snapshot) this._storage = snapshot;
+                throw error;
+            }
+        });
+        this.transactionQueue = result.then(() => undefined, () => undefined);
+        return result;
     }
 
     async getCapacity() {

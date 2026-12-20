@@ -1,4 +1,7 @@
 import { IDBFS } from "../shared/fs.js";
+import { initializeSystemFS } from "../os/fs/systemFs.ts";
+import pathUtils from "../os/fs/path.ts";
+import { resolveBundledProfilePath } from "../os/users/userProfile.ts";
 import i18n, { initializeLocalization } from "../os/i18n/i18n.ts";
 
 initializeLocalization();
@@ -37,6 +40,7 @@ installWindow.appendChild(installDetails);
 installDetails.appendChild(installDetailInstalleds);
 
 async function provisionFile(path) {
+    const profileTarget = resolveBundledProfilePath(path);
     function removeStringInRange(str, start, end) {
         return str.substring(0, start) + str.substring(end);
     }
@@ -50,7 +54,18 @@ async function provisionFile(path) {
             }
         }).then(async content => {
             var blob = content;
-            await fs.writeFile(path, blob);
+            if (profileTarget) {
+                const systemFS = await initializeSystemFS();
+                // Skip files already present in either storage format.
+                if (!fs.exists(profileTarget) && !fs.exists(profileTarget + '/') && !await systemFS.exists(profileTarget)) {
+                    await systemFS.mkdir(pathUtils.dirname(profileTarget), { recursive: true });
+                    if (!await systemFS.exists(profileTarget)) {
+                        await systemFS.writeFile(profileTarget, blob);
+                    }
+                }
+            } else {
+                await fs.writeFile(path, blob);
+            }
             downloadedSize += blob.size;
             return resolve();
         }).catch(async err => {
@@ -75,13 +90,6 @@ try {
         localStorage.removeItem('WINBOWS_SYSTEM_FV_VIEWERS');
         localStorage.removeItem('WINBOWS_SYSTEM_FV_DEFAULT_VIEWERS');
         localStorage.removeItem('WINBOWS_SYSTEM_FV_REGISTERED_VIEWERS');
-
-        // Remove Temp Files
-        try {
-            await fs.rm('%temp%');
-        } catch (err) {
-            console.error('Failed to remove temp files:', err);
-        }
 
         var startTime = Date.now();
 

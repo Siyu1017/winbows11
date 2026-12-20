@@ -1,8 +1,21 @@
 import timer from "../../runtime/timer.js";
 import { viewport } from "../../ui/viewport.js";
-import { createIcon } from "../../ui/icons/index.ts";
+import { createIcon } from "../../ui/icons/index";
 import ModuleManager from "../../moduleManager.js";
-import i18n from "../../i18n/i18n.ts";
+import i18n from "../../i18n/i18n";
+
+import type { ExplorerSystem, ExplorerWindowManager, OnLocaleChange } from "../types";
+
+type QuickSettingStatus = "enabled" | "disabled";
+interface QuickSetting {
+    status: QuickSettingStatus; name: string; icon: string;
+    change(status: QuickSettingStatus): void;
+    setStatus?(status: QuickSettingStatus): void;
+}
+interface QuickSettingSlider {
+    name: string; icon?: string; value: number; disabled: boolean;
+    change(state: { icon: HTMLDivElement; value: number }): void;
+}
 
 const volumeLevels = [
     { max: 0, icon: 'mute' },
@@ -11,9 +24,9 @@ const volumeLevels = [
     { max: 60, icon: 'volume2' },
 ];
 
-export function ControlPanel(taskbarControls, onLocaleChange) {
-    const WindowManager = ModuleManager.get('WindowManager');
-    const System = ModuleManager.get('System');
+export function ControlPanel(taskbarControls: HTMLDivElement, onLocaleChange: OnLocaleChange) {
+    const WindowManager = ModuleManager.get('WindowManager') as ExplorerWindowManager;
+    const System = ModuleManager.get('System') as ExplorerSystem;
     const downEvts = ["mousedown", "touchstart", "pointerdown"];
     const { screenElement } = viewport;
 
@@ -66,8 +79,8 @@ export function ControlPanel(taskbarControls, onLocaleChange) {
     controlPanelSummaryWifi.className = 'control-panel-summary-item wifi';
     controlPanelSummaryVolume.className = 'control-panel-summary-item volume';
     controlPanelSummaryBattery.className = 'control-panel-summary-item battery';
-    controlPanelSummaryWifi.append(createIcon('wifi', '1rem'));
-    controlPanelSummaryBattery.append(createIcon('band-battery6', '1rem'));
+    controlPanelSummaryWifi.append(createIcon('wifi', '1rem')!);
+    controlPanelSummaryBattery.append(createIcon('band-battery6', '1rem')!);
 
     controlPanelSummary.appendChild(controlPanelSummaryWifi);
     controlPanelSummary.appendChild(controlPanelSummaryVolume);
@@ -83,7 +96,7 @@ export function ControlPanel(taskbarControls, onLocaleChange) {
     controlSidebarSummaryTime.className = 'control-sidebar-summary-time';
     controlSidebarSummaryDate.className = 'control-sidebar-summary-date';
     controlSidebarSummaryNotify.className = 'control-sidebar-summary-notify';
-    controlSidebarSummaryNotify.append(createIcon('ringer', '.875rem'));
+    controlSidebarSummaryNotify.append(createIcon('ringer', '.875rem')!);
 
     controlSidebarSummary.appendChild(controlSidebarSummaryMain);
     controlSidebarSummaryMain.appendChild(controlSidebarSummaryTime);
@@ -107,7 +120,7 @@ export function ControlPanel(taskbarControls, onLocaleChange) {
     quickSettingContent.appendChild(quickSettingSliders);
     quickSettingGroup.appendChild(quickSettingFooter);
 
-    let quickSettingItems = [{
+    const quickSettingItems: QuickSetting[] = [{
         status: 'enabled',
         name: 'wifi',
         icon: 'wifi',
@@ -163,14 +176,14 @@ export function ControlPanel(taskbarControls, onLocaleChange) {
         }
     }];
 
-    let currentVolumeIcon;
-    const quickSettingSliderBars = [{
+    let currentVolumeIcon: string | undefined;
+    const quickSettingSliderBars: QuickSettingSlider[] = [{
         name: 'brightness',
         icon: 'brightness',
         value: 100,
         disabled: false,
         change: ({ value }) => {
-            brightnessOverlay.style.opacity = 0.9 * (100 - value) / 100;
+            brightnessOverlay.style.opacity = String(0.9 * (100 - value) / 100);
         }
     }, {
         name: 'volume',
@@ -180,30 +193,26 @@ export function ControlPanel(taskbarControls, onLocaleChange) {
             const name = volumeLevels.find(level => value <= level.max)?.icon ?? 'volume3';
             if (name === currentVolumeIcon) return;
             currentVolumeIcon = name;
-            icon.replaceChildren(createIcon(name, '1rem'));
-            controlPanelSummaryVolume.replaceChildren(createIcon(name, '1rem'));
+            icon.replaceChildren(createIcon(name, '1rem')!);
+            controlPanelSummaryVolume.replaceChildren(createIcon(name, '1rem')!);
         }
     }];
 
-    const quickSettingLabels = new Map();
+    const quickSettingLabels = new Map<string, HTMLElement>();
     quickSettingItems.forEach((item, i) => {
         const quickSettingBlock = document.createElement('div');
         const quickSettingButton = document.createElement('div');
         const quickSettingIcon = document.createElement('div');
         const quickSettingLabel = document.createElement('div');
-        let status = item.status == 'enabled' ? 'enabled' : 'disabled';
+        let status: QuickSettingStatus = item.status == 'enabled' ? 'enabled' : 'disabled';
         quickSettingBlock.className = 'control-panel-block';
         quickSettingButton.className = 'control-panel-block-button';
         quickSettingIcon.className = 'control-panel-block-icon';
         quickSettingLabel.className = 'control-panel-block-label';
         quickSettingIcon.classList.add(item.name);
-        quickSettingIcon.append(createIcon(item.icon, '1rem'));
+        quickSettingIcon.append(createIcon(item.icon, '1rem')!);
         quickSettingLabels.set(item.name, quickSettingLabel);
-        if (item.status == 'disabled') {
-            quickSettingBlock.disabled = true;
-        } else {
-            quickSettingButton.classList.add('active');
-        }
+        if (item.status === 'enabled') quickSettingButton.classList.add('active');
         quickSettingButton.addEventListener('click', () => {
             if (status == 'enabled') {
                 quickSettingButton.classList.remove('active');
@@ -227,7 +236,7 @@ export function ControlPanel(taskbarControls, onLocaleChange) {
         }
     })
     System.theme.onChange(theme => {
-        quickSettingItems.filter(item => item.name == 'dark-theme')[0].setStatus(theme == 'dark' ? 'enabled' : 'disabled')
+        quickSettingItems.find(item => item.name == 'dark-theme')?.setStatus?.(theme == 'dark' ? 'enabled' : 'disabled')
     })
     quickSettingSliderBars.forEach(item => {
         const box = document.createElement('div');
@@ -239,7 +248,7 @@ export function ControlPanel(taskbarControls, onLocaleChange) {
         icon.className = 'control-panel-slider-icon';
         icon.classList.add(item.name);
         if (item.icon) {
-            icon.append(createIcon(item.icon, '1rem'));
+            icon.append(createIcon(item.icon, '1rem')!);
         }
         slider.className = 'control-panel-slider-bar';
         if (disabled == true) {
@@ -249,9 +258,9 @@ export function ControlPanel(taskbarControls, onLocaleChange) {
 
         // Initialize
         slider.type = 'range';
-        slider.min = 0;
-        slider.max = 100;
-        slider.value = item.value;
+        slider.min = '0';
+        slider.max = '100';
+        slider.value = String(item.value);
         quickSettingLabels.set(item.name, slider);
         slider.style.setProperty('--track-color', `linear-gradient(90deg, var(--winbows-primary-color) ${slider.value}%, #888888 ${slider.value}%)`);
         item.change({ icon, value });
@@ -259,8 +268,8 @@ export function ControlPanel(taskbarControls, onLocaleChange) {
         // Input listener
         slider.addEventListener('input', (e) => {
             if (disabled == true) {
-                if (slider.value != value) {
-                    slider.value = value;
+                if (slider.valueAsNumber != value) {
+                    slider.value = String(value);
                 }
                 return;
             }
@@ -279,7 +288,7 @@ export function ControlPanel(taskbarControls, onLocaleChange) {
 
     downEvts.forEach(event => {
         window.addEventListener(event, (e) => {
-            if (controlPanelContainer.contains(e.target) || controlPanelSummary.contains(e.target)) return;
+            if (controlPanelContainer.contains(e.target as Node | null) || controlPanelSummary.contains(e.target as Node | null)) return;
             controlPanelContainer.classList.remove('active');
         })
     })
@@ -316,12 +325,12 @@ export function ControlPanel(taskbarControls, onLocaleChange) {
 
     downEvts.forEach(event => {
         window.addEventListener(event, (e) => {
-            if (controlSidebarContainer.contains(e.target) || controlSidebarSummary.contains(e.target)) return;
+            if (controlSidebarContainer.contains(e.target as Node | null) || controlSidebarSummary.contains(e.target as Node | null)) return;
             controlSidebarContainer.classList.remove('active');
         })
     })
 
-    let clockTimer;
+    let clockTimer: ReturnType<typeof setTimeout> | undefined;
     function updateClock() {
         clearTimeout(clockTimer);
         const now = new Date();
@@ -357,7 +366,7 @@ export function ControlPanel(taskbarControls, onLocaleChange) {
         const panelTrigger = controlPanelSummary.getBoundingClientRect();
         const sidebarTrigger = controlSidebarSummary.getBoundingClientRect();
 
-        for (const [container, trigger] of [[controlPanelContainer, panelTrigger], [controlSidebarContainer, sidebarTrigger]]) {
+        for (const [container, trigger] of [[controlPanelContainer, panelTrigger], [controlSidebarContainer, sidebarTrigger]] as const) {
             const center = (trigger.left + trigger.width / 2 - screen.left) * pixelsPerRenderedPixel - controlsOffset;
             container.style.setProperty('--control-trigger-center', `${center}px`);
         }
@@ -365,7 +374,7 @@ export function ControlPanel(taskbarControls, onLocaleChange) {
 
     const layoutObserver = new ResizeObserver(positionFloatingControls);
     layoutObserver.observe(screenElement);
-    layoutObserver.observe(taskbarControls.parentElement);
+    if (taskbarControls.parentElement) layoutObserver.observe(taskbarControls.parentElement);
     layoutObserver.observe(controlPanelSummary);
     layoutObserver.observe(controlSidebarSummary);
 

@@ -238,23 +238,61 @@ requestAnimationFrame(function loop() {
     requestAnimationFrame(loop);
 });
 
+function create1PercentLowFPSProvider(windowSize = 1000) {
+    const frames: { time: number; delta: number }[] = [];
+    let lastFrame = 0;
+
+    function tick(timestamp: number) {
+        if (lastFrame > 0) {
+            frames.push({
+                time: timestamp,
+                delta: timestamp - lastFrame
+            });
+        }
+
+        lastFrame = timestamp;
+        const cutoff = timestamp - windowSize;
+        while (frames.length && frames[0].time < cutoff) {
+            frames.shift();
+        }
+        requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
+
+    return () => {
+        if (frames.length < 2) return 0;
+        const sorted = frames.map(f => f.delta).sort((a, b) => a - b);
+        const index = Math.min(sorted.length - 1, Math.ceil(sorted.length * 0.99) - 1);
+        return ~~(1000 / sorted[index]);
+    };
+}
+
+const lowFPSProvider = create1PercentLowFPSProvider(5000);
+
 const performanceMonitor = document.createElement('div');
 const fpsMonitor = document.createElement('div');
+const lowFPSMonitor = document.createElement('div');
 const usedJSHeapSizeMonitor = document.createElement('div');
 const monitors = [];
 
 performanceMonitor.className = 'devtool-performance-monitor';
 fpsMonitor.className = 'devtool-performance-monitor-item';
+lowFPSMonitor.className = 'devtool-performance-monitor-item';
 usedJSHeapSizeMonitor.className = 'devtool-performance-monitor-item';
 
-performanceMonitor.appendChild(fpsMonitor);
+performanceMonitor.append(fpsMonitor, lowFPSMonitor, usedJSHeapSizeMonitor);
 
 monitors.push(createPerformanceMonitor(fpsMonitor, {
     title: 'FPS',
     dataProvider: () => fps,
 }));
 
-performanceMonitor.appendChild(usedJSHeapSizeMonitor);
+monitors.push(createPerformanceMonitor(lowFPSMonitor, {
+    title: '1% Low FPS',
+    color: [143, 157, 245],
+    dataProvider: lowFPSProvider,
+}));
+
 monitors.push(createPerformanceMonitor(usedJSHeapSizeMonitor, {
     title: `Used JS Heap Size${!("memory" in performance) ? ' (Unavailable)' : ''}`,
     unit: 'MB',

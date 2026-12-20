@@ -33,7 +33,7 @@ module.exports = function main(router) {
         })
 
         quickAccessItem.addEventListener('click', () => {
-            router.push(item.path);
+            router.push(process.knownFolders[item.folder]);
         })
 
         quickAccessItems.appendChild(quickAccessItem);

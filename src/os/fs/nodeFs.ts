@@ -1,9 +1,10 @@
 import { FS, VFSError } from './core/vfs';
+import type { InodeTimestamps, FileVersionGuard, MigrationCreation } from './core/types';
 
 type PathLike = string;
 type Encoding = string | null | undefined;
-type ReadFileBinaryOptions = "buffer" | null | undefined | { encoding?: "buffer" | null };
-type ReadFileTextOptions = string | { encoding: string };
+type ReadFileBinaryOptions = "buffer" | null | undefined | { encoding?: "buffer" | null; noatime?: boolean };
+type ReadFileTextOptions = string | { encoding: string; noatime?: boolean };
 type Callback<T> = (error: Error | null, value?: T) => void;
 type RmOptions = { recursive?: boolean; force?: boolean };
 type CpOptions = { recursive?: boolean; force?: boolean; errorOnExist?: boolean };
@@ -54,6 +55,7 @@ function encode(data: string | Uint8Array | ArrayBuffer | Blob, encoding: Encodi
 }
 
 export class Stats {
+    readonly ino: number;
     readonly type: 'file' | 'dir';
     readonly size: number;
     readonly atimeMs: number;
@@ -68,6 +70,7 @@ export class Stats {
     readonly nlink: number;
 
     constructor(private readonly entry: any) {
+        this.ino = entry.id;
         this.type = entry.type;
         this.size = entry.size ?? 0;
         this.atimeMs = entry.atime ?? 0;
@@ -83,6 +86,9 @@ export class Stats {
     }
 
     isFile() { return this.entry.type === 'file'; }
+    get revision(): number { return this.entry.revision ?? 0; }
+    get migrationOwner(): string | undefined { return this.entry.migration?.owner; }
+    get migrationPristine(): boolean { return this.entry.migration?.pristine === true; }
     isDirectory() { return this.entry.type === 'dir'; }
     isBlockDevice() { return false; }
     isCharacterDevice() { return false; }
@@ -189,10 +195,10 @@ export class NodeFS {
             options = undefined;
         }
 
-        return callbackify(async () => decode(await this.view.read(path), options), callback);
+        return callbackify(async () => decode(await this.view.read(path, typeof options === "object" && options ? options : undefined), options), callback);
     }
 
-    writeFile(path: PathLike, data: string | Uint8Array | ArrayBuffer | Blob, options?: Encoding | { encoding?: Encoding } | Callback<void>, callback?: Callback<void>) {
+    writeFile(path: PathLike, data: string | Uint8Array | ArrayBuffer | Blob, options?: Encoding | { encoding?: Encoding; expectedVersions?: readonly FileVersionGuard[] } | Callback<void>, callback?: Callback<void>) {
         if (typeof options === 'function') {
             callback = options;
             options = undefined;
@@ -200,12 +206,41 @@ export class NodeFS {
 
         return callbackify(async () => {
             const encoding = typeof options === 'object' ? options?.encoding : options;
-            await this.view.write(path, await encode(data, encoding));
+            const guards = typeof options === 'object' ? options?.expectedVersions : undefined;
+            await this.view.write(path, await encode(data, encoding), guards);
         }, callback);
     }
 
     write(path: PathLike, data: Uint8Array) {
         return this.view.write(path, data);
+    }
+
+    /** Internal exclusive creation with optional timestamps for data migration. */
+    createFile(path: PathLike, data: Uint8Array, timestamps?: InodeTimestamps, migration?: MigrationCreation) {
+        return this.view.createFile(path, data, timestamps, migration);
+    }
+
+    createDirectory(path: PathLike, timestamps: InodeTimestamps, migration?: MigrationCreation) {
+        return this.view.mkdir(path, { timestamps, migration });
+    }
+
+    setTimestamps(path: PathLike, timestamps: InodeTimestamps, expectedInodeId: number, migration?: { owner: string; guards?: readonly FileVersionGuard[] }) {
+        return this.view.setTimestamps(path, timestamps, expectedInodeId, migration);
+    }
+
+    /** Internal metadata-only snapshot, read within one transaction. */
+    async snapshotTree(path: PathLike) {
+        const entries = new Map<string, Stats>();
+        const directories = new Set<number>();
+        await this.view.walk(path, (filename, inode) => {
+            if (entries.has(filename)) throw new Error(`Invalid duplicate filesystem path: ${filename}`);
+            if (inode.type === 'dir') {
+                if (directories.has(inode.id)) throw new Error(`Invalid repeated directory inode: ${filename}`);
+                directories.add(inode.id);
+            }
+            entries.set(filename, new Stats(inode));
+        });
+        return entries;
     }
 
     appendFile(path: PathLike, data: string | Uint8Array | ArrayBuffer | Blob, options?: Encoding | { encoding?: Encoding } | Callback<void>, callback?: Callback<void>) {
@@ -266,7 +301,7 @@ export class NodeFS {
         }, callback);
     }
 
-    mkdir(path: PathLike, options?: { recursive?: boolean } | Callback<string | undefined>, callback?: Callback<string | undefined>) {
+    mkdir(path: PathLike, options?: { recursive?: boolean; expectedVersions?: readonly FileVersionGuard[] } | Callback<string | undefined>, callback?: Callback<string | undefined>) {
         if (typeof options === 'function') {
             callback = options;
             options = {};
@@ -276,7 +311,7 @@ export class NodeFS {
 
         return callbackify(async () => {
             if (resolvedOptions.recursive) {
-                await this.view.ensureDirectory(path);
+                await this.view.ensureDirectory(path, resolvedOptions.expectedVersions);
                 return this.view.resolvePath(path);
             }
 
@@ -357,7 +392,15 @@ export class NodeFS {
             const sourceStat = new Stats(await this.view.stat(source));
             if (sourceStat.isDirectory()) throw new VFSError('EISDIR', 'copyfile', source);
 
-            await this.view.write(destination, await this.view.read(source));
+            const data = await this.view.read(source);
+            if (resolvedFlags & this.constants.COPYFILE_EXCL) {
+                try {
+                    await this.view.createFile(destination, data);
+                } catch (error) {
+                    if (isVFSError(error, 'EEXIST')) throw new VFSError('EEXIST', 'copyfile', destination);
+                    throw error;
+                }
+            } else await this.view.write(destination, data);
         }, callback);
     }
 
@@ -377,7 +420,12 @@ export class NodeFS {
                 return;
             }
 
-            await this.copyFile(source, destination);
+            try {
+                await this.copyFile(source, destination, resolvedOptions.force ? 0 : this.constants.COPYFILE_EXCL);
+            } catch (error) {
+                if (resolvedOptions.force || !isVFSError(error, 'EEXIST')) throw error;
+                if (resolvedOptions.errorOnExist) throw new VFSError('EEXIST', 'cp', destination);
+            }
             return;
         }
 
@@ -387,7 +435,12 @@ export class NodeFS {
             const destinationStat = new Stats(await this.view.stat(destination));
             if (!destinationStat.isDirectory()) throw new VFSError('ENOTDIR', 'cp', destination);
         } else {
-            await this.view.mkdir(destination, { recursive: true });
+            try {
+                await this.view.mkdir(destination, { recursive: true });
+            } catch (error) {
+                if (!isVFSError(error, 'EEXIST')) throw error;
+                if (!(new Stats(await this.view.stat(destination))).isDirectory()) throw new VFSError('ENOTDIR', 'cp', destination);
+            }
         }
 
         for (const name of await this.view.readdir(source)) {
@@ -442,9 +495,18 @@ export class NodeFS {
         const exclusive = flags.includes('x');
         const truncate = flags.startsWith('w');
         const create = truncate || flags.startsWith('a');
+        if (exclusive) {
+            try {
+                await this.view.createFile(path, new Uint8Array());
+            } catch (error) {
+                if (isVFSError(error, 'EEXIST')) throw new VFSError('EEXIST', 'open', path);
+                throw error;
+            }
+            return new FileHandle(this, path, flags);
+        }
+
         const exists = await this.pathExistsStrict(path);
 
-        if (exclusive && exists) throw new VFSError('EEXIST', 'open', path);
         if (!create && !exists) throw new VFSError('ENOENT', 'open', path);
 
         if (exists) {
@@ -453,7 +515,7 @@ export class NodeFS {
         }
 
         if (truncate) await this.view.write(path, new Uint8Array());
-        else if (create && !exists) await this.view.write(path, new Uint8Array());
+        else if (create) await this.view.append(path, new Uint8Array());
 
         return new FileHandle(this, path, flags);
     }

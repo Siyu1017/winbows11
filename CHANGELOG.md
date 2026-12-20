@@ -4,23 +4,42 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+### Added
+
+- Added centralized user account and Known Folder APIs for the system and WRT processes, with stable account IDs, configurable profile directories, and separate login and display names
+- Added versioned startup migration from `C:/User` to the configured profile, with resumable checkpoints, persistent conflict mappings, metadata preservation where possible, and verified completion records. Original legacy data is retained
+- Added a 1% Low FPS metric to the Developer Tools Performance Monitor based on a rolling five-second frame-time window
+- Added persistent IndexedDB and User Profile regression coverage for multi-instance concurrency, interrupted operations, conflict recovery, schema compatibility, and migration consistency
+
 ### Changed
 
 - Replaced the external Developer Tools submodule with a local TypeScript component library containing Winbows Console and Object Inspector. Developer Tools, WRT console windows, and the Debug Log Parser now share the bundled Console component
 - Migrated the Developer Tools entry point and panels to TypeScript and added type declarations for WRT tasks and hardware manager events
 - Enabled WRT console output by default in both development and production builds
 - Standardized the taskbar style Beta badge across display languages
+- Migrated the Explorer shell, desktop, and taskbar to TypeScript with shared types
+- Changed the default Admin profile directory to `C:/Users/Admin` and resolved user-specific paths through Known Folders across the desktop, File Explorer, bundled apps, installer, and SDK examples
+- Updated the lock screen, Start menu, and Settings to display account information from the current user profile
+- Moved system localization dictionaries into the source tree for bundled kernel and installer localization
+- Consolidated automated verification scripts under `tests/scripts/` and documented the repository test placement convention
 
 ### Improved
 
 - Updated Winbows Console to 1.5.0 with virtualized log and object rendering, lazy object inspection, and reduced DOM and layout work when displaying large logs and object graphs
 - Localized Network panel column headings, pending duration labels, and duration units in English and Traditional Chinese
 - Preloaded desktop item icons before displaying them and added debug log warnings for invalid icons. Kernel build and version information is now logged at the info level
+- Made VFS operations transactional across IndexedDB connections, with atomic inode allocation, directory updates, file content and metadata persistence, and rollback of interrupted mutations
+- Hardened user profile migration with source and destination revision checks at completion, durable destination ownership, safe timestamp recovery, and legacy import receipts that reopen migrations when additional source data arrives
+- Updated legacy filesystem conversion to verify and preserve conflicting files throughout the volume, archive the source store after verification, and invalidate legacy caches after confirmed archival
 
 ### Fixed
 
 - Fixed Console rendering when it becomes visible or is resized, preserved scroll position and nested log groups during updates, and corrected error stack traces and object format specifiers
 - Fixed the Network panel failing to update the first recorded request when its response arrives
+- Fixed exclusive file creation, exclusive open, and no-overwrite copy operations allowing concurrent writers to replace existing data
+- Fixed migration recovery handling of unsupported schemas, invalid completion records, unsafe paths, and backward clock adjustments
+- Fixed WRT child processes, Shell programs, and application windows losing their parent account or environment context
+- Fixed bundled profile resource installation targeting the legacy directory and replacing existing profile files
 
 ## v1.2.0-beta.1 (2026-12-18)
 

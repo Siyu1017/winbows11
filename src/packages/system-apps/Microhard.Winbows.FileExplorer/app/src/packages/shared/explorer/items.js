@@ -71,9 +71,9 @@ async function runAsApplication(filePath) {
     if (path.extname(filePath) === '.wrt') {
         return System.shell.execCommand(`"${filePath}"`);
     }
-    const tmp = `C:/User/tmp/${crypto.randomUUID()}.wrt`;
+    const tmp = path.join(process.knownFolders.Temp, `${crypto.randomUUID()}.wrt`);
     const file = await fs.readFile(filePath, 'utf-8');
-    await fs.ensureDirectory('C:/User/tmp');
+    await fs.mkdir(process.knownFolders.Temp, { recursive: true });
     await fs.writeFile(tmp, file);
     await System.shell.execCommand(`"${tmp}"`);
     setTimeout(() => fs.rm(tmp), 1000);

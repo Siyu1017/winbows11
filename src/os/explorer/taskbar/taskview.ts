@@ -1,12 +1,16 @@
-import { safeEscape } from "../../../shared/utils.ts";
+import { safeEscape } from "../../../shared/utils";
 import { viewport } from "../../ui/viewport.js";
 import ModuleManager from "../../moduleManager.js";
-import { desktopEl } from "../desktop/init.js";
+import { desktopEl } from "../desktop/init";
+
+import type { ExplorerWindowManager, SystemIcon } from "../types";
+import type createIconManager from "./iconManager";
+import type { BrowserWindow } from "../../system/WApplication/browserWindow.js";
 
 const controlbarHeight = 32;
 const taskbarHeight = 48;
 
-function computeTaskLayout(containerWidth, containerHeight, windows) {
+function computeTaskLayout(containerWidth: number, containerHeight: number, windows: BrowserWindow[]) {
     if (!windows.length) return [];
 
     const gap = 16;
@@ -33,7 +37,7 @@ function computeTaskLayout(containerWidth, containerHeight, windows) {
     const rowHeight = previewHeight + controlbarHeight;
     const layoutHeight = rowWindows.length * rowHeight + gap * (rowWindows.length - 1);
     let y = Math.max(verticalPadding, (containerHeight - layoutHeight) / 2);
-    const layouts = [];
+    const layouts: { x: number; y: number; w: number; h: number }[] = [];
 
     rowWindows.forEach(row => {
         const rowWidth = row.reduce((sum, win) => (
@@ -53,15 +57,15 @@ function computeTaskLayout(containerWidth, containerHeight, windows) {
     return layouts;
 }
 
-export default function Taskview(icon) {
+export default function Taskview(icon: SystemIcon) {
     const downEvts = ["mousedown", "touchstart", "pointerdown"];
-    const windowManager = ModuleManager.get('WindowManager');
+    const windowManager = ModuleManager.get('WindowManager') as ExplorerWindowManager;
     const taskviewContainer = document.createElement('div');
     taskviewContainer.className = 'taskview-container';
     viewport.appWrapper.appendChild(taskviewContainer);
 
     let show = false;
-    let masks = [];
+    const masks: HTMLDivElement[] = [];
 
     function open() {
         show = true;
@@ -102,13 +106,13 @@ export default function Taskview(icon) {
             maskControlbarInfoTitle.innerHTML = safeEscape(win.title);
             maskControlbarInfoIcon.style.backgroundImage = `url(${win.iconUrl})`;
             mask.addEventListener('click', (e) => {
-                const IconManager = ModuleManager.get('IconManager');
-                const icon = IconManager.getIconByWinID(win.id);
+                const iconManager = ModuleManager.get('IconManager') as Awaited<ReturnType<typeof createIconManager>>;
+                const icon = iconManager.getIconByWinID(win.id);
                 icon?.show?.(win.id);
             })
             maskControlbarClose.addEventListener('click', (e) => {
-                const IconManager = ModuleManager.get('IconManager');
-                IconManager.getIconByWinID(win.id)?.close(win.id);
+                const iconManager = ModuleManager.get('IconManager') as Awaited<ReturnType<typeof createIconManager>>;
+                iconManager.getIconByWinID(win.id)?.close(win.id);
             })
 
             mask.appendChild(maskControlbar);
@@ -153,8 +157,7 @@ export default function Taskview(icon) {
         const mainWindows = windows.filter(w => w.type !== 'sub-window');
         const subWindows = windows.filter(w => w.type === 'sub-window');
         while (masks.length) {
-            const mask = masks.shift();
-            mask.remove();
+            masks.shift()?.remove();
         }
         mainWindows.forEach((win, i) => {
             win.browserWindow.window.style.borderRadius = win.originalSnapSide ? '0px' : 'revert-layer';
@@ -188,7 +191,7 @@ export default function Taskview(icon) {
     });
 
     viewport.root.addEventListener('click', (e) => {
-        if (icon.iconEl.contains(e.target)) return;
+        if (icon.iconEl.contains(e.target as Node | null)) return;
 
         icon.close(null, true);
     })

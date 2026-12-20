@@ -8,12 +8,12 @@ const sidebarGroups = [
         ['location.gallery', 'pages://gallery', 'gallery.ico']
     ],
     [
-        ['location.desktop', 'C:/User/Desktop', 'desktop.ico'],
-        ['location.downloads', 'C:/User/Downloads', 'downloads.ico'],
-        ['location.documents', 'C:/User/Documents', 'documents.ico'],
-        ['location.pictures', 'C:/User/Pictures', 'pictures.ico'],
-        ['location.music', 'C:/User/Music', 'music.ico'],
-        ['location.videos', 'C:/User/Videos', 'videos.ico']
+        ['location.desktop', process.knownFolders.Desktop, 'desktop.ico'],
+        ['location.downloads', process.knownFolders.Downloads, 'downloads.ico'],
+        ['location.documents', process.knownFolders.Documents, 'documents.ico'],
+        ['location.pictures', process.knownFolders.Pictures, 'pictures.ico'],
+        ['location.music', process.knownFolders.Music, 'music.ico'],
+        ['location.videos', process.knownFolders.Videos, 'videos.ico']
     ],
     [
         ['location.thisPC', thisPC, 'monitor.ico'],

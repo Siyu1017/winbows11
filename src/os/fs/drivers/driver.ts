@@ -1,4 +1,15 @@
 export type RawData = Uint8Array;
+export type StorageTransactionMode = 'readonly' | 'readwrite';
+
+/** All requests on this view belong to the same storage transaction. */
+export interface StorageTransaction {
+    read(key: string): Promise<RawData | null>;
+    write(key: string, data: RawData): Promise<void>;
+    delete(key: string): Promise<void>;
+    exists(key: string): Promise<boolean>;
+    isEmpty(): Promise<boolean>;
+    clear(): Promise<void>;
+}
 export type DriverOptions = {
     id: string;
     /** IndexedDB object store used by this volume. */
@@ -53,6 +64,9 @@ export abstract class Driver {
     abstract delete(key: string): Promise<void>;
     abstract exists(key: string): Promise<boolean>;
     abstract clear(): Promise<void>;
+
+    /** Resolve only after commit. The callback must await only transaction requests. */
+    abstract transact<T>(mode: StorageTransactionMode, operation: (storage: StorageTransaction) => Promise<T>): Promise<T>;
 
     getCapacity?(): Promise<{ used: number; total?: number }>;
     healthCheck?(): Promise<"ok" | "error">;

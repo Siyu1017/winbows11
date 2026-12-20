@@ -213,6 +213,9 @@ export class AnimationEngine {
         return profile;
     }
 
+    /**
+     * @param {{ from?: Partial<{ x: number, y: number, scaleX: number, scaleY: number, opacity: number }>, to?: Partial<{ x: number, y: number, scaleX: number, scaleY: number, opacity: number }>, profile?: string | { duration: number, easing: (t: number) => number } }} [options]
+     */
     animate({ from, to = {}, profile } = {}) {
         const nextProfile = profile ? this.resolveProfile(profile) : this.profile;
 

@@ -5,6 +5,8 @@ import stdio, { connectInput, connectOutput, type InputStream, type OutputStream
 import { processes, type ProcessSignal, type ProcessState } from "./ProcessManager";
 import { WinbowsDebugLog } from "../../runtime/debugLog.js";
 import { serializeLogValue } from "../../runtime/logSerialization.js";
+import { defaultUser, getCurrentUser, getKnownFolders, type UserAccount, type KnownFolders } from "../../users/userProfile";
+import { generateEnv } from "../../users/environment";
 
 function createNextTick() {
     const queue: Function[] = [];
@@ -26,76 +28,9 @@ function createNextTick() {
 }
 const fallbackNextTick = createNextTick();
 
-export const defaultUser: UserContext = {
-    username: 'Admin',
-    profile: 'C:/User'
-};
-
-export interface UserContext {
-    username: string;
-    profile: string;
-}
-
-export interface ProcessEnvironment {
-    // System
-    OS: string;
-    SystemDrive: string;
-    SystemRoot: string;
-    windir: string;
-
-    // User
-    USERNAME: string;
-    USERPROFILE: string;
-    HOMEDRIVE: string;
-    HOMEPATH: string;
-
-    // Application Data
-    APPDATA: string;
-    LOCALAPPDATA: string;
-
-    // Temporary Files
-    TEMP: string;
-    TMP: string;
-
-    // Executable Search
-    PATH: string;
-
-    // Executable Extensions
-    PATHEXT: string;
-}
-
-export function generateEnv(user: UserContext): ProcessEnvironment {
-    const userProfile = user.profile;
-    const systemRoot = 'C:/Winbows';
-
-    return {
-        // System
-        OS: 'Winbows_NT',
-        SystemDrive: 'C:',
-        SystemRoot: systemRoot,
-        windir: systemRoot,
-
-        // User
-        USERNAME: user.username,
-        USERPROFILE: userProfile,
-        HOMEDRIVE: 'C:',
-        HOMEPATH: userProfile.slice(2),
-
-        // Application Data
-        APPDATA: `${userProfile}/AppData/Roaming`,
-        LOCALAPPDATA: `${userProfile}/AppData/Local`,
-
-        // Temporary Files
-        TEMP: `${userProfile}/AppData/Local/Temp`,
-        TMP: `${userProfile}/AppData/Local/Temp`,
-
-        // Executable Search
-        PATH: [`${systemRoot}/System32`, systemRoot,].join(';'),
-
-        // Executable Extensions
-        PATHEXT: ['.WRT', '.WBSF'].join(';'),
-    };
-}
+export { defaultUser, generateEnv };
+export type { ProcessEnvironment } from '../../users/environment';
+export type UserContext = Readonly<UserAccount>;
 
 export type StdioTTY = Partial<Record<'stdin' | 'stdout' | 'stderr', boolean>>;
 
@@ -170,7 +105,8 @@ class Process extends EventEmitter {
     readonly ppid: number;
     readonly startedAt: number = this[_startTime];
     readonly type: 'cli' | 'gui';
-    readonly user: UserContext;
+    readonly user: UserContext & { readonly profile: string };
+    readonly knownFolders: KnownFolders;
     name: string;
     report?: Object;
     stderr: OutputStream;
@@ -193,14 +129,15 @@ class Process extends EventEmitter {
     constructor(options: ProcessOptions = {}) {
         super();
 
-        const user = options.user ?? defaultUser;
+        const user = options.user ?? getCurrentUser();
+        this.knownFolders = getKnownFolders(user);
 
         this[_env] = { ...generateEnv(user), ...options.env };
 
         this.argv0 = options.argv0 ?? '~wrt';
         this.argv = [this.argv0];
         this.name = options.name ?? this.argv0;
-        this.user = user;
+        this.user = Object.freeze({ ...user, profile: this.knownFolders.UserProfile });
         this.ppid = options.ppid ?? 0;
         this.type = options.type ?? 'cli';
         this.env = new Proxy(this[_env], {

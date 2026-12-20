@@ -1,15 +1,21 @@
+import { getCurrentUser, getKnownFolders } from "../os/users/userProfile.ts";
+import { generateEnv } from "../os/users/environment.ts";
+
 const debugMode = false;
-const defaultEnv = {
-    APPDATA: 'C:/User/AppData/Roaming',
-    LOCALAPPDATA: 'C:/User/AppData/Local',
-    PROGRAMFILES: 'C:/Program Files',
-    SYSTEMDRIVE: 'C:',
-    SYSTEMROOT: 'C:/Winbows',
-    TEMP: 'C:/User/AppData/Local/Temp',
-    TMP: 'C:/User/AppData/Local/Temp',
-    USERPROFILE: 'C:/User',
-    WINDIR: 'C:/Winbows',
-};
+function getDefaultEnv() {
+    const env = generateEnv(getCurrentUser());
+    return {
+        APPDATA: env.APPDATA,
+        LOCALAPPDATA: env.LOCALAPPDATA,
+        PROGRAMFILES: 'C:/Program Files',
+        SYSTEMDRIVE: env.SystemDrive,
+        SYSTEMROOT: env.SystemRoot,
+        TEMP: env.TEMP,
+        TMP: env.TMP,
+        USERPROFILE: env.USERPROFILE,
+        WINDIR: env.windir
+    };
+}
 
 // --------------------------- Utils --------------------------- //
 function getStackTrace() {
@@ -153,7 +159,7 @@ const fsUtils = {
     },
     resolveEnvPath(path) {
         return path.replace(/^%([^%]+)%[\\/]?/, (_, key) => {
-            const value = defaultEnv[key.toUpperCase()];
+            const value = getDefaultEnv()[key.toUpperCase()];
             return value ? value + '/' : `%${key}%/`;
         });
     }
@@ -291,20 +297,45 @@ let blobURLCaches = {};
 var version = 1;
 var isInitializing = false;
 var repairing = false;
-var now = Date.now();
-var fileTables = {
-    'C': {
-        '/': {
-            type: types.dir,
-            changeTime: now,
-            createdTime: now,
-            lastModifiedTime: now,
-            length: 0,
-            id: null,
-            mimeType: null
+function createEmptyFileTables() {
+    const now = Date.now();
+    return {
+        'C': {
+            '/': {
+                type: types.dir,
+                changeTime: now,
+                createdTime: now,
+                lastModifiedTime: now,
+                length: 0,
+                id: null,
+                mimeType: null
+            }
         }
-    }
-};
+    };
+}
+
+var fileTables = createEmptyFileTables();
+
+/** Reset only the obsolete legacy index after its database has been removed or recreated empty. */
+function resetLegacyFileTables() {
+    for (const disk of allowedDiskName) localStorage.removeItem(localStoragePrefix + disk + ':');
+    fileTables = createEmptyFileTables();
+}
+// The current storage converter retires the old object store in an exclusive
+// upgrade. Only invalidate indexes whose persisted cache was actually removed.
+function invalidateRetiredTable(key) {
+    if (!key?.startsWith(localStoragePrefix) || localStorage.getItem(key) !== null) return;
+    const disk = key.slice(localStoragePrefix.length, -1);
+    if (disk === 'C') fileTables.C = createEmptyFileTables().C;
+    else delete fileTables[disk];
+}
+window.addEventListener('winbows-legacy-cache-retired', event => {
+    for (const key of event.detail) invalidateRetiredTable(key);
+});
+let closedForVersionChange = false;
+window.addEventListener('storage', event => {
+    if (closedForVersionChange && event.newValue === null) invalidateRetiredTable(event.key);
+});
 var db;
 
 // Read from localStorage
@@ -519,6 +550,8 @@ async function init() {
         const request = indexedDB.open(dbName);
         request.onupgradeneeded = (event) => {
             print('Upgrading database to version', event.oldVersion, 'to', event.newVersion);
+            // A brand-new database cannot contain blobs referred to by an obsolete cached file table.
+            if (event.oldVersion === 0) resetLegacyFileTables();
             db = event.target.result;
             const store = db.createObjectStore(storeName, { keyPath: 'k' });
             store.createIndex('k', 'k', { unique: true });
@@ -527,8 +560,10 @@ async function init() {
             isInitializing = false;
 
             db = event.target.result;
-            db.onversionchange = function () {
-                db.close();
+            const connection = db;
+            connection.onversionchange = function () {
+                closedForVersionChange = true;
+                connection.close();
             };
             if (!event.target.result.objectStoreNames.contains(storeName)) {
                 await createStore();
@@ -561,6 +596,7 @@ async function init() {
                             localStorage.setItem(localStoragePrefix + disk + ':', JSON.stringify(fileTables[disk]));
                         } else if (!table && !localStorageFT) {
                             // File table doesn't exist in localStorage or idbfs
+                            if (closedForVersionChange && disk === 'C') fileTables.C = createEmptyFileTables().C;
                             localStorage.setItem(localStoragePrefix + disk + ':', JSON.stringify(fileTables[disk]));
                             await put(store, {
                                 k: key,
@@ -589,6 +625,7 @@ async function init() {
             for (const disk of Object.keys(fileTables)) {
                 await getOrSyncFileTable(disk);
             }
+            closedForVersionChange = false;
             resolve();
         };
         request.onerror = (event) => {
@@ -1110,7 +1147,7 @@ const IDBFS = function (caller = "<anonymous>", __dirname = "") {
         if (
             navigator.onLine != true                            // Offline
             || window.needsUpdate == false && window.modes.dev == false  // Installed
-            || fullPath.startsWith('C:/User/Desktop/')   // Desktop folder
+            || (fullPath.startsWith(getKnownFolders().Desktop + '/') || fullPath.startsWith('C:/User/Desktop/'))   // Desktop folder
         ) {
             return await readFile(fullPath);
         }
@@ -1173,7 +1210,7 @@ const IDBFS = function (caller = "<anonymous>", __dirname = "") {
         if (
             navigator.onLine != true                                     // Offline
             || window.needsUpdate == false && window.modes.dev == false  // Installed
-            || fullPath.startsWith('C:/User/Desktop/')                   // Desktop folder
+            || (fullPath.startsWith(getKnownFolders().Desktop + '/') || fullPath.startsWith('C:/User/Desktop/'))                   // Desktop folder
         ) {
             return await (await readFile(fullPath)).text();
         }
@@ -1242,4 +1279,4 @@ window.fsUtils = fsUtils;
 Object.freeze(window.IDBFS);
 Object.freeze(window.fsUtils);
 
-export { IDBFS, fsUtils };
+export { IDBFS, fsUtils, resetLegacyFileTables };

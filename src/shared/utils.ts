@@ -175,7 +175,7 @@ export function canvasClarifier(canvas: HTMLCanvasElement, ctx: CanvasRenderingC
     }
 }
 
-export function getImageTheme(img: HTMLCanvasElement | HTMLVideoElement | ImageBitmap | OffscreenCanvas): 'light' | 'dark' {
+export function getImageTheme(img: HTMLImageElement | HTMLCanvasElement | HTMLVideoElement | ImageBitmap | OffscreenCanvas): 'light' | 'dark' {
     const canvas = document.createElement('canvas');
     const ctx = canvas.getContext('2d');
 

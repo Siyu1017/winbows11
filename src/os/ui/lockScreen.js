@@ -1,3 +1,4 @@
+import { getCurrentUser } from "../users/userProfile.ts";
 import i18n from "../i18n/i18n.ts";
 
 const lockScreenContainer = document.createElement('div');
@@ -34,7 +35,7 @@ lockScreenSignin.appendChild(lockScreenSigninAvatar);
 lockScreenSignin.appendChild(lockScreenSigninUsername);
 lockScreenSignin.appendChild(lockScreenSigninButton);
 
-lockScreenSigninUsername.textContent = 'Admin';
+lockScreenSigninUsername.textContent = getCurrentUser().displayName;
 
 let init = true;
 let clockTimer;

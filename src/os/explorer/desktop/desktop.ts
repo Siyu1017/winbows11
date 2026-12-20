@@ -1,32 +1,65 @@
-import i18n from "../../i18n/i18n.ts";
-import { desktopEl, desktopItemsEl } from "./init.js";
-import * as utils from "../../../shared/utils.ts";
+import i18n from "../../i18n/i18n";
+import { desktopEl, desktopItemsEl } from "./init";
+import * as utils from "../../../shared/utils";
 import { fallbackImage } from "../../ui/fallbackImage.js";
-import { getSystemFS } from "../../fs/systemFs.ts";
-import { createFileURL } from "../../fs/fileUrl.ts";
-import fsUtils from "../../fs/path.ts";
+import { getSystemFS } from "../../fs/systemFs";
+import { createFileURL } from "../../fs/fileUrl";
+import fsUtils from "../../fs/path";
 import WinUI from "../../../lib/winui/winui.js";
 import ModuleManager from "../../moduleManager.js";
 import { viewport } from "../../ui/viewport.js";
-import DropHandler from "./dropHandler.js";
-import { Link } from "../../system/link/index.ts";
+import DropHandler from "./dropHandler";
+import { Link } from "../../system/link/index";
 import { WinbowsDebugLog } from "../../runtime/logger.js";
 
-const desktop = {
-    init
+import type { ExplorerContext, ExplorerSystem } from "../types";
+import type { ContextMenuItem } from "../../../lib/winui/contextMenu/contextMenu";
+import type { Dirent, Stats } from "../../fs/nodeFs";
+import backgroundImage from "./backgroundImage";
+
+type DesktopAction = () => void;
+type DesktopItemType = 'unknown' | 'shortcut' | 'file' | 'directory';
+interface DesktopItemData {
+    name: string;
+    type: DesktopItemType;
+    path: string;
+    file: Blob;
+    icon?: string;
+    action?: DesktopAction;
+    command?: string;
+}
+interface DesktopItem {
+    id: string;
+    item: HTMLDivElement;
+    getPath(): string;
+    getCommand(): string;
+    getAction(): DesktopAction;
+    update(data: DesktopItemData): void;
+    remove(): void;
+}
+interface SelectedItem {
+    path: string;
+    command: string;
+    action: DesktopAction;
+    remove(): void;
+}
+
+const desktop: { init(wrt: ExplorerContext): Promise<void>; update(force?: boolean, sort?: string): Promise<void> } = {
+    init,
+    async update() { }
 };
 
 export default desktop;
 
-async function init(wrt) {
+async function init(wrt: ExplorerContext) {
+    const desktopPath = wrt.process.knownFolders.Desktop;
     const fs = getSystemFS();
-    const System = ModuleManager.get('System');
-    const BrowserWindow = ModuleManager.get('BrowserWindow');
+    const System = ModuleManager.get('System') as ExplorerSystem;
 
     const imageExtnames = [".jpg", ".jpeg", ".png", ".gif", ".webp", ".svg", ".ico"];
     const executableExtnames = [".wrt", ".js"];
 
-    const dekstopState = {
+    const desktopState = {
         fileTransfers: 0,
         selection: {
             startX: 0,
@@ -41,7 +74,7 @@ async function init(wrt) {
 
     desktop.update = updateDesktop;
 
-    async function copyToClipboard(text) {
+    async function copyToClipboard(text: string) {
         try {
             await navigator.clipboard.writeText(text);
             return true;
@@ -51,10 +84,9 @@ async function init(wrt) {
         }
     }
 
-    var createdItems = [];
-    var originalContent = [];
+    let createdItems: DesktopItem[] = [];
+    let originalContent: string[] | Dirent[] = [];
     var updating = false;
-    var fileTransfer = 0;
 
     var startXInCanvas = 0;
     var startYInCanvas = 0;
@@ -64,7 +96,7 @@ async function init(wrt) {
     var pointerYInCanvas = 0;
     var pointerX = 0;
     var pointerY = 0;
-    var selected = [];
+    let selected: SelectedItem[] = [];
     var selecting = false;
     const canvas = document.createElement('canvas');
     const ctx = canvas.getContext('2d', {
@@ -86,18 +118,12 @@ async function init(wrt) {
     canvas.style.pointerEvents = 'none';
     desktopEl.appendChild(canvas);
 
-    function selectionStart(e) {
-        if (e.button == 2) {
+    function selectionStart(e: MouseEvent | TouchEvent) {
+        if (e instanceof MouseEvent && e.button == 2) {
             // Right click
             return;
         }
-        let pageX = e.pageX;
-        let pageY = e.pageY;
-        if (e.type.startsWith('touch')) {
-            const touch = e.touches[0] || e.changedTouches[0];
-            pageX = touch.pageX;
-            pageY = touch.pageY;
-        }
+        const { pageX, pageY } = "touches" in e ? e.touches[0] || e.changedTouches[0] : e;
         selecting = true;
 
         // For items
@@ -118,15 +144,9 @@ async function init(wrt) {
         })
     }
 
-    function selectionMove(e) {
+    function selectionMove(e: MouseEvent | TouchEvent) {
         if (selecting == false) return;
-        let pageX = e.pageX;
-        let pageY = e.pageY;
-        if (e.type.startsWith('touch')) {
-            var touch = e.touches[0] || e.changedTouches[0];
-            pageX = touch.pageX;
-            pageY = touch.pageY;
-        }
+        const { pageX, pageY } = "touches" in e ? e.touches[0] || e.changedTouches[0] : e;
         pointerX = pageX + desktopItemsEl.scrollLeft;
         pointerY = pageY;
         pointerXInCanvas = pageX;
@@ -190,7 +210,7 @@ async function init(wrt) {
         })
     }
 
-    function selectionEnd(e) {
+    function selectionEnd() {
         selecting = false;
         // utils.canvasClarifier(canvas, ctx);
         selection.style.width = '0px';
@@ -230,17 +250,17 @@ async function init(wrt) {
     }
 
     events.start.forEach(event => {
-        desktopEl.addEventListener(event, e => selectionStart(e))
+        desktopEl.addEventListener(event, e => { if (e instanceof MouseEvent || (typeof TouchEvent !== "undefined" && e instanceof TouchEvent)) selectionStart(e); })
     })
     events.move.forEach(event => {
-        window.addEventListener(event, e => selectionMove(e))
+        window.addEventListener(event, e => { if (e instanceof MouseEvent || (typeof TouchEvent !== "undefined" && e instanceof TouchEvent)) selectionMove(e); })
     })
     events.end.forEach(event => {
-        window.addEventListener(event, e => selectionEnd(e))
+        window.addEventListener(event, selectionEnd)
     })
     desktopItemsEl.addEventListener('scroll', render);
 
-    async function preloadImage(url) {
+    async function preloadImage(url: string) {
         if (!url) throw new Error(`Unable to load image: ${url}`);
         return new Promise((resolve, reject) => {
             const img = new Image();
@@ -250,26 +270,20 @@ async function init(wrt) {
         });
     }
 
-    function generateItem() {
+    function generateItem(): DesktopItem {
         const item = document.createElement('div');
         const itemIcon = document.createElement('div');
         const itemName = document.createElement('div');
-        let action = function () { };
+        let action: DesktopAction = () => { };
         let name = '';
         let icon = '';
         let file = new Blob([]);
         let command = '';
-        let type = 'unknown';
+        let type: DesktopItemType = 'unknown';
         let path = '';
         const id = [...Array(18)].map(() => Math.floor(Math.random() * 16).toString(16)).join('');
 
-        const properties = {
-            id, item,
-            action, name, icon, file, command, type, path,
-            setAction, setName, setIcon, setCommand, setFile, setType, setPath,
-            getPath, getCommand, getAction,
-            update, remove
-        };
+        const properties: DesktopItem = { id, item, getPath, getCommand, getAction, update, remove };
 
         item.className = 'desktop-item';
         itemIcon.className = 'desktop-item-icon';
@@ -281,10 +295,6 @@ async function init(wrt) {
 
         createdItems.push(properties);
 
-        function isFunction(functionToCheck) {
-            return functionToCheck && {}.toString.call(functionToCheck) === '[object Function]';
-        }
-
         function getPath() {
             return path;
         }
@@ -295,13 +305,13 @@ async function init(wrt) {
             return action;
         }
 
-        function setName(value) {
+        function setName(value: string) {
             if (name == value) return true;
             itemName.textContent = value;
             name = value;
             return false;
         }
-        async function setIcon(value) {
+        async function setIcon(value: string) {
             if (icon == value) return true;
             icon = value;
 
@@ -317,33 +327,33 @@ async function init(wrt) {
             }
             return false;
         }
-        function setAction(value) {
-            if (action == value || !isFunction(value)) return true;
+        function setAction(value: DesktopAction) {
+            if (action == value) return true;
             action = value;
             return false;
         }
-        function setCommand(value) {
+        function setCommand(value: string) {
             if (command == value) return true;
             command = value;
             return false;
         }
-        function setType(value) {
+        function setType(value: DesktopItemType) {
             if (type == value) return true;
             type = value;
             return false;
         }
-        function setPath(value) {
+        function setPath(value: string) {
             if (path == value) return true;
             path = value;
             return false;
         }
-        function setFile(value) {
-            if (path == value) return true;
+        function setFile(value: Blob) {
+            if (file == value) return true;
             file = value;
             return false;
         }
 
-        function update(item) {
+        function update(item: DesktopItemData) {
             itemIcon.style.removeProperty('--item-icon');
 
             const updateType = item.type;
@@ -354,13 +364,13 @@ async function init(wrt) {
             const updateAction = item.action;
             const updateCommand = item.command;
 
-            var sameName = setName(updateName);
-            var sameIcon = setIcon(updateIcon);
-            var sameAction = setAction(updateAction);
-            var sameType = setType(updateType);
-            var sameCommand = setCommand(updateCommand);
-            var samePath = setPath(updatePath);
-            var sameFile = setFile(updateFile);
+            setName(updateName);
+            if (updateIcon !== undefined) void setIcon(updateIcon);
+            setAction(updateAction ?? (() => {}));
+            setType(updateType);
+            setCommand(updateCommand ?? '');
+            setPath(updatePath);
+            setFile(updateFile);
 
             if (type == 'shortcut') {
                 createFileURL(fs, 'C:/Winbows/System32/icons/emblems/shortcut.ico').then(url => {
@@ -401,7 +411,7 @@ async function init(wrt) {
         })
 
         item.addEventListener('contextmenu', (e) => {
-            const items = [
+            const items: ContextMenuItem[] = [
                 {
                     className: "refresh",
                     icon: "refresh",
@@ -479,7 +489,7 @@ async function init(wrt) {
                         text: i18n.t('desktop.menu.openFileLocation'),
                         icon: 'folder-open',
                         action: () => {
-                            System.shell.execCommand('explorer --path=\"C:/User/Desktop\"').catch(e => {
+                            System.shell.execCommand(`explorer --path="${desktopPath}"`).catch(e => {
                                 console.error(e);
                             })
                         }
@@ -489,10 +499,9 @@ async function init(wrt) {
                     className: 'delete',
                     icon: "delete",
                     text: i18n.t('desktop.menu.delete'),
-                    action: () => {
-                        fs.rm(path, { recursive: true }).then(res => {
-                            desktop.update();
-                        });
+                    action: async () => {
+                        await fs.rm(path, { recursive: true });
+                        desktop.update();
                     }
                 })
             } else {
@@ -522,9 +531,8 @@ async function init(wrt) {
                         var temp = selected;
                         for (let i = 0; i < temp.length; i++) {
                             var item = temp[i];
-                            await fs.rm(item.path, { recursive: true }).then(res => {
-                                item.remove();
-                            });
+                            await fs.rm(item.path, { recursive: true });
+                            item.remove();
                         }
                         desktop.update();
                         selected = [];
@@ -546,7 +554,7 @@ async function init(wrt) {
                         icon: "photo",
                         text: i18n.t('desktop.menu.background'),
                         action: async () => {
-                            await window.setBackgroundImage(path);
+                            await backgroundImage.set(path);
                         }
                     })
                 } else if (executableExtnames.includes(extname)) {
@@ -607,13 +615,7 @@ async function init(wrt) {
             })
             e.preventDefault();
             e.stopPropagation();
-            let pageX = e.pageX;
-            let pageY = e.pageY;
-            if (e.type.startsWith('touch')) {
-                var touch = e.touches[0] || e.changedTouches[0];
-                pageX = touch.pageX;
-                pageY = touch.pageY;
-            }
+            const { pageX, pageY } = e;
             menu.container.style.setProperty('--contextmenu-bg', 'var(--winbows-taskbar-bg)');
             menu.container.style.setProperty('--contextmenu-backdrop-filter', 'saturate(3) blur(20px)');
             menu.open(pageX, pageY, 'left-top');
@@ -627,93 +629,67 @@ async function init(wrt) {
             }
             new Array("mousedown", "touchstart", "pointerdown").forEach(event => {
                 window.addEventListener(event, (e) => {
-                    if (menu.container.contains(e.target)) return;
+                    if (menu.container.contains(e.target as Node | null)) return;
                     menu.close();
                 })
             })
         }, false);
 
-        return;
+        return properties;
     }
 
     async function updateDesktop(force = true, sort = 'default') {
-        if (window.modes.debug == true) {
+        if ((window as Window & { modes?: { debug?: boolean } }).modes?.debug === true) {
             console.log('Updating Desktop', '\nForce : ' + force);
         }
-        fs.readdir('C:/User/Desktop').then(async items => {
-            if (items == originalContent && force == false || updating == true) return;
-            originalContent = items;
-            updating = true;
-            var results = [];
-            var count = Math.abs(items.length - createdItems.length);
-            if (createdItems.length < items.length) {
-                for (let i = 0; i < count; i++) {
-                    generateItem();
-                }
-            } else if (createdItems.length > items.length) {
-                for (let i = 0; i < count; i++) {
-                    if (createdItems[i]) {
-                        createdItems[i].remove();
-                    }
-                }
-            }
-            for (let i = 0; i < items.length; i++) {
-                const path = fsUtils.join('C:/User/Desktop', items[i]);
+        const entries = await fs.readdir(desktopPath);
+        if (!entries || updating) return;
+        const items = entries.filter((entry): entry is string => typeof entry === 'string');
+        if (!force && entries === originalContent) return;
+        originalContent = entries;
+        updating = true;
+        try {
+            const results: { stat: Stats; path: string; name: string; content: Blob }[] = [];
+            for (const item of items) {
+                const path = fsUtils.join(desktopPath, item);
                 const stat = await fs.stat(path);
-                results.push({
-                    stat,
-                    path,
-                    name: fsUtils.basename(path),
-                    content: stat.isFile() ? new Blob([await fs.readFile(path)]) : new Blob([])
-                });
+                if (!stat) continue;
+                results.push({ stat, path, name: fsUtils.basename(path),
+                    content: stat.isFile() ? new Blob([Uint8Array.from(await fs.readFile(path))]) : new Blob([]) });
             }
-            if (sort == 'name') {
-                // TODO
-            }
+            while (createdItems.length < results.length) generateItem();
+            while (createdItems.length > results.length) createdItems[createdItems.length - 1].remove();
             for (let i = 0; i < results.length; i++) {
-                ; await (async (i) => {
-                    const { stat, path, name, content } = results[i];
-                    const type = fsUtils.extname(path) == '.link' ? 'shortcut' : stat.isFile() ? 'file' : 'directory';
-                    let detail = {};
-                    try {
-                        if (type == 'directory') {
-                            detail = {
-                                name: name,
-                                command: `explorer --path=\"${path}\"`
-                            };
-                        } else if (type === 'shortcut' && await Link.isLink(path)) {
-                            detail = await Link.open(path);
-                            detail.icon = detail.icon?.path ? await createFileURL(fs, detail.icon.path).catch(() => fallbackImage) : fallbackImage;
-                        } else {
-                            detail = {
-                                name: name,
-                                action: () => {
-                                    var defaultViewer = System.fileViewers.getDefaultViewer(path);
-                                    if (defaultViewer != null) {
-                                        System.shell.execCommand(`"${defaultViewer.script}" --path=\"${path}\"`)//.start(`const FILE_PATH="${path}";`);
-                                    } else {
-                                        System.shell.execCommand(`C:/Winbows/SystemApps/Microhard.Winbows.FileExplorer/app/bin/FileViewerChooser.wrt --path="${path}"`)
-                                    }
-                                }
-                            };
-                        }
-                    } catch (e) { console.error(e) };
-                    detail.path = path;
-                    detail.type = type;
-                    detail.file = content;
-                    function update() {
-                        createdItems[i].update(detail);
-                        clearTimeout(update);
+                const { stat, path, name, content } = results[i];
+                const type = fsUtils.extname(path) === '.link' ? 'shortcut' : stat.isFile() ? 'file' : 'directory';
+                const detail: DesktopItemData = { name, type, path, file: content };
+                try {
+                    if (type === 'directory') {
+                        detail.command = `explorer --path="${path}"`;
+                    } else if (type === 'shortcut' && await Link.isLink(path)) {
+                        const link = await Link.open(path);
+                        detail.name = link.name ?? name;
+                        detail.command = link.command;
+                        detail.icon = link.icon?.path ? await createFileURL(fs, link.icon.path).catch(() => fallbackImage) : fallbackImage;
+                    } else {
+                        detail.action = () => {
+                            const defaultViewer = System.fileViewers.getDefaultViewer(path);
+                            if (defaultViewer != null) {
+                                System.shell.execCommand(`"${defaultViewer.script}" --path="${path}"`);
+                            } else {
+                                System.shell.execCommand(`C:/Winbows/SystemApps/Microhard.Winbows.FileExplorer/app/bin/FileViewerChooser.wrt --path="${path}"`);
+                            }
+                        };
                     }
-                    setTimeout(update, i);
-                    return;
-                })(i);
+                } catch (error) { console.error(error); }
+                setTimeout(() => createdItems[i]?.update(detail), i);
             }
+        } finally {
             updating = false;
-        })
+        }
     }
 
-    DropHandler({ wrt, fs, System, dekstopState, desktopMethods }, { dropZone: desktopEl });
+    DropHandler({ wrt, fs, System, desktopState, desktopMethods }, { dropZone: desktopEl });
 
     desktopEl.addEventListener('contextmenu', (e) => {
         const menu = WinUI.contextMenu([
@@ -739,13 +715,7 @@ async function init(wrt) {
             }
         ])
         e.preventDefault();
-        let pageX = e.pageX;
-        let pageY = e.pageY;
-        if (e.type.startsWith('touch')) {
-            var touch = e.touches[0] || e.changedTouches[0];
-            pageX = touch.pageX;
-            pageY = touch.pageY;
-        }
+        const { pageX, pageY } = e;
         menu.container.style.setProperty('--contextmenu-bg', 'var(--winbows-taskbar-bg)');
         menu.container.style.setProperty('--contextmenu-backdrop-filter', 'saturate(3) blur(20px)');
         menu.open(pageX, pageY, 'left-top');
@@ -759,7 +729,7 @@ async function init(wrt) {
         }
         new Array("mousedown", "touchstart", "pointerdown").forEach(event => {
             window.addEventListener(event, (e) => {
-                if (menu.container.contains(e.target)) return;
+                if (menu.container.contains(e.target as Node | null)) return;
                 menu.close();
             })
         })
@@ -767,28 +737,29 @@ async function init(wrt) {
 
     const branch = location.hostname === 'winbows11.vercel.app' ? 'main' : 'beta';
     const defaultShortcuts = [{
-        path: 'C:/User/Desktop/desktop.link',
+        path: fsUtils.join(desktopPath, 'desktop.link'),
         icon: 'C:/Winbows/SystemApps/Microhard.Winbows.FileExplorer/app/icons/desktop.ico',
         name: 'Desktop',
-        command: 'explorer --path=C:/User/Desktop'
+        command: `explorer --path="${desktopPath}"`
     }, {
-        path: 'C:/User/Desktop/github.link',
+        path: fsUtils.join(desktopPath, 'github.link'),
         icon: 'C:/Winbows/System32/icons/github.png',
         name: 'Github',
         command: `start "https://github.com/Siyu1017/winbows11/tree/${branch}" --new-window`
     }, {
-        path: 'C:/User/Desktop/store.link',
+        path: fsUtils.join(desktopPath, 'store.link'),
         icon: 'C:/Winbows/SystemApps/Microhard.Winbows.MicrohardStore/favicon.ico',
         name: 'Microhard Store',
         command: 'store'
     }, {
-        path: 'C:/User/Desktop/author.link',
+        path: fsUtils.join(desktopPath, 'author.link'),
         icon: 'C:/Winbows/System32/icons/author.ico',
         name: 'Siyu',
         command: 'start "https://siyu1017.github.io/" --new-window'
     }]
 
     for (const shortcut of defaultShortcuts) {
+        if (await fs.exists(shortcut.path)) continue;
         await Link.create(shortcut.path, {
             command: shortcut.command,
             name: shortcut.name,
@@ -812,11 +783,11 @@ async function init(wrt) {
         //     console.error('Failed to create shortcut', e);
         // }
     }
-    updateDesktop();
+    void updateDesktop().catch(console.error);
 
     let lastTime = Date.now();
-    fs.watch('C:/User/Desktop', () => {
-        if (fileTransfer !== 0) return;
+    fs.watch(desktopPath, () => {
+        if (desktopState.fileTransfers !== 0) return;
         setTimeout(() => {
             const now = Date.now();
             if (now - lastTime < 1000) return;
@@ -826,7 +797,7 @@ async function init(wrt) {
     });
 
     desktopItemsEl.addEventListener('wheel', function (event) {
-        const delta = event.deltaY || event.detail || event.wheelDelta;
+        const delta = event.deltaY || event.detail || (event as WheelEvent & { wheelDelta?: number }).wheelDelta || 0;
         if (delta < 0) {
             desktopItemsEl.scrollTo({
                 behavior: "smooth",

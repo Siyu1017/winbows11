@@ -1,18 +1,20 @@
-import backgroundImage from "./desktop/backgroundImage.js";
+import backgroundImage from "./desktop/backgroundImage";
 import ModuleManager from "../moduleManager.js";
-import { getSystemFS } from "../fs/systemFs.ts";
-import { createFileURL } from "../fs/fileUrl.ts";
-import Taskbar from "./taskbar/taskbar.js";
+import { getSystemFS } from "../fs/systemFs";
+import { createFileURL } from "../fs/fileUrl";
+import Taskbar from "./taskbar/taskbar";
 import { loading, viewport, winbowsIcon } from "../ui/viewport.js";
 import lockScreen from "../ui/lockScreen.js";
 import Logger, { WinbowsDebugLog } from "../runtime/logger.js";
-import { desktopEl } from "./desktop/init.js";
+import { desktopEl } from "./desktop/init";
 import timer from "../runtime/timer.js";
-import desktop from "./desktop/desktop.js";
-import { delay, getJsonFromURL, randomID } from "../../shared/utils.ts";
-import i18n from "../i18n/i18n.ts";
-import SystemInformation from "../runtime/systemInformation.ts";
-import { randomUUID } from "../../shared/crypto/random.ts";
+import desktop from "./desktop/desktop";
+import { delay, getJsonFromURL, randomID } from "../../shared/utils";
+import i18n from "../i18n/i18n";
+import SystemInformation from "../runtime/systemInformation";
+import { randomUUID } from "../../shared/crypto/random";
+import type { WRT, WRTConstructorOptions } from "../kernel/wrt/wrt";
+import type { ExplorerContext, ExplorerSystem, WApplicationContext } from "./types";
 // import Copilot from "./copilot/chat.js";
 
 export default async function init() {
@@ -23,20 +25,20 @@ export default async function init() {
     timer.group('Explorer');
 
     const fs = getSystemFS();
-    const WRT = ModuleManager.get('WRT');
-    const System = ModuleManager.get('System');
-    let explorerProcess;
-    let taskbar;
-    let markExplorerReady;
-    const explorerReady = new Promise(resolve => {
+    const WRT = ModuleManager.get('WRT') as new (options?: WRTConstructorOptions) => WRT;
+    const System = ModuleManager.get('System') as ExplorerSystem;
+    let explorerProcess: WRT;
+    type ExplorerTaskbar = Awaited<ReturnType<typeof Taskbar>>;
+    let markExplorerReady!: () => void;
+    const explorerReady = new Promise<void>(resolve => {
         markExplorerReady = resolve;
     });
     const Explorer = {
         backgroundImage,
-        taskbar: null,
-        FilePicker: function (wrt) {
+        taskbar: null as ExplorerTaskbar | null,
+        FilePicker: function (wrt: WRT) {
             const contextWrt = wrt;
-            const wrts = [];
+            const wrts: WRT[] = [];
             contextWrt.process.on('exit', () => {
                 wrts.forEach(wrt => {
                     wrt.kill();
@@ -49,7 +51,7 @@ export default async function init() {
             } = {}) {
                 if (!wrt.apis.WApplication) throw new Error('The WApplication API is not available in the current environment.');
 
-                const WApplication = contextWrt.apis.WApplication;
+                const WApplication = contextWrt.apis.WApplication as WApplicationContext;
                 const { BrowserWindow } = WApplication;
                 const id = 'system://explorer-file-picker/' + randomID(256);
                 const channel = System.processAPIs.IPC.listen(id);
@@ -73,8 +75,8 @@ export default async function init() {
                 });
                 win.load('C:/Winbows/SystemApps/Microhard.Winbows.FileExplorer/app/dist/FilePicker.js');
 
-                return new Promise((res, rej) => {
-                    channel.on('data', (e) => {
+                return new Promise<string[]>(res => {
+                    channel.on('data', (e: { data: { type: string; items: string[] } }) => {
                         const dt = e.data;
                         if (dt.type === 'cancel') {
                             res([]);
@@ -88,15 +90,15 @@ export default async function init() {
                 })
             }
         },
-        FileSaver: function () {
+        FileSaver: function (_wrt: WRT) {
             // ...
         },
-        start: null
+        start: null as ((ctx: ExplorerContext) => Promise<void>) | null
     }
     logger.info('Explorer APIs registered');
     ModuleManager.register('Explorer', Explorer, 'original');
     ModuleManager.update('WRT', class extends WRT {
-        constructor(options) {
+        constructor(options?: WRTConstructorOptions) {
             super(options);
 
             this.mountAPI({
@@ -108,7 +110,7 @@ export default async function init() {
                     },
                     FilePicker: Explorer.FilePicker(this),
                     FileSaver: Explorer.FileSaver(this),
-                    start: (...args) => Explorer.start(...args)
+                    start: (ctx: ExplorerContext) => Explorer.start?.(ctx)
                 }
             });
         }
@@ -120,17 +122,16 @@ export default async function init() {
 
     // The desktop shell now boots from Explorer's own WRT entry point.  This
     // keeps its task-list entry, shell, and cleanup lifecycle on one process.
-    Explorer.start = async (ctx) => {
+    Explorer.start = async (ctx: ExplorerContext) => {
         if (!ctx || ctx?.process?.env?.SECRET !== explorerSecret || started) return;
         started = true;
 
         loading.textWithProgress(i18n.t('boot.taskbar'), 64);
-        taskbar = await Taskbar(explorerProcess.process);
+        const taskbar = await Taskbar(explorerProcess.process);
         Explorer.taskbar = taskbar;
 
         loading.textWithProgress(i18n.t('boot.desktop'), 70);
         await desktop.init(ctx);
-        desktop.update();
         timer.mark('Desktop');
 
         // Copilot
@@ -184,19 +185,19 @@ export default async function init() {
             await taskbar.init();
 
             const WRT = ModuleManager.get('WRT');
-            const System = ModuleManager.get('System');
+            const System = ModuleManager.get('System') as ExplorerSystem;
 
             // Tests
             // new WRT({
             //     code: `console.log('WRT context (wrapped sequentially by the kernel and the System)', this)`
             // }).main();
             // new WRT({
-            //     code: await fs.readFile('C:/User/Documents/sdk-v1/examples/wrt-module-demo/app.wrt', 'utf-8'),
-            //     __filename: 'C:/User/Documents/sdk-v1/examples/wrt-module-demo/app.wrt'
+            //     code: await fs.readFile(explorerProcess.process.knownFolders.Documents + "/sdk-v1/examples/wrt-module-demo/app.wrt", 'utf-8'),
+            //     __filename: explorerProcess.process.knownFolders.Documents + "/sdk-v1/examples/wrt-module-demo/app.wrt"
             // }).main();
             // new WRT({
-            //     code: await fs.readFile('C:/User/Documents/sdk-v1/examples/wrt-shell-demo/app.wrt', 'utf-8'),
-            //     __filename: 'C:/User/Documents/sdk-v1/examples/wrt-shell-demo/app.wrt'
+            //     code: await fs.readFile(explorerProcess.process.knownFolders.Documents + "/sdk-v1/examples/wrt-shell-demo/app.wrt", 'utf-8'),
+            //     __filename: explorerProcess.process.knownFolders.Documents + "/sdk-v1/examples/wrt-shell-demo/app.wrt"
             // }).main();
 
             const shell = new System.ShellInstance(explorerProcess.process);
@@ -246,16 +247,16 @@ export default async function init() {
                 })
             }
 
-            // shell.execCommand('node C:/User/Documents/sdk-v1/examples/downloadfile.wrt');
-            // shell.execCommand('C:/User/Documents/sdk-v1/examples/downloadfile.wrt');
-            // shell.execCommand('C:/User/Documents/sdk-v1/examples/calculator.wrt');
-            // shell.execCommand('C:/User/Documents/sdk-v1/examples/copilot.wrt');
-            // shell.execCommand('C:/User/Documents/sdk-v1/examples/cheapwordle.wrt');
+            // shell.execCommand('node %USERPROFILE%/Documents/sdk-v1/examples/downloadfile.wrt');
+            // shell.execCommand('%USERPROFILE%/Documents/sdk-v1/examples/downloadfile.wrt');
+            // shell.execCommand('%USERPROFILE%/Documents/sdk-v1/examples/calculator.wrt');
+            // shell.execCommand('%USERPROFILE%/Documents/sdk-v1/examples/copilot.wrt');
+            // shell.execCommand('%USERPROFILE%/Documents/sdk-v1/examples/cheapwordle.wrt');
 
-            //await shell.execCommand('"C:/User/Documents/sdk-v1/examples/setup-beta-env.wrt"');
-            //shell.execCommand('explorer --path=C:/User/Documents/sdk-v1/examples/');
-            // shell.execCommand('"C:/User/Documents/sdk-v1/tests/shell.test.wrt"');
-            // shell.execCommand('"C:/User/Documents/sdk-v1/examples/bad-apple/script.wrt"');
+            //await shell.execCommand('"%USERPROFILE%/Documents/sdk-v1/examples/setup-beta-env.wrt"');
+            //shell.execCommand('explorer --path=%USERPROFILE%/Documents/sdk-v1/examples/');
+            // shell.execCommand('"%USERPROFILE%/Documents/sdk-v1/tests/shell.test.wrt"');
+            // shell.execCommand('"%USERPROFILE%/Documents/sdk-v1/examples/bad-apple/script.wrt"');
             //shell.execCommand('debuglog-parser');
 
 
@@ -276,16 +277,16 @@ export default async function init() {
         logger.info('Explorer initialized');
         timer.groupEnd();
 
-        return new Promise(res => {
+        return new Promise<void>(resolve => {
             setTimeout(() => {
-                res();
+                resolve();
                 markExplorerReady();
                 loading.hide();
             }, 500);
         })
     }
 
-    const ExplorerWRT = ModuleManager.get('WRT');
+    const ExplorerWRT = ModuleManager.get('WRT') as new (options?: WRTConstructorOptions) => WRT;
     explorerProcess = new ExplorerWRT({
         code: `//! $RTH={"type":"gui"}
 process.title = 'Explorer';

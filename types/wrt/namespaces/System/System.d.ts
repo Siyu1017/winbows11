@@ -15,6 +15,10 @@ interface CommandConfig {
 }
 
 declare namespace System {
+    /** The signed-in account and its configured profile directories. */
+    const user: WRTUserAccount;
+    const knownFolders: WRTKnownFolders;
+
     namespace language {
         const locale: string;
         const preference: string | null;

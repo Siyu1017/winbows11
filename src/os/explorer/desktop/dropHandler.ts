@@ -1,17 +1,33 @@
-import i18n from "../../i18n/i18n.ts";
-import { randomID } from "../../../shared/utils.ts";
-import fsUtils from "../../fs/path.ts";
+import i18n from "../../i18n/i18n";
+import { randomID } from "../../../shared/utils";
+import fsUtils from "../../fs/path";
 
-export default function DropHandler(ctx, parameters) {
-    const target = 'C:/User/Desktop/';
+import type { NodeFS } from "../../fs/nodeFs";
+import type { ExplorerContext, ExplorerSystem } from "../types";
+
+interface DropContext {
+    wrt: ExplorerContext;
+    fs: NodeFS;
+    System: ExplorerSystem;
+    desktopState: { fileTransfers: number };
+    desktopMethods: { update(): Promise<void> };
+}
+interface DroppedFile {
+    path: string;
+    file: File;
+}
+
+export default function DropHandler(ctx: DropContext, parameters: { dropZone: HTMLElement }) {
+    const target = ctx.wrt.process.knownFolders.Desktop + '/';
     const dropZone = parameters.dropZone;
-    const { wrt, fs, System, dekstopState, desktopMethods } = ctx;
+    const { wrt, fs, System, desktopState, desktopMethods } = ctx;
 
     let checked = false;
     let allowed = false;
 
-    function checkType(event) {
-        const items = event.dataTransfer.items;
+    function checkType(event: DragEvent) {
+        const items = event.dataTransfer?.items;
+        if (!items) return;
         let isFileOrFolder = false;
         allowed = false;
 
@@ -57,25 +73,28 @@ export default function DropHandler(ctx, parameters) {
         checked = false;
         dropZone.classList.remove('dragover');
 
-        if (allowed == false) return;
-        allowed == false;
+        if (!allowed || !e.dataTransfer) return;
+        allowed = false;
 
-        async function hashURL(url) {
+        async function hashURL(url: string) {
             return crypto.subtle.digest('SHA-256', new TextEncoder().encode(url)).then(buf =>
                 Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('')
             );
         }
 
         const items = e.dataTransfer.items;
-        const promises = [];
+        const promises: Promise<DroppedFile | DroppedFile[]>[] = [];
 
         for (const item of items) {
             const entry = item.webkitGetAsEntry?.();
             if (entry) {
                 promises.push(readEntryRecursively(entry, ''));
+            } else if (item.kind === 'file') {
+                const file = item.getAsFile();
+                if (file) promises.push(Promise.resolve({ path: '', file }));
             } else if (item.kind === 'string' && item.type === 'text/uri-list') {
                 // URL
-                promises.push(new Promise((resolve, reject) => {
+                promises.push(new Promise<DroppedFile>((resolve, reject) => {
                     item.getAsString(async url => {
                         try {
                             const res = await fetch(url);
@@ -116,21 +135,24 @@ export default function DropHandler(ctx, parameters) {
         const results = (await Promise.all(promises)).flat();
         const total = results.length;
 
-        async function readEntryRecursively(entry, path = '') {
-            return new Promise(async (resolve, reject) => {
-                if (entry.isFile) {
-                    entry.file(file => {
-                        resolve({ path: path, file });
-                    });
-                } else if (entry.isDirectory) {
-                    const reader = entry.createReader();
-                    reader.readEntries(async entries => {
-                        const promises = entries.map(e => readEntryRecursively(e, path + entry.name + '/'));
-                        const results = await Promise.all(promises);
-                        resolve(results.flat());
-                    });
+        async function readEntryRecursively(entry: FileSystemEntry, path = ''): Promise<DroppedFile[]> {
+            if (entry.isFile) {
+                const file = await new Promise<File>((resolve, reject) => {
+                    (entry as FileSystemFileEntry).file(resolve, reject);
+                });
+                return [{ path, file }];
+            }
+            if (!entry.isDirectory) return [];
+            const reader = (entry as FileSystemDirectoryEntry).createReader();
+            const files: DroppedFile[] = [];
+            let entries: FileSystemEntry[];
+            do {
+                entries = await new Promise<FileSystemEntry[]>((resolve, reject) => reader.readEntries(resolve, reject));
+                for (const child of entries) {
+                    files.push(...await readEntryRecursively(child, path + entry.name + '/'));
                 }
-            })
+            } while (entries.length > 0);
+            return files;
         }
 
         const WApplication = wrt.WApplication;
@@ -154,18 +176,23 @@ export default function DropHandler(ctx, parameters) {
                 pipe: id
             }
         });
-        await win.load('C:/Winbows/SystemApps/Microhard.Winbows.FileExplorer/app/dist/FileTransfer.js');
+        try {
+            await win.load('C:/Winbows/SystemApps/Microhard.Winbows.FileExplorer/app/dist/FileTransfer.js');
+        } catch (error) {
+            channel.close();
+            throw error;
+        }
 
         let state = {
             title: i18n.t('desktop.transfer.upload'),
             current: i18n.t('desktop.transfer.unknown'),
             processed: 0,
             total: total,
-            updateCurrent(current) {
+            updateCurrent(current: string) {
                 this.current = current;
                 this.update();
             },
-            updateProcessed(processed) {
+            updateProcessed(processed: number) {
                 this.processed = processed;
                 this.update();
             },
@@ -184,58 +211,36 @@ export default function DropHandler(ctx, parameters) {
 
         state.update();
 
-        async function handleFiles(files) {
-            dekstopState.fileTransfers++;
-            for (const file of files) {
-                await handleFile(file instanceof File ? file : file.file, file.path);
-            }
-            dekstopState.fileTransfers--;
-            win.close();
-            if (dekstopState.fileTransfers === 0) {
-                desktopMethods.update();
-            }
-        }
-
-        async function writeFile(path, blob, exist = 0) {
-            return new Promise(async function (resolve, reject) {
-                let pathToCheck = path;
-                const ext = fsUtils.extname(path);
-                if (exist != 0) {
-                    pathToCheck = `${path.substring(0, path.length - (ext.length + 1))} (${exist})${ext ? '.' + ext : ''}`;
+        async function handleFiles(files: DroppedFile[]) {
+            desktopState.fileTransfers++;
+            try {
+                for (const { file, path } of files) await handleFile(file, path);
+            } finally {
+                desktopState.fileTransfers--;
+                try {
+                    win.close();
+                } finally {
+                    channel.close();
+                    if (desktopState.fileTransfers === 0) await desktopMethods.update();
                 }
-                if (await fs.exists(pathToCheck) == false) {
-                    const dir = fsUtils.dirname(pathToCheck);
-                    if (await fs.exists(dir) == false) {
-                        await fs.mkdir(dir, { recursive: true })
-                    }
-                    await fs.writeFile(pathToCheck, blob).then(() => {
-                        resolve();
-                    })
-                } else {
-                    resolve(await writeFile(path, blob, exist + 1));
-                }
-            });
+            }
         }
 
-        function handleFile(file, path) {
-            return new Promise(function (resolve, reject) {
-                state.updateCurrent(file.name);
-
-                const filePath = (path || '') + file.name;
-                const reader = new FileReader();
-                reader.onload = async function (event) {
-                    const arrayBuffer = event.target.result;
-                    const blob = new Blob([arrayBuffer], { type: file.type });
-                    const fullPath = `${target}${filePath}`;
-                    writeFile(fullPath, blob).then(() => {
-                        state.updateProcessed(state.processed + 1);
-                        resolve();
-                    });
-                };
-                reader.readAsArrayBuffer(file);
-            });
+        async function writeFile(path: string, blob: Blob, exist = 0): Promise<void> {
+            const ext = fsUtils.extname(path);
+            const pathToCheck = exist === 0 ? path : `${path.slice(0, path.length - ext.length)} (${exist})${ext}`;
+            if (await fs.exists(pathToCheck)) return writeFile(path, blob, exist + 1);
+            const dir = fsUtils.dirname(pathToCheck);
+            if (!await fs.exists(dir)) await fs.mkdir(dir, { recursive: true });
+            await fs.writeFile(pathToCheck, blob);
         }
 
-        handleFiles(results);
+        async function handleFile(file: File, path: string) {
+            state.updateCurrent(file.name);
+            await writeFile(`${target}${path}${file.name}`, file);
+            state.updateProcessed(state.processed + 1);
+        }
+
+        await handleFiles(results);
     });
 }

@@ -843,6 +843,7 @@ export class BrowserWindow extends EventEmitter {
         this.windowContent.style.pointerEvents = 'none';
     }
 
+    /** @param {{ from?: Partial<{ x: number, y: number, scaleX: number, scaleY: number, opacity: number }>, to?: Partial<{ x: number, y: number, scaleX: number, scaleY: number, opacity: number }>, profile?: string }} options */
     animate = ({
         from,
         to = {},
