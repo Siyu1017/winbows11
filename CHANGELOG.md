@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+## v1.2.0-beta.2 (2026-12-20)
+
 ### Added
 
 - Added centralized user account and Known Folder APIs for the system and WRT processes, with stable account IDs, configurable profile directories, and separate login and display names
