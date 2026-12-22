@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+## v1.1.2 (2026-12-22)
+
 ### Fixed
 
 - Fixed system package signature verification failures caused by locale-dependent filename sorting. Signing payload version 2 is now required and uses deterministic UTF-16 code-unit ordering
