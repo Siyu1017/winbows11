@@ -1,27 +1,14 @@
 import type { PackageManager } from "../packages/packageManager";
 import type { PackageInstallProgress } from "../packages/types";
-import { isNewerRelease } from "../packages/packageVersion";
 import { isRequiredSystemPackage } from "../packages/requiredSystemPackages";
-import { SHA256_RE, PACKAGE_INDEX_SCHEMA_VERSION, STORE_PACKAGE_NAME } from "../../shared/packages/constants";
+import { PackageInstallationRecoveryError } from "../packages/installer";
+import { REQUIRED_SYSTEM_PACKAGE_NAMES } from "../../shared/packages/constants";
 import { PackageOperation } from "../packages/packageDiagnostics";
+import { fetchSystemPackageIndex } from "../packages/systemPackageCatalog";
 import { setDiagnosticState } from "../runtime/debugLog.js";
 
 const PROVISION_CONCURRENCY = 2;
 const PROGRESS_INTERVAL = 50;
-const INFO_PACKAGE_NAME = "Microhard.Winbows.Info";
-const INFO_UPDATE_DOWNLOAD_TIMEOUT = 10_000;
-
-interface SystemPackageIndexEntry {
-    name: string;
-    version: string;
-    url: string;
-    archiveSha256: string;
-}
-
-interface SystemPackageIndex {
-    schemaVersion: number;
-    packages: SystemPackageIndexEntry[];
-}
 
 export interface SystemPackageProvisionProgress {
     progress: number;
@@ -67,14 +54,28 @@ async function runConcurrent<T>(items: T[], concurrency: number, handler: (item:
         }
     };
 
-    await Promise.all(Array.from({ length: Math.min(concurrency, items.length) },() => worker()));
+    const results = await Promise.allSettled(Array.from({ length: Math.min(concurrency, items.length) },() => worker()));
+    const failure = results.find(result => result.status === "rejected" && result.reason instanceof PackageInstallationRecoveryError) ??
+        results.find(result => result.status === "rejected");
+    if (failure?.status === "rejected") throw failure.reason;
 }
 
-export async function provisionSystemPackages(
+const pendingProvisioning = new WeakMap<PackageManager, Promise<void>>();
+
+export function provisionSystemPackages(
     packageManager: PackageManager,
     onProgress?: SystemPackageProvisionProgressHandler,
     warn: (message: string, error: unknown) => void = console.warn
 ): Promise<void> {
+    const existing = pendingProvisioning.get(packageManager);
+    if (existing) return existing;
+    const pending = runProvisioning(packageManager, onProgress, warn).finally(() => pendingProvisioning.delete(packageManager));
+    pendingProvisioning.set(packageManager, pending);
+    return pending;
+}
+
+async function runProvisioning(packageManager: PackageManager, onProgress: SystemPackageProvisionProgressHandler | undefined,
+    warn: (message: string, error: unknown) => void): Promise<void> {
     const diagnostic = new PackageOperation("provision-system-packages", "network");
     setDiagnosticState("systemPackages", { status: "provisioning" });
     try {
@@ -92,39 +93,36 @@ async function provision(
     onProgress: SystemPackageProvisionProgressHandler | undefined,
     warn: (message: string, error: unknown) => void
 ): Promise<void> {
-    diagnostic.step("fetch-system-index");
-    const response = await fetch("/packages/system-packages.json", { cache: "no-store" });
-    diagnostic.record("response", { httpStatus: response.status });
-    if (!response.ok) {
-        throw new Error(`Failed to load system package index: ${response.status}`);
-    }
-
-    diagnostic.step("validate-system-index");
-    let index: SystemPackageIndex;
+    let packages;
     try {
-        index = await response.json();
+        packages = await fetchSystemPackageIndex(diagnostic);
     } catch (error) {
-        if (error instanceof SyntaxError) throw new Error("System package index contains invalid JSON");
-        throw error;
-    }
-    if (index?.schemaVersion !== PACKAGE_INDEX_SCHEMA_VERSION || !Array.isArray(index.packages)) {
-        throw new Error("Invalid system package index");
+        // A catalog fetch or authentication failure cannot authorize a replacement.
+        // The desktop can still start with a freshly verified essential package set.
+        try {
+            for (const name of REQUIRED_SYSTEM_PACKAGE_NAMES) await packageManager.requireTrustedSystemPackage(name, diagnostic.id);
+        } catch (verificationError) {
+            throw new AggregateError([error, verificationError], "Could not load the official catalog or verify all required system packages", { cause: error });
+        }
+        diagnostic.record("catalog-unavailable-retained-required-packages", { error });
+        warn("Could not load the official system catalog; retained the verified required packages.", error);
+        return;
     }
 
-    for (const [position, pkg] of index.packages.entries()) {
-        if (
-            !pkg || typeof pkg.name !== "string" ||
-            typeof pkg.version !== "string" ||
-            typeof pkg.url !== "string" ||
-            typeof pkg.archiveSha256 !== "string" ||
-            !SHA256_RE.test(pkg.archiveSha256)
-        ) {
-            throw new Error(`Invalid system package index entry at position ${position}`);
+    // Check existing receipts before any provisioning worker can replace data.
+    diagnostic.step("check-installed-signing-versions");
+    const blockedOptional = new Set<string>();
+    await runConcurrent(packages, PROVISION_CONCURRENCY, async pkg => {
+        try { await packageManager.assertInstalledPackageSigningVersion(pkg.name); }
+        catch (error) {
+            if (isRequiredSystemPackage(pkg.name)) throw error;
+            blockedOptional.add(pkg.name);
+            warn(`Optional package ${pkg.name} needs migration before it can be opened.`, error);
         }
-    }
+    });
 
     const progressMap = new Map<string, number>(
-        index.packages.map(pkg => [pkg.name, 0])
+        packages.map(pkg => [pkg.name, 0])
     );
 
     let lastProgressEmit = 0;
@@ -185,11 +183,15 @@ async function provision(
     };
 
     const removed = new Set(await packageManager.registry.listRemovedSystemPackages());
-    diagnostic.step("provision-index-packages", { total: index.packages.length, previouslyRemoved: removed.size });
+    diagnostic.step("provision-index-packages", { total: packages.length, previouslyRemoved: removed.size });
     emitProgress(true);
-    await runConcurrent(index.packages, PROVISION_CONCURRENCY, async pkg => {
+    await runConcurrent(packages, PROVISION_CONCURRENCY, async pkg => {
         const operation = new PackageOperation("provision", "installed", pkg.name, pkg.version, diagnostic.id);
-        await operation.run(async () => {
+        try { await operation.run(async () => {
+            if (blockedOptional.has(pkg.name)) {
+                setPackageProgress(pkg.name, 1, true);
+                return;
+            }
             if (removed.has(pkg.name) && !isRequiredSystemPackage(pkg.name)) {
                 operation.record("skipped-removed");
                 setPackageProgress(pkg.name, 1, true);
@@ -199,64 +201,50 @@ async function provision(
             operation.step("check-installed-state");
             const installed = await packageManager.get(pkg.name);
             operation.record("local-availability", { installed: Boolean(installed), installedVersion: installed?.version ?? null });
-            let needsInstall = !installed;
-            const release = { ...pkg, packageType: "system" as const };
-
             setPackageProgress(pkg.name, 0.05);
 
-            if (installed) {
-                operation.step("verify-local-package");
-                const verification = await packageManager.verify(pkg.name, operation.id);
-                setPackageProgress(pkg.name, 0.35);
-                if (
-                    !verification.valid ||
-                    !verification.receiptValid ||
-                    !verification.trusted ||
-                    verification.role !== "system" ||
-                    verification.packageType !== "system"
-                ) {
-                    needsInstall = true;
-                    operation.record("local-verification-rejected");
-                } else if (pkg.name === STORE_PACKAGE_NAME) {
-                    // Keep the Store itself compatible with the current system APIs.
-                    const reader = await packageManager.openSystemPackage(pkg.name);
-                    setPackageProgress(pkg.name, 0.65);
-                    needsInstall = isNewerRelease(release, reader.metadata.version, reader.metadata.archive.sha256);
-                    operation.record("checked-store-version", { updateRequired: needsInstall });
-                }
+            const verification = installed ? await packageManager.verify(pkg.name, operation.id) : null;
+            const trusted = verification?.valid && verification.receiptValid && verification.trusted &&
+                verification.role === "system" && verification.packageType === "system";
+            setPackageProgress(pkg.name, 0.35);
+            if (trusted && verification.version === pkg.version && verification.archiveSha256 === pkg.archiveSha256) {
+                operation.record("catalog-release-already-installed", { version: pkg.version });
+                setPackageProgress(pkg.name, 1, true);
+                return;
             }
-
-            if (needsInstall) {
-                operation.step("install-system-package");
-                const startProgress = progressMap.get(pkg.name) ?? 0;
-
+            if (installed && !trusted) operation.record("local-verification-rejected");
+            operation.step("install-system-package", { previousVerified: Boolean(trusted), version: pkg.version });
+            const startProgress = progressMap.get(pkg.name) ?? 0;
+            try {
                 await packageManager.install(pkg.url, event => {
                     const installProgress = getInstallProgress(event);
                     const progress = startProgress + (0.95 - startProgress) * installProgress;
-
                     setPackageProgress(pkg.name, progress);
-                }, release, operation.id);
+                }, pkg, operation.id);
+            } catch (error) {
+                // A failed recovery cannot be treated as a failed download or update.
+                if (error instanceof PackageInstallationRecoveryError || !trusted) throw error;
+                operation.record("system-package-replacement-failed", { error });
+                try {
+                    const retained = await packageManager.requireTrustedSystemPackage(pkg.name, operation.id);
+                    operation.record("retained-verified-system-package", { version: retained.version });
+                } catch (verificationError) {
+                    operation.record("retained-package-verification-failed", { error: verificationError });
+                    throw new AggregateError([error, verificationError], `Could not replace ${pkg.name} or verify its previous installation`, { cause: error });
+                }
+                warn(`Could not replace system package ${pkg.name}; retained its verified installation.`, error);
+                setPackageProgress(pkg.name, 1, true);
+                return;
             }
 
             operation.step("require-trusted-system-package");
             await packageManager.requireTrustedSystemPackage(pkg.name, operation.id);
-
-            if (pkg.name === INFO_PACKAGE_NAME && !needsInstall) {
-                operation.step("check-optional-info-update");
-                try {
-                    const reader = await packageManager.openSystemPackage(pkg.name);
-                    if (isNewerRelease(release, reader.metadata.version, reader.metadata.archive.sha256)) {
-                        const signal = AbortSignal.timeout(INFO_UPDATE_DOWNLOAD_TIMEOUT);
-                        await packageManager.update(pkg.url, undefined, release, signal, operation.id);
-                    }
-                } catch (error) {
-                    operation.record("optional-update-failed", { error });
-                    warn(`Could not update startup app: ${pkg.name}`, error);
-                }
-            }
-
             setPackageProgress(pkg.name, 1, true);
-        });
+        }); } catch (error) {
+            if (error instanceof PackageInstallationRecoveryError || isRequiredSystemPackage(pkg.name)) throw error;
+            warn(`Could not prepare optional system package: ${pkg.name}`, error);
+            setPackageProgress(pkg.name, 1, true);
+        }
     });
 
     emitProgress(true);

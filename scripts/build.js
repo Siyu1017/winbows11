@@ -4,15 +4,22 @@ import crypto from "node:crypto";
 import process from "node:process";
 import webpack from "webpack";
 import { fileURLToPath } from "node:url";
+import { bundleVSCodeWrtTypes } from "./generate-vscode-types.js";
+import { comparePackageStrings } from "../src/shared/packages/signing-payload.js";
+import { readCatalogIdentity } from "./packages/catalog-signing.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const rootDir = path.resolve(__dirname, "..");
-const publicDir = path.join(rootDir, "public");
+const outputIndex = process.argv.indexOf("--output-dir");
+const publicDir = outputIndex === -1 ? path.join(rootDir, "public") : path.resolve(process.argv[outputIndex + 1] ?? "");
+const stagingDir = path.dirname(publicDir);
+if (publicDir !== path.join(rootDir, "public") && (path.dirname(stagingDir) !== path.join(rootDir, "dev", "releases") ||
+    !/^incomplete-[A-Za-z0-9-]+$/.test(path.basename(stagingDir)) || path.basename(publicDir) !== "public")) {
+    throw new Error("Kernel output must be public or an isolated release directory under dev/releases");
+}
 const scriptsDir = path.join(publicDir, "assets", "scripts");
 const styleDir = path.join(publicDir, "assets", "styles");
-const typeRoot = path.join(rootDir, "types", "wrt");
-const wrtOutput = path.join(rootDir, "src", "packages", "apps", "Microhard.VisualStudioCode", "wrt.d.ts");
 const buildJson = path.join(publicDir, "build.json");
 const buildFetchJson = path.join(publicDir, "build-fetch.json");
 
@@ -24,7 +31,8 @@ function parseArgs() {
     return {
         mode,
         watch: args.includes("--watch"),
-        privateSourceMaps: args.includes("--private-source-maps")
+        privateSourceMaps: args.includes("--private-source-maps"),
+        typesGenerated: args.includes("--types-generated")
     };
 }
 
@@ -42,37 +50,13 @@ function createBuildId() {
 }
 
 async function clean() {
+    if (!(await fs.promises.realpath(publicDir)).startsWith(path.resolve(await fs.promises.realpath(rootDir)) + path.sep)) throw new Error("Kernel output resolved outside the project");
     await Promise.all([
         fs.promises.rm(scriptsDir, { recursive: true, force: true }),
         fs.promises.rm(styleDir, { recursive: true, force: true }),
         fs.promises.rm(buildJson, { force: true }),
         fs.promises.rm(buildFetchJson, { force: true })
     ]);
-}
-
-async function bundleVSCodeWrtTypes() {
-    const files = [];
-
-    async function collect(directory) {
-        const entries = await fs.promises.readdir(directory, { withFileTypes: true });
-        entries.sort((a, b) => a.name.localeCompare(b.name));
-
-        for (const entry of entries) {
-            const entryPath = path.join(directory, entry.name);
-            if (entry.isDirectory()) await collect(entryPath);
-            else if (entry.name.endsWith(".d.ts") && entry.name !== "index.d.ts") files.push(entryPath);
-        }
-    }
-
-    await collect(typeRoot);
-
-    const withoutReferences = source => source.replace(/^\/\/\/\s*<reference[^\n]*>\s*\r?\n/gm, "");
-    const declarations = await Promise.all(files.map(async file => withoutReferences(await fs.promises.readFile(file, "utf8"))));
-    const index = await fs.promises.readFile(path.join(typeRoot, "index.d.ts"), "utf8");
-    const globals = withoutReferences(index).replace(/export\s*\{\s*\};?\s*/, "").replace(/declare global\s*\{([\s\S]*)\}\s*$/, "$1");
-
-    await fs.promises.mkdir(path.dirname(wrtOutput), { recursive: true });
-    await fs.promises.writeFile(wrtOutput, `/* Auto-generated from types/wrt. Do not edit. */\n\n${declarations.join("\n")}\n${globals}\n`);
 }
 
 async function generateFileTable() {
@@ -85,7 +69,7 @@ async function generateFileTable() {
 
     async function walk(directory) {
         const entries = await fs.promises.readdir(directory, { withFileTypes: true });
-        entries.sort((a, b) => a.name.localeCompare(b.name));
+        entries.sort((a, b) => comparePackageStrings(a.name, b.name));
 
         for (const entry of entries) {
             const filePath = path.join(directory, entry.name);
@@ -110,7 +94,9 @@ async function generateFileTable() {
     return { totalSize, fileTable };
 }
 
-async function finalizeBuild(buildId) {
+async function finalizeBuild(buildId, catalogIdentity) {
+    const currentCatalog = await readCatalogIdentity(path.join(publicDir, "packages", "system-packages.json"));
+    if (currentCatalog.catalog_sha256 !== catalogIdentity.catalog_sha256) throw new Error("Official catalog changed during Kernel build");
     const { totalSize, fileTable } = await generateFileTable();
     const buildTime = Date.now();
 
@@ -119,12 +105,14 @@ async function finalizeBuild(buildId) {
             build_id: buildId,
             build_time: buildTime,
             size: totalSize,
+            ...catalogIdentity,
             table: fileTable
         })),
         fs.promises.writeFile(buildFetchJson, JSON.stringify({
             size: totalSize,
             build_time: buildTime,
-            build_id: buildId
+            build_id: buildId,
+            ...catalogIdentity
         }))
     ]);
 
@@ -142,7 +130,8 @@ function printWebpackStats(stats) {
 }
 
 async function main() {
-    const { mode, watch, privateSourceMaps } = parseArgs();
+    const { mode, watch, privateSourceMaps, typesGenerated } = parseArgs();
+    const catalogIdentity = await readCatalogIdentity(path.join(publicDir, "packages", "system-packages.json"));
     const buildId = createBuildId();
     if (privateSourceMaps && (mode !== "production" || watch)) {
         throw new Error("--private-source-maps requires a one-time production build");
@@ -150,11 +139,11 @@ async function main() {
     const mapDirectory = privateSourceMaps && path.join(rootDir, "logs", "private-source-maps", buildId);
 
     await clean();
-    await bundleVSCodeWrtTypes();
+    if (!typesGenerated) await bundleVSCodeWrtTypes();
 
     const { default: webpackConfig } = await import("../webpack.config.js");
     const config = typeof webpackConfig === "function"
-        ? webpackConfig({ BUILD_ID: buildId, PRIVATE_SOURCE_MAPS: mapDirectory }, { mode })
+        ? webpackConfig({ BUILD_ID: buildId, PRIVATE_SOURCE_MAPS: mapDirectory, PUBLIC_DIR: publicDir, CATALOG_IDENTITY: catalogIdentity }, { mode })
         : webpackConfig;
 
     const configs = Array.isArray(config) ? config : [config];
@@ -171,7 +160,7 @@ async function main() {
             if (stats.hasErrors()) return;
 
             try {
-                await finalizeBuild(buildId);
+                await finalizeBuild(buildId, catalogIdentity);
             } catch (error) {
                 console.error("Failed to finalize build:", error);
             }
@@ -196,7 +185,7 @@ async function main() {
         }
 
         try {
-            await finalizeBuild(buildId);
+            await finalizeBuild(buildId, catalogIdentity);
             if (mapDirectory) console.log(`Private kernel source maps: ${mapDirectory}`);
         } catch (error) {
             console.error("Failed to finalize build:", error);

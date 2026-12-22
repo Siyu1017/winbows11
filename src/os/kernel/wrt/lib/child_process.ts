@@ -1,6 +1,7 @@
 import { EventEmitter } from "../../../../shared/utils";
 import type { InputStream, OutputStream } from "../../../lib/stdio";
 import { Process, type ProcessSignal } from "../process";
+import { resolveWRTPath } from "../wrtFileSource";
 
 type StdioMode = "pipe" | "ignore" | "inherit";
 
@@ -86,10 +87,10 @@ export function child_process(parent: Process, createRuntime: ChildRuntimeFactor
             try {
                 if (!parent.alive) throw new Error('Cannot spawn from an exited process');
                 if (options.shell) throw new Error('WRT child_process does not provide a host shell; spawn a .wrt or .js program directly');
-                const cwd = options.cwd ? resolveVfsPath(parent.cwd(), options.cwd) : parent.cwd();
+                const cwd = options.cwd ? resolveWRTPath(options.cwd, parent.cwd()) : parent.cwd();
                 const [stdinMode, stdoutMode, stderrMode] = normalizeStdio(options.stdio);
                 const runtime = await createRuntime({
-                    file: resolveVfsPath(cwd, file), args, cwd, env: { ...parent.env, ...options.env }, parent,
+                    file: resolveWRTPath(file, cwd), args, cwd, env: { ...parent.env, ...options.env }, parent,
                     stdin: stdinMode === 'inherit' ? parent.stdin : undefined,
                     stdout: stdoutMode === 'inherit' ? parent.stdout : undefined,
                     stderr: stderrMode === 'inherit' ? parent.stderr : undefined
@@ -180,19 +181,6 @@ export function child_process(parent: Process, createRuntime: ChildRuntimeFactor
     }
 
     return { ChildProcess, exec, execFile, fork, spawn };
-}
-
-function resolveVfsPath(cwd: string, value: string) {
-    const path = value.replace(/^C:\//i, '/');
-    const normalizedCwd = cwd.replace(/^C:\//i, '/');
-    const source = path.startsWith('/') ? path : `${normalizedCwd}/${path}`;
-    const parts: string[] = [];
-    for (const part of source.split('/')) {
-        if (!part || part === '.') continue;
-        if (part === '..') parts.pop();
-        else parts.push(part);
-    }
-    return `C:/${parts.join('/')}`;
 }
 
 function normalizeStdio(value: SpawnOptions['stdio']): [StdioMode, StdioMode, StdioMode] {

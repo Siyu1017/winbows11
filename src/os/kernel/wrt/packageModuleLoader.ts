@@ -1,18 +1,9 @@
-import path from "../../fs/path";
 import type { PackageReader } from "../../packages/packageReader";
 import type { WRTModuleLoader } from "./moduleLoader";
-
-function getPackageRelativePath(packageRoot: string, file: string): string {
-    const relative = path.relative(packageRoot, file).replace(/\\/g, "/");
-    if (!relative || relative === ".." || relative.startsWith("../") || path.isAbsolute(relative)) {
-        throw new Error(`Module is outside package root: ${file}`);
-    }
-
-    return relative;
-}
+import { getPackageRelativePath, readPackageWRTFileSource, resolveWRTPath } from "./wrtFileSource";
 
 export function createPackageModuleLoader(reader: PackageReader): WRTModuleLoader {
-    const packageRoot = path.normalize(reader.root);
+    const packageRoot = reader.root;
 
     return {
         async resolve(specifier, context) {
@@ -20,18 +11,16 @@ export function createPackageModuleLoader(reader: PackageReader): WRTModuleLoade
                 throw new Error("Module specifier cannot be empty");
             }
 
-            const id = path.normalize(path.resolve(context.dirname, specifier));
+            const id = resolveWRTPath(specifier, resolveWRTPath(context.dirname, context.cwd));
             getPackageRelativePath(packageRoot, id);
 
             return { id };
         },
 
         async load(module) {
-            const relativePath = getPackageRelativePath(packageRoot, module.id);
-
             return {
                 format: "wrt",
-                source: await reader.readText(relativePath)
+                source: (await readPackageWRTFileSource(reader, module.id)).code
             };
         }
     };

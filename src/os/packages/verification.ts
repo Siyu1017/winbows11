@@ -1,11 +1,9 @@
-import { createPackageSigningPayload } from "../../shared/packages/signing-payload.js";
+import { assertPackageSigningPayloadVersion, createPackageSigningPayloadBytes, CURRENT_PACKAGE_SIGNING_PAYLOAD_VERSION, decodePackageSignature } from "../../shared/packages/signing-payload.js";
 import { TRUSTED_PACKAGE_KEYS } from "./trustedKeys";
-import { PACKAGE_NAME_RE, VERSION_RE, SHA256_RE, COMMAND_RE, PROTOCOL_RE, PACKAGE_TYPES, SYSTEM_PACKAGE_PREFIX } from "../../shared/packages/constants";
+import { PACKAGE_NAME_RE, VERSION_RE, SHA256_RE, COMMAND_RE, PROTOCOL_RE, PACKAGE_TYPES, SYSTEM_PACKAGE_PREFIX, isSystemPackage } from "../../shared/packages/constants";
 import type { AppType, PackageMetadata, PackageSignatureResult, PackageTrustRole, PackageType } from "./types";
 import { pemToSpki, verifyEd25519, type Ed25519VerificationTrace } from "../../shared/crypto/ed25519";
 import { sha256 } from "@noble/hashes/sha2.js";
-
-const encoder = new TextEncoder();
 
 export interface PackagePolicy {
     type: PackageType;
@@ -46,26 +44,17 @@ function validateContentPath(name: string): void {
     }
 }
 
-function base64ToBytes(value: string): Uint8Array {
-    let binary: string;
-
-    try {
-        binary = atob(value);
-    } catch {
-        throw new Error("Invalid base64");
-    }
-
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) {
-        bytes[i] = binary.charCodeAt(i);
-    }
-
-    return bytes;
-}
-
 export function parsePackageMetadata(value: unknown): PackageMetadata {
     if (!isObject(value)) {
         throw new Error("Package metadata must be an object");
+    }
+
+    if (value.signature !== undefined) {
+        if (!isObject(value.signature)) throw new Error("Package signature metadata must be an object");
+        assertPackageSigningPayloadVersion(value.signature);
+        if (value.signature.algorithm !== "Ed25519") throw new Error("Package signature metadata has a missing or unsupported algorithm");
+        if (typeof value.signature.keyId !== "string") throw new Error("Package signature metadata has a missing or invalid key ID");
+        if (typeof value.signature.value !== "string") throw new Error("Package signature metadata has a missing or invalid value");
     }
 
     if (value.schemaVersion !== 1) {
@@ -144,13 +133,6 @@ export function parsePackageMetadata(value: unknown): PackageMetadata {
         }
     }
 
-    if (value.signature !== undefined) {
-        if (!isObject(value.signature)) throw new Error("Package signature metadata must be an object");
-        if (value.signature.algorithm !== "Ed25519") throw new Error("Package signature metadata has a missing or unsupported algorithm");
-        if (typeof value.signature.keyId !== "string") throw new Error("Package signature metadata has a missing or invalid key ID");
-        if (typeof value.signature.value !== "string") throw new Error("Package signature metadata has a missing or invalid value");
-    }
-
     return value as unknown as PackageMetadata;
 }
 
@@ -163,6 +145,15 @@ export async function verifyPackageSignature(metadata: PackageMetadata): Promise
     if (!signature) {
         diagnostics.reason = "missing-signature";
         return result("unsigned");
+    }
+
+    try {
+        assertPackageSigningPayloadVersion(signature);
+        diagnostics.payloadVersion = CURRENT_PACKAGE_SIGNING_PAYLOAD_VERSION;
+    } catch (error) {
+        diagnostics.reason = "unsupported-payload-version";
+        diagnostics.error = error;
+        return result("invalid");
     }
 
     const trustedKey = Object.hasOwn(TRUSTED_PACKAGE_KEYS, signature.keyId)
@@ -182,7 +173,7 @@ export async function verifyPackageSignature(metadata: PackageMetadata): Promise
 
     let payload: Uint8Array;
     try {
-        payload = encoder.encode(createPackageSigningPayload(metadata));
+        payload = createPackageSigningPayloadBytes(metadata);
         diagnostics.payloadBytes = payload.byteLength;
     } catch {
         diagnostics.reason = "payload-construction-failed";
@@ -191,7 +182,7 @@ export async function verifyPackageSignature(metadata: PackageMetadata): Promise
 
     let signatureBytes: Uint8Array;
     try {
-        signatureBytes = base64ToBytes(signature.value);
+        signatureBytes = decodePackageSignature(signature.value);
         diagnostics.signatureBytes = signatureBytes.byteLength;
     } catch {
         diagnostics.reason = "invalid-base64";
@@ -229,7 +220,7 @@ export async function sha256Hex(data: ArrayBuffer | Uint8Array): Promise<string>
 }
 
 export function evaluatePackagePolicy(metadata: PackageMetadata, signature: PackageSignatureResult): PackagePolicy {
-    const systemNamespace = metadata.name.startsWith(SYSTEM_PACKAGE_PREFIX);
+    const systemNamespace = isSystemPackage(metadata.name);
     const systemSignature = signature.valid && signature.trusted && signature.role === "system";
 
     if (systemNamespace && !systemSignature) {
@@ -239,9 +230,8 @@ export function evaluatePackagePolicy(metadata: PackageMetadata, signature: Pack
     if (systemSignature && !systemNamespace) {
         throw new Error(`System-signed package must use the ${SYSTEM_PACKAGE_PREFIX} namespace: ${metadata.name}`);
     }
-
     return {
-        type: systemSignature ? "system" : "application",
-        system: systemSignature
+        type: systemNamespace ? "system" : "application",
+        system: systemNamespace
     };
 }

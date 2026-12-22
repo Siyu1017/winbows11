@@ -203,6 +203,8 @@ GUI 應用程式可以透過 `WApplication` 和 `BrowserWindow` 建立及管理�
 
 Winbows11 主要在 Google Chrome 和 Microsoft Edge 等基於 Chromium 的瀏覽器上開發與測試，而 Safari 目前只做過部分相容性修正，例如處理私密瀏覽模式下 IndexedDB 無法使用的情況，還沒有經過完整測試，因此其他瀏覽器雖然可能也能正常使用，目前仍不保證相容性。
 
+Winbows11 支援一次在單一瀏覽器分頁中正常運作。同時開啟多個 Winbows11 分頁不受支援，可能造成檔案系統或套件操作衝突及資料遺失。
+
 ## TODO
 
 Winbows11 仍在持續開發中，目前主要規劃包括：
@@ -284,6 +286,8 @@ npm run build
 ```
 
 產生的網站與 Winbows11 系統檔案會輸出到 `public/`。
+
+若要同時發行套件與核心的正式版本，請執行 `npm run release`。已驗證的發行快照及 GitHub Release ZIP 會儲存至 `dev/releases/ready/`。詳見 [本機發行與僅部署指南](RELEASE.md)。
 
 使用 GUI、CLI 或 Rollup 範本建立應用程式套件骨架：
 

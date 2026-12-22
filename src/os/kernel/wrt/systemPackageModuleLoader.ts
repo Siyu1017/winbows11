@@ -1,42 +1,17 @@
-import path from "../../fs/path";
-import { getPackageInstallRoot } from "../../packages/installer";
 import type { PackageManager } from "../../packages/packageManager";
 import type { WRTModuleLoader } from "./moduleLoader";
-
-function getPackageRelativePath(packageRoot: string, file: string): string {
-    const relative = path.relative(packageRoot, file).replace(/\\/g, "/");
-
-    if (!relative || relative === ".." || relative.startsWith("../") || path.isAbsolute(relative)) {
-        throw new Error(`Module is outside package root: ${file}`);
-    }
-
-    return relative;
-}
+import { createPackageModuleLoader } from "./packageModuleLoader";
 
 export function createSystemPackageModuleLoader(packageManager: PackageManager, packageName: string): WRTModuleLoader {
-    const packageRoot = path.normalize(getPackageInstallRoot(packageName, "system"));
-    const readerPromise = packageManager.openSystemPackage(packageName);
+    let loader: Promise<WRTModuleLoader> | undefined;
+    const getLoader = () => loader ??= packageManager.openSystemPackage(packageName).then(createPackageModuleLoader);
 
     return {
         async resolve(specifier, context) {
-            if (!specifier) {
-                throw new Error("Module specifier cannot be empty");
-            }
-
-            const id = path.normalize(path.resolve(context.dirname, specifier));
-            getPackageRelativePath(packageRoot, id);
-
-            return { id };
+            return (await getLoader()).resolve(specifier, context);
         },
-
-        async load(module) {
-            const reader = await readerPromise;
-            const relativePath = getPackageRelativePath(packageRoot, module.id);
-
-            return {
-                format: "wrt",
-                source: await reader.readText(relativePath)
-            };
+        async load(module, context) {
+            return (await getLoader()).load(module, context);
         }
     };
 }

@@ -304,9 +304,6 @@ export class VFS {
         // clear driver storage
         await this.driver.clear();
 
-        // identifier
-        await this.driver.write(IDENTIFIER.signature, encodeJSON(IDENTIFIER));
-
         // root inode
         const rootInodeId: GenericInode = createInode(ROOT_INODE_ID, "dir", Date.now());
         await this.driver.write(`inode:${ROOT_INODE_ID}`, encodeJSON(rootInodeId));
@@ -317,6 +314,9 @@ export class VFS {
 
         // meta data
         await this.saveMeta('nextInodeId', encodeUint64(ROOT_INODE_ID + 1));
+        // Publish the identifier only after the empty volume is complete. A
+        // refresh during first-time formatting can then safely repeat it.
+        await this.driver.write(IDENTIFIER.signature, encodeJSON(IDENTIFIER));
     }
 
     private assertWritable(syscall: string, path?: string) {

@@ -2,15 +2,18 @@ import ModuleManager from "../moduleManager.js";
 import timer from "../runtime/timer.js";
 import { loading, viewport } from "../ui/viewport.js";
 import { initializeSystemFS } from "../fs/systemFs.ts";
+import { isUsingMemorySystemVFS } from "../fs/internal/systemVFS.ts";
+import { finalizeSystemPackageMigration } from "../packages/systemPackageMigration.ts";
+import { PackageInstallationRecoveryError } from "../packages/installer.ts";
 import { createFileURL } from "../fs/fileUrl.ts";
 import { hasLegacyFilesystem, migrateLegacyFilesystem, showMigrationUI } from "../fs/legacyMigration.ts";
 import main from "../kernel/kernel.js";
 import Logger, { WinbowsDebugLog } from "../runtime/logger.js";
 import { setDiagnosticState } from "../runtime/debugLog.js";
-import { bootStage } from "./bootDiagnostics.js";
+import { bootStage, currentBootStage } from "./bootDiagnostics.js";
 import { PackageManager } from "../packages/packageManager.ts";
 import { provisionSystemPackages } from "../startup/systemPackageProvisioning.ts";
-import { installStartupPackages } from "./startupPackageInstallation.ts";
+import { showSystemPackageMigration, recoverInterruptedInstallation } from "./packageMigrationUI.ts";
 import { WRTLauncher } from "../kernel/wrt/wrtLauncher.ts";
 import { ApplicationCatalog } from "../packages/applicationCatalog.ts";
 import { ensureSystemResources } from "../startup/systemResourceIntegrity.ts";
@@ -20,7 +23,6 @@ import { getJsonFromURL } from "../../shared/utils.ts";
 import SystemInformation from "../runtime/systemInformation.ts";
 import options from "../runtime/systemOptions.ts";
 
-const STARTUP_PACKAGES = ['Microhard.Winbows.Edge', 'Microhard.Winbows.Info'];
 const logger = new Logger({ module: 'Boot' });
 
 async function boot() {
@@ -81,28 +83,42 @@ async function boot() {
     timer.group('Package Manager');
 
     const packageManager = new PackageManager(fs);
-    await bootStage('initialize-package-manager', async () => {
-        await packageManager.initialize();
-        ModuleManager.register("PackageManager", packageManager, "original");
-    });
+    const preparePackages = async () => {
+        await bootStage('recover-package-installation', () => recoverInterruptedInstallation(fs));
+        await bootStage('migrate-system-packages', () => showSystemPackageMigration(fs, !isUsingMemorySystemVFS()));
+        await bootStage('initialize-package-manager', async () => {
+            await packageManager.initialize();
+            ModuleManager.register("PackageManager", packageManager, "original");
+        });
 
-    timer.mark('initialize');
+        timer.mark('initialize');
 
-    const baseProgress = 10;
-    const packageLoadingText = loading.textWithProgress(`Preparing system packages`, baseProgress);
+        const baseProgress = 10;
+        const packageLoadingText = loading.textWithProgress(`Preparing system packages`, baseProgress);
 
-    let completed = 0;
-    await bootStage('provision-system-packages', () => provisionSystemPackages(packageManager, progress => {
-        if (completed == progress.completed) return;
-        completed = progress.completed;
-        packageLoadingText.update(`Preparing system packages (${progress.completed}/${progress.total})`);
-        loading.setProgress(baseProgress + (progress.completed / progress.total) * 50);
-    }, (message, error) => logger.warn(message, error)));
-    timer.mark('provision system packages');
-    await bootStage('install-startup-packages', () => installStartupPackages(packageManager, STARTUP_PACKAGES, {
-        onStart: () => loading.textWithProgress('Installing startup apps…', 60),
-        warn: (message, error) => logger.warn(message, error)
-    }));
+        let completed = 0;
+        await bootStage('provision-system-packages', async () => {
+            while (true) {
+                try {
+                    await provisionSystemPackages(packageManager, progress => {
+                        if (completed == progress.completed) return;
+                        completed = progress.completed;
+                        packageLoadingText.update(`Preparing system packages (${progress.completed}/${progress.total})`);
+                        loading.setProgress(baseProgress + (progress.completed / progress.total) * 50);
+                    }, (message, error) => logger.warn(message, error));
+                    return;
+                } catch (error) {
+                    if (!(error instanceof PackageInstallationRecoveryError)) throw error;
+                    logger.warn('Package provisioning requires installation recovery.', error);
+                    await recoverInterruptedInstallation(fs);
+                    packageManager.registry.invalidate();
+                    await packageManager.reconcile();
+                }
+            }
+        });
+        timer.mark('provision system packages');
+    };
+    await preparePackages();
     timer.groupEnd('Package Manager');
 
     const applicationCatalog = new ApplicationCatalog(packageManager);
@@ -118,11 +134,18 @@ async function boot() {
 
     // Start Winbows kernel
     await bootStage('start-kernel-and-desktop', main);
-    setDiagnosticState('boot', { status: 'completed' });
+    await bootStage('finalize-system-package-migration', () => finalizeSystemPackageMigration(fs));
+}
+
+let startup;
+export function startWinbows() {
+    return startup ??= Promise.resolve().then(boot);
 }
 
 try {
-    await boot();
+    await startWinbows();
+    setDiagnosticState('boot', { status: 'completed' });
 } catch (error) {
-    raiseBSOD(error);
+    const manualRetry = ["recover-package-installation", "migrate-system-packages", "provision-system-packages", "finalize-system-package-migration"].includes(currentBootStage());
+    raiseBSOD(error, { manualRetry });
 }

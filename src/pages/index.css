@@ -2102,7 +2102,7 @@ body {
 
 .migrate-progress-bar::before {
     content: '';
-    transform: translateX(-50%);
+    transform: translateX(var(--migrate-progress-offset, -50%));
     background: linear-gradient(90deg, var(--color-1) 50%, var(--color-2) 50%);
     width: 200%;
     height: 100%;

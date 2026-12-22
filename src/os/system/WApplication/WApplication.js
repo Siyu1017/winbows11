@@ -1,10 +1,10 @@
 import ModuleManager from "../../moduleManager.js";
 import { BrowserWindow } from "./browserWindow.js";
 import { EventEmitter } from "../../../shared/utils.ts";
-import pathUtils from "../../fs/path.ts";
 import { createFileURL } from "../../fs/fileUrl.ts";
 import { initializeSystemFS } from "../../fs/systemFs.ts";
 import { generateAppProfile } from "../appIdentity.js";
+import { readWRTWindowHTML, resolveWRTPath } from "../../kernel/wrt/wrtFileSource.ts";
 
 const IS_BROWSER_WINDOW = 'SM.WAPPLICATION.IS_BROWSER_WINDOW';
 const _WINDOW_CONFIG = Symbol("WINDOW_CONFIG");
@@ -128,23 +128,18 @@ function register(ctx) {
             this[_TYPE_SELECTED] = true;
 
             const fs = await getFs();
-            const filePath = pathUtils.resolve(ctx.__dirname, path);
+            const filePath = resolveWRTPath(path, ctx.__dirname);
             const isHTML = /\.html?$/i.test(filePath);
-            const sourceInfo = await wrtLauncher.readFileSource(filePath);
-            const source = sourceInfo.code;
-            const packageReader = sourceInfo.packageReader;
+            let sourceInfo = await wrtLauncher.readFileSource(filePath);
             assertProcessAlive();
 
-            let code = source;
             let htmlContent = null;
             let htmlStyles = [];
             let externalScripts = [];
             if (isHTML) {
                 const isVFSPath = (value) => value.startsWith('/');
                 const isExternalURL = (value) => /^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(value) && !isVFSPath(value);
-                const resolveResourcePath = (value) => isVFSPath(value)
-                    ? value
-                    : pathUtils.resolve(pathUtils.dirname(filePath), value);
+                const resolveResourcePath = (value) => resolveWRTPath(value, sourceInfo.dirname);
                 const rewriteCSSURLs = async (css) => {
                     const urls = [...css.matchAll(/url\(\s*(['"]?)(.*?)\1\s*\)/gi)];
                     let rewritten = '';
@@ -161,26 +156,9 @@ function register(ctx) {
                     }
                     return rewritten + css.slice(cursor);
                 };
-                const template = document.createElement('template');
-                template.innerHTML = source;
-                const scripts = [...template.content.querySelectorAll('script')];
-                const scriptSources = [];
-                const rendererExternalScripts = [];
-
-                for (const script of scripts) {
-                    const src = script.getAttribute('src');
-                    if (src) {
-                        if (isExternalURL(src)) {
-                            rendererExternalScripts.push(src);
-                        } else {
-                            const scriptPath = resolveResourcePath(src);
-                            scriptSources.push(await readText(scriptPath));
-                        }
-                    } else {
-                        scriptSources.push(script.textContent || '');
-                    }
-                    script.remove();
-                }
+                const html = await readWRTWindowHTML(fs, sourceInfo);
+                const template = html.template;
+                sourceInfo = html.source;
 
                 for (const style of template.content.querySelectorAll('style')) {
                     style.textContent = await rewriteCSSURLs(style.textContent || '');
@@ -218,9 +196,8 @@ function register(ctx) {
                     try { element.setAttribute(attribute, await createFileURL(fs, resourcePath)); } catch { }
                 }
 
-                code = scriptSources.join('\n');
                 htmlContent = template.content;
-                externalScripts = rendererExternalScripts;
+                externalScripts = html.externalScripts;
                 assertProcessAlive();
             }
             const WRT = ModuleManager.get('WRT');
@@ -277,7 +254,7 @@ function register(ctx) {
 
             // Runtime
             this.wrt = new WRT({
-                code,
+                code: sourceInfo.code,
                 __filename: filePath,
                 options: {
                     keepAlive: true,
@@ -286,8 +263,7 @@ function register(ctx) {
                 type: 'gui',
                 argv: ctx.process.argv.slice(2) || [],
                 caller: ctx.runtimeId,
-                packageReader: sourceInfo.packageReader ?? undefined,
-                moduleLoader: sourceInfo.moduleLoader ?? undefined
+                fileSource: sourceInfo
             });
 
             try {
