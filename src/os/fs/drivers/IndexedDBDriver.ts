@@ -2,7 +2,6 @@ import { Driver, RawData, DriverOptions, DriverState } from "./driver";
 import { WinbowsDebugLog } from "../../runtime/debugLog.js";
 
 const dbName = "winbows_fs";
-
 function reportBlocked(phase: string, event: IDBVersionChangeEvent) {
     WinbowsDebugLog.append({ module: 'IndexedDB', level: 'warn', args: [
         { event: 'database-open-blocked', phase, oldVersion: event.oldVersion, newVersion: event.newVersion }
@@ -173,41 +172,40 @@ export class IndexedDBDriver extends Driver {
         this[_state] = DriverState.Closed;
     }
 
+    private async withStore<T>(mode: IDBTransactionMode, operation: (store: IDBObjectStore) => T | Promise<T>): Promise<T> {
+        const tx = await this.transaction(mode);
+        const done = transactionDone(tx);
+        try {
+            const result = await operation(tx.objectStore(this[_storeName]));
+            await done;
+            return result;
+        } catch (error) {
+            try { tx.abort(); } catch { /* already finished */ }
+            await done.catch(() => {});
+            throw error;
+        }
+    }
+
     async read(key: string) {
-        const transaction = await this.transaction("readonly");
-        const done = transactionDone(transaction);
-        const entry = await request(transaction.objectStore(this[_storeName]).get(key));
-        await done;
+        const entry = await this.withStore("readonly", store => request(store.get(key)));
         return entry?.v ? new Uint8Array(entry.v) : null;
     }
 
     async write(key: string, data: RawData) {
-        const transaction = await this.transaction("readwrite");
-        const done = transactionDone(transaction);
-        transaction.objectStore(this[_storeName]).put({ k: key, v: data.slice() });
-        await done;
+        await this.withStore("readwrite", store => { store.put({ k: key, v: data.slice() }); });
     }
 
     async delete(key: string) {
-        const transaction = await this.transaction("readwrite");
-        const done = transactionDone(transaction);
-        transaction.objectStore(this[_storeName]).delete(key);
-        await done;
+        await this.withStore("readwrite", store => { store.delete(key); });
     }
 
     async exists(key: string) {
-        const transaction = await this.transaction("readonly");
-        const done = transactionDone(transaction);
-        const keyValue = await request(transaction.objectStore(this[_storeName]).getKey(key));
-        await done;
+        const keyValue = await this.withStore("readonly", store => request(store.getKey(key)));
         return keyValue !== undefined;
     }
 
     async clear() {
-        const transaction = await this.transaction("readwrite");
-        const done = transactionDone(transaction);
-        transaction.objectStore(this[_storeName]).clear();
-        await done;
+        await this.withStore("readwrite", store => { store.clear(); });
     }
 
     async getCapacity() {

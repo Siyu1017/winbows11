@@ -3,9 +3,11 @@ import path from "../../fs/path";
 import ModuleManager from "../../moduleManager";
 import type { PackageManager } from "../../packages/packageManager";
 import type { PackageReader } from "../../packages/packageReader";
-import { createPackageModuleLoader } from "./packageModuleLoader";
 import type { WRTModuleLoader } from "./moduleLoader";
 import type { StdioTTY, UserContext } from "./process";
+import { readPackageWRTFileSource, readWRTFileSource, resolveWRTPath, type WRTFileSource } from "./wrtFileSource";
+
+export type { WRTFileSource } from "./wrtFileSource";
 
 export interface WRTLaunchOptions {
     argv?: string[];
@@ -26,6 +28,7 @@ export interface WRTSourceLaunchOptions extends WRTLaunchOptions {
     dirname?: string;
     moduleLoader?: WRTModuleLoader;
     packageReader?: PackageReader;
+    fileSource?: WRTFileSource;
 }
 
 export interface WRTPackageLaunchOptions extends WRTLaunchOptions {
@@ -35,20 +38,6 @@ export interface WRTPackageLaunchOptions extends WRTLaunchOptions {
 export interface WRTPackageRuntime {
     runtime: any;
     reader: PackageReader;
-}
-
-export interface WRTFileSource {
-    code: string;
-    filename: string;
-    dirname: string;
-    packageReader: PackageReader | null;
-    moduleLoader: WRTModuleLoader | null;
-}
-
-interface ResolvedPackageFile {
-    packageName: string;
-    relativePath: string;
-    expectedType: "system" | "application";
 }
 
 export class WRTLauncher {
@@ -63,45 +52,13 @@ export class WRTLauncher {
         return Runtime;
     }
 
-    private resolvePackageFile(filename: string): ResolvedPackageFile | null {
-        const roots = [
-            {
-                root: path.normalize("C:/Winbows/SystemApps"),
-                expectedType: "system" as const
-            }, {
-                root: path.normalize("C:/ProgramData/Packages"),
-                expectedType: "application" as const
-            }
-        ];
-
-        for (const { root, expectedType } of roots) {
-            const relative = path.relative(root, filename).replace(/\\/g, "/");
-            if (!relative || relative === ".." || relative.startsWith("../") || path.isAbsolute(relative)) {
-                continue;
-            }
-
-            const parts = relative.split("/").filter(Boolean);
-            if (parts.length < 2) {
-                throw new Error(`Invalid executable path inside package root: ${filename}`);
-            }
-
-            return {
-                packageName: parts[0],
-                relativePath: parts.slice(1).join("/"),
-                expectedType
-            };
-        }
-
-        return null;
-    }
-
     createSource(options: WRTSourceLaunchOptions): any {
         if (typeof options.code !== "string") {
             throw new TypeError(`WRT code must be a string, got ${Object.prototype.toString.call(options.code)}`);
         }
 
         const Runtime = this.getRuntimeConstructor();
-        const filename = options.filename;
+        const filename = options.filename ? resolveWRTPath(options.filename, options.dirname ?? options.cwd ?? options.shellCwd ?? "C:/") : options.fileSource?.filename;
         const dirname = options.dirname ?? (filename ? path.dirname(filename) : undefined);
 
         return new Runtime({
@@ -123,7 +80,8 @@ export class WRTLauncher {
                 terminal: options.terminal
             },
             moduleLoader: options.moduleLoader,
-            packageReader: options.packageReader
+            packageReader: options.packageReader,
+            fileSource: options.fileSource
         });
     }
 
@@ -133,15 +91,14 @@ export class WRTLauncher {
     }
 
     async createFile(filename: string, options: WRTLaunchOptions = {}): Promise<any> {
-        const source = await this.readFileSource(filename);
+        const source = await this.readFileSource(filename, options.cwd ?? options.shellCwd);
 
         return this.createSource({
             ...options,
             code: source.code,
             filename: source.filename,
             dirname: source.dirname,
-            moduleLoader: source.moduleLoader ?? undefined,
-            packageReader: source.packageReader ?? undefined
+            fileSource: source
         });
     }
 
@@ -153,17 +110,15 @@ export class WRTLauncher {
     async createPackage(packageName: string, options: WRTPackageLaunchOptions = {}): Promise<WRTPackageRuntime> {
         const reader = await this.packageManager.openPackage(packageName);
         const entry = options.entry ?? reader.metadata.entry;
-        const code = await reader.readText(entry);
         const filename = reader.resolve(entry);
-        const moduleLoader = createPackageModuleLoader(reader);
+        const source = await readPackageWRTFileSource(reader, filename);
 
         const runtime = this.createSource({
             ...options,
-            code,
+            code: source.code,
             filename,
             dirname: path.dirname(filename),
-            moduleLoader,
-            packageReader: reader
+            fileSource: source
         });
 
         return {
@@ -178,45 +133,10 @@ export class WRTLauncher {
     }
 
     async readFile(filename: string): Promise<string> {
-        filename = path.normalize(filename);
-
-        const packageFile = this.resolvePackageFile(filename);
-        if (packageFile) {
-            const reader = await this.packageManager.openPackage(packageFile.packageName);
-            if (reader.packageType !== packageFile.expectedType) {
-                throw new Error(`Package type does not match managed package root: ${packageFile.packageName}`);
-            }
-            return reader.readText(packageFile.relativePath);
-        }
-
-        return this.fs.readFile(filename, "utf8");
+        return (await this.readFileSource(filename)).code;
     }
 
-    async readFileSource(filename: string): Promise<WRTFileSource> {
-        filename = path.normalize(filename);
-
-        const packageFile = this.resolvePackageFile(filename);
-        if (packageFile) {
-            const reader = await this.packageManager.openPackage(packageFile.packageName);
-            if (reader.packageType !== packageFile.expectedType) {
-                throw new Error(`Package type does not match managed package root: ${packageFile.packageName}`);
-            }
-
-            return {
-                code: await reader.readText(packageFile.relativePath),
-                filename,
-                dirname: path.dirname(filename),
-                packageReader: reader,
-                moduleLoader: createPackageModuleLoader(reader)
-            };
-        }
-
-        return {
-            code: await this.fs.readFile(filename, "utf8"),
-            filename,
-            dirname: path.dirname(filename),
-            packageReader: null,
-            moduleLoader: null
-        };
+    async readFileSource(filename: string, cwd = "C:/"): Promise<WRTFileSource> {
+        return readWRTFileSource(this.fs, filename, cwd, name => this.packageManager.openPackage(name));
     }
 }

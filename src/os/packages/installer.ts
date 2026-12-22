@@ -1,13 +1,12 @@
-import { randomUUID } from "../../shared/crypto/random";
-import type { NodeFS } from "../fs/nodeFs";
+import { PACKAGE_REGISTRY_PATH } from "./packageRegistry";
+import type { NodeFS, Stats } from "../fs/nodeFs";
 import path from "../fs/path";
 import type { InstalledPackage, LoadedPackage, PackageInstallProgressHandler, PackageReceipt, PackageType } from "./types";
+import { sha256Hex } from "./verification";
+import { PACKAGE_NAME_RE, SHA256_RE, SYSTEM_PACKAGE_PREFIX, isSystemPackage } from "../../shared/packages/constants";
 
-const PACKAGE_NAME_RE = /^[A-Za-z][A-Za-z0-9_-]*(?:\.[A-Za-z][A-Za-z0-9_-]*){0,2}$/;
-const SYSTEM_PACKAGE_PREFIX = "Microhard.Winbows.";
-
-const SYSTEM_PACKAGES_ROOT = "C:/Winbows/SystemApps";
-const REGULAR_PACKAGES_ROOT = "C:/ProgramData/Packages";
+export const SYSTEM_PACKAGES_ROOT = "C:/Winbows/SystemApps";
+export const REGULAR_PACKAGES_ROOT = "C:/ProgramData/Packages";
 const RECEIPTS_ROOT = "C:/Winbows/System/Packages/receipts";
 
 function validatePackageName(name: string): void {
@@ -68,9 +67,11 @@ function validateLoadedPackage(pkg: LoadedPackage): void {
             throw new Error(`System package is not trusted: ${pkg.metadata.name}`);
         }
 
-        if (!pkg.metadata.name.startsWith(SYSTEM_PACKAGE_PREFIX)) {
+        if (!isSystemPackage(pkg.metadata.name)) {
             throw new Error(`System package must use the ${SYSTEM_PACKAGE_PREFIX} namespace`);
         }
+    } else if (isSystemPackage(pkg.metadata.name)) {
+        throw new Error(`Package belongs to the system package namespace: ${pkg.metadata.name}`);
     }
 
     if (!(pkg.files instanceof Map) || pkg.files.size === 0) {
@@ -122,6 +123,11 @@ async function verifyInstalledFiles(fs: NodeFS, root: string, pkg: LoadedPackage
         if (!await fs.exists(target)) {
             throw new Error(`Installed package file is missing: ${relativePath}`);
         }
+        const expected = pkg.metadata.content.files[relativePath];
+        const data = await fs.readFile(target);
+        if (data.byteLength !== expected.size || await sha256Hex(data) !== expected.sha256) {
+            throw new Error(`Installed package file verification failed: ${relativePath}`);
+        }
     }
 }
 
@@ -137,170 +143,192 @@ async function writeReceipt(fs: NodeFS, receiptPath: string, receipt: PackageRec
     await fs.writeFile(receiptPath, `${JSON.stringify(receipt)}\n`, "utf8");
 }
 
-async function cleanup(fs: NodeFS, target: string, recursive = false): Promise<void> {
-    try {
-        await fs.rm(target, { recursive, force: true });
-    } catch (error) {
-        console.error(error);
+/** The migration journal owns staging and recovery, including a preserved copy of the old package. */
+export async function replaceMigratingSystemPackage(fs: NodeFS, pkg: LoadedPackage,
+    onProgress?: PackageInstallProgressHandler, diagnostic?: import("./packageDiagnostics").PackageOperation): Promise<void> {
+    validateLoadedPackage(pkg);
+    if (pkg.packageType !== "system" || pkg.metadata.signature?.payloadVersion !== 2) {
+        throw new Error("Only verified version 2 system packages can be reinstalled by migration");
+    }
+    const name = pkg.metadata.name;
+    const installRoot = getSystemPackageInstallRoot(name);
+    diagnostic?.step("install-migrated-package");
+    // Only the exact package-owned root is replaced. The verified archive and
+    // original backup remain in the migration journal for forward recovery.
+    await fs.rm(installRoot, { recursive: true, force: true });
+    await writePackageFiles(fs, installRoot, pkg.files, onProgress, name);
+    await verifyInstalledFiles(fs, installRoot, pkg);
+
+    diagnostic?.step("update-migrated-receipt");
+    await writeReceipt(fs, getPackageReceiptPath(name), createPackageReceipt(pkg));
+}
+
+interface TreeItem { name: string; type: "directory" | "file"; hash?: string }
+
+export async function snapshotTree(fs: NodeFS, root: string): Promise<TreeItem[]> {
+    const items: TreeItem[] = [];
+    async function walk(relative: string): Promise<void> {
+        for (const name of (await fs.readdir(path.join(root, relative)) as string[]).sort()) {
+            if (!name || name === "." || name === ".." || /[\\/\0]/.test(name)) throw new Error("Invalid package backup path");
+            const child = relative ? `${relative}/${name}` : name;
+            const file = path.join(root, child);
+            if ((await fs.stat(file) as Stats).isDirectory()) {
+                items.push({ name: child, type: "directory" });
+                await walk(child);
+            } else {
+                items.push({ name: child, type: "file", hash: await sha256Hex(await fs.readFile(file)) });
+            }
+        }
+    }
+    await walk("");
+    return items;
+}
+
+export async function treeHash(fs: NodeFS, root: string): Promise<string> {
+    return sha256Hex(new TextEncoder().encode(JSON.stringify(await snapshotTree(fs, root))));
+}
+
+export const INSTALLATION_JOURNAL = "C:/Winbows/System/Packages/installation-journal";
+const PLAN = `${INSTALLATION_JOURNAL}/plan.json`;
+const FINISHED = `${INSTALLATION_JOURNAL}/finished`;
+const STAGED = `${INSTALLATION_JOURNAL}/staged-package`;
+const STAGED_RECEIPT = `${INSTALLATION_JOURNAL}/staged-receipt.json`;
+
+interface InstallationPlan {
+    schemaVersion: 1;
+    name: string;
+    packageType: PackageType;
+    packageHash: string | null;
+    receiptHash: string | null;
+    registryHash: string | null;
+}
+
+function backupTargets(name: string, packageType: PackageType) {
+    return [
+        { target: getPackageInstallRoot(name, packageType), backup: `${INSTALLATION_JOURNAL}/previous-package`, recursive: true, field: "packageHash" as const },
+        { target: getPackageReceiptPath(name), backup: `${INSTALLATION_JOURNAL}/previous-receipt.json`, recursive: false, field: "receiptHash" as const },
+        { target: PACKAGE_REGISTRY_PATH, backup: `${INSTALLATION_JOURNAL}/previous-registry.json`, recursive: false, field: "registryHash" as const }
+    ];
+}
+
+async function backupHash(fs: NodeFS, file: string, recursive: boolean): Promise<string> {
+    return recursive ? treeHash(fs, file) : sha256Hex(await fs.readFile(file));
+}
+
+/** A durable installation journal still requires recovery before startup can proceed. */
+export class PackageInstallationRecoveryError extends AggregateError {
+    constructor(errors: unknown[], message: string) {
+        super(errors, message, { cause: errors[0] });
+        this.name = "PackageInstallationRecoveryError";
     }
 }
 
-export async function installPackage<T>(
-    fs: NodeFS, pkg: LoadedPackage, commit: (pkg: InstalledPackage) => Promise<T>,
-    onProgress?: PackageInstallProgressHandler, diagnostic?: import("./packageDiagnostics").PackageOperation
-): Promise<T> {
-    diagnostic?.step("prepare-installation");
-    validateLoadedPackage(pkg);
+/** Roll back an interrupted installation before opening the registry or migrating packages. */
+export async function recoverPackageInstallation(fs: NodeFS): Promise<boolean> {
+    try { return await recoverInstallation(fs); }
+    catch (error) {
+        throw new PackageInstallationRecoveryError([error], error instanceof Error ? error.message : String(error));
+    }
+}
 
-    const installRoot = getPackageInstallRoot(pkg.metadata.name, pkg.packageType);
-    const receiptPath = getPackageReceiptPath(pkg.metadata.name);
-    const transactionId = randomUUID();
+async function recoverInstallation(fs: NodeFS): Promise<boolean> {
+    if (!await fs.exists(INSTALLATION_JOURNAL)) return false;
+    const finished = await fs.exists(FINISHED);
+    if (finished && await fs.readFile(FINISHED, "utf8") !== "1\n") {
+        throw new Error("Invalid package installation completion marker. Recovery data has been retained.");
+    }
+    if (!finished && await fs.exists(PLAN)) {
+        const plan: InstallationPlan = JSON.parse(await fs.readFile(PLAN, "utf8"));
+        if (plan.schemaVersion !== 1 || typeof plan.name !== "string" || !PACKAGE_NAME_RE.test(plan.name) ||
+            plan.packageType !== (isSystemPackage(plan.name) ? "system" : "application") ||
+            [plan.packageHash, plan.receiptHash, plan.registryHash].some(hash => hash !== null && (typeof hash !== "string" || !SHA256_RE.test(hash)))) {
+            throw new Error("Invalid package installation journal. Recovery data has been retained.");
+        }
+        const targets = backupTargets(plan.name, plan.packageType);
+        // Never remove a partial installation until every required backup is verified.
+        for (const { backup, recursive, field } of targets) {
+            if (plan[field] !== null && await backupHash(fs, backup, recursive) !== plan[field]) throw new Error(`Package installation backup is damaged: ${backup}`);
+        }
+        for (const { target, backup, recursive, field } of targets) {
+            await fs.rm(target, { recursive, force: true });
+            if (plan[field] !== null) {
+                await fs.mkdir(path.dirname(target), { recursive: true });
+                await fs.cp(backup, target, { recursive });
+                if (await backupHash(fs, target, recursive) !== plan[field]) throw new Error(`Package rollback verification failed: ${target}`);
+            }
+        }
+        await fs.writeFile(FINISHED, "1\n", "utf8");
+    }
+    // Without a plan the original files were never touched. After the finished
+    // marker, cleanup is safe even if interrupted while reclaiming the tree.
+    await fs.rm(INSTALLATION_JOURNAL, { recursive: true, force: true });
+    return true;
+}
 
-    const stagingRoot = `${installRoot}.staging-${transactionId}`;
-    const backupRoot = `${installRoot}.backup-${transactionId}`;
-    const receiptStagingPath = `${receiptPath}.staging-${transactionId}`;
-    const receiptBackupPath = `${receiptPath}.backup-${transactionId}`;
-
-    const hadExistingPackage = await fs.exists(installRoot);
-    const hadExistingReceipt = await fs.exists(receiptPath);
-    diagnostic?.record("local-availability", { hadExistingPackage, hadExistingReceipt });
-
-    let packageBackedUp = false;
-    let receiptBackedUp = false;
-    let packageInstalled = false;
-    let receiptInstalled = false;
-    let committed = false;
-
+async function installationTransaction<T>(fs: NodeFS, name: string, packageType: PackageType,
+    stage: () => Promise<void>, activate: () => Promise<T>): Promise<T> {
+    if (await fs.exists(INSTALLATION_JOURNAL)) throw new PackageInstallationRecoveryError([], "A package installation requires recovery first");
     try {
-        await fs.rm(stagingRoot, { recursive: true, force: true });
-        await fs.rm(backupRoot, { recursive: true, force: true });
-        await fs.rm(receiptStagingPath, { force: true });
-        await fs.rm(receiptBackupPath, { force: true });
-
-        diagnostic?.step("write-staging-files");
-        onProgress?.({
-            stage: "write",
-            progress: 0,
-            packageName: pkg.metadata.name
-        });
-        await writePackageFiles(fs, stagingRoot, pkg.files, onProgress, pkg.metadata.name);
-        await verifyInstalledFiles(fs, stagingRoot, pkg);
-
-        const receipt = createPackageReceipt(pkg);
-        await writeReceipt(fs, receiptStagingPath, receipt);
-
-        diagnostic?.step("activate-staged-package");
-        onProgress?.({
-            stage: "commit",
-            progress: 0,
-            packageName: pkg.metadata.name
-        });
-
-        if (hadExistingPackage) {
-            await fs.rename(installRoot, backupRoot);
-            packageBackedUp = true;
+        await fs.mkdir(INSTALLATION_JOURNAL, { recursive: true });
+        await stage();
+        const plan: InstallationPlan = { schemaVersion: 1, name, packageType, packageHash: null, receiptHash: null, registryHash: null };
+        for (const { target, backup, recursive, field } of backupTargets(name, packageType)) {
+            if (!await fs.exists(target)) continue;
+            plan[field] = await backupHash(fs, target, recursive);
+            await fs.cp(target, backup, { recursive });
+            if (await backupHash(fs, backup, recursive) !== plan[field]) throw new Error(`Package backup verification failed: ${target}`);
         }
-
-        if (hadExistingReceipt) {
-            await fs.rename(receiptPath, receiptBackupPath);
-            receiptBackedUp = true;
-        }
-
-        await fs.rename(stagingRoot, installRoot);
-        packageInstalled = true;
-
-        await verifyInstalledFiles(fs, installRoot, pkg);
-
-        await fs.rename(receiptStagingPath, receiptPath);
-        receiptInstalled = true;
-
-        onProgress?.({
-            stage: "commit",
-            progress: 1,
-            packageName: pkg.metadata.name
-        });
-
-        diagnostic?.step("commit-package-registry");
-        const result = await commit({
-            name: pkg.metadata.name,
-            displayName: pkg.metadata.displayName,
-            version: pkg.metadata.version,
-            packageType: pkg.packageType,
-            path: installRoot,
-            manifest: pkg.manifest,
-            trust: pkg.trust
-        });
-        committed = true;
-
-        try {
-            onProgress?.({ stage: "complete", progress: 1, packageName: pkg.metadata.name });
-        } catch (error) {
-            console.error(error);
-        }
+        // This record is the durable boundary before any destructive operation.
+        await fs.writeFile(PLAN, JSON.stringify(plan), "utf8");
+        const result = await activate();
+        await fs.writeFile(FINISHED, "1\n", "utf8");
+        try { await fs.rm(INSTALLATION_JOURNAL, { recursive: true, force: true }); }
+        catch (error) { console.warn("Package installation cleanup pending", error); }
         return result;
     } catch (error) {
-        diagnostic?.record("rollback-started", { receiptInstalled, receiptBackedUp, packageInstalled, packageBackedUp });
-        try {
-            if (receiptInstalled) {
-                await fs.rm(receiptPath, { force: true });
-            } else {
-                await fs.rm(receiptStagingPath, { force: true });
-            }
-            if (receiptBackedUp) {
-                await fs.rename(receiptBackupPath, receiptPath);
-            }
-            if (packageInstalled) {
-                await fs.rm(installRoot, { recursive: true, force: true });
-            } else {
-                await fs.rm(stagingRoot, { recursive: true, force: true });
-            }
-            if (packageBackedUp) {
-                await fs.rename(backupRoot, installRoot);
-            }
-        } catch (rollbackError) {
-            diagnostic?.record("rollback-failed", { error: rollbackError });
-            throw new AggregateError([error, rollbackError], "Package installation and rollback failed", { cause: error });
-        }
-
-        diagnostic?.record("rollback-completed");
+        try { await recoverPackageInstallation(fs); }
+        catch (rollbackError) { throw new PackageInstallationRecoveryError([error, rollbackError], "Package installation and rollback failed. Recovery data has been retained."); }
         throw error;
-    } finally {
-        await cleanup(fs, stagingRoot, true);
-        await cleanup(fs, receiptStagingPath);
-        if (committed) {
-            await cleanup(fs, backupRoot, true);
-            await cleanup(fs, receiptBackupPath);
-        }
     }
+}
+
+export async function installPackage<T>(fs: NodeFS, pkg: LoadedPackage, commit: (pkg: InstalledPackage) => Promise<T>,
+    onProgress?: PackageInstallProgressHandler, diagnostic?: import("./packageDiagnostics").PackageOperation): Promise<T> {
+    validateLoadedPackage(pkg);
+    const name = pkg.metadata.name;
+    const installRoot = getPackageInstallRoot(name, pkg.packageType);
+    const receiptPath = getPackageReceiptPath(name);
+    const result = await installationTransaction(fs, name, pkg.packageType, async () => {
+        diagnostic?.step("write-staging-files");
+        onProgress?.({ stage: "write", progress: 0, packageName: name });
+        await writePackageFiles(fs, STAGED, pkg.files, onProgress, name);
+        await verifyInstalledFiles(fs, STAGED, pkg);
+        await writeReceipt(fs, STAGED_RECEIPT, createPackageReceipt(pkg));
+    }, async () => {
+        diagnostic?.step("activate-staged-package");
+        onProgress?.({ stage: "commit", progress: 0, packageName: name });
+        await fs.rm(installRoot, { recursive: true, force: true });
+        await fs.cp(STAGED, installRoot, { recursive: true });
+        await verifyInstalledFiles(fs, installRoot, pkg);
+        await fs.mkdir(path.dirname(receiptPath), { recursive: true });
+        await fs.copyFile(STAGED_RECEIPT, receiptPath);
+        onProgress?.({ stage: "commit", progress: 1, packageName: name });
+        diagnostic?.step("commit-package-registry");
+        return commit({ name, displayName: pkg.metadata.displayName, version: pkg.metadata.version,
+            packageType: pkg.packageType, path: installRoot, manifest: pkg.manifest, trust: pkg.trust });
+    });
+    try { onProgress?.({ stage: "complete", progress: 1, packageName: name }); }
+    catch (error) { console.error(error); }
+    return result;
 }
 
 export async function uninstallPackage(fs: NodeFS, name: string, packageType: PackageType, commit: () => Promise<boolean>): Promise<boolean> {
-    const installRoot = getPackageInstallRoot(name, packageType);
-    const receiptPath = getPackageReceiptPath(name);
-    const transactionId = randomUUID();
-    const backupRoot = `${installRoot}.uninstall-${transactionId}`;
-    const backupReceipt = `${receiptPath}.uninstall-${transactionId}`;
-    let packageBackedUp = false;
-    let receiptBackedUp = false;
-    let removed: boolean;
-
-    try {
-        if (await fs.exists(installRoot)) {
-            await fs.rename(installRoot, backupRoot);
-            packageBackedUp = true;
-        }
-        if (await fs.exists(receiptPath)) {
-            await fs.rename(receiptPath, backupReceipt);
-            receiptBackedUp = true;
-        }
-        removed = await commit();
-    } catch (error) {
-        if (receiptBackedUp) await fs.rename(backupReceipt, receiptPath);
-        if (packageBackedUp) await fs.rename(backupRoot, installRoot);
-        throw error;
-    }
-
-    if (packageBackedUp) await cleanup(fs, backupRoot, true);
-    if (receiptBackedUp) await cleanup(fs, backupReceipt);
-    return removed || packageBackedUp || receiptBackedUp;
+    const root = getPackageInstallRoot(name, packageType);
+    const receipt = getPackageReceiptPath(name);
+    return installationTransaction(fs, name, packageType, async () => {}, async () => {
+        const existed = Boolean(await fs.exists(root) || await fs.exists(receipt));
+        await fs.rm(root, { recursive: true, force: true });
+        await fs.rm(receipt, { force: true });
+        return await commit() || existed;
+    });
 }
