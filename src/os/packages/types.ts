@@ -33,6 +33,7 @@ export interface PackageArchiveMetadata {
 
 export interface PackageSignature {
     algorithm: "Ed25519";
+    payloadVersion: 2;
     keyId: string;
     value: string;
 }
@@ -84,10 +85,11 @@ export interface PackageSignatureResult {
     keyId: string | null;
     role: PackageTrustRole | null;
     diagnostics: {
-        reason: "missing-signature" | "unknown-key" | "unsupported-algorithm" | "payload-construction-failed" |
+        reason: "missing-signature" | "unknown-key" | "unsupported-algorithm" | "unsupported-payload-version" | "payload-construction-failed" |
             "invalid-base64" | "invalid-signature-length" | "key-import-failed" | "verifier-error" |
             "signature-mismatch" | null;
         algorithm?: "Ed25519";
+        payloadVersion?: 2;
         trustedKeyRole?: PackageTrustRole;
         backend?: "webcrypto" | "noble";
         signatureBytes?: number;
@@ -117,6 +119,8 @@ export interface PackageRelease {
     version: string;
     archiveSha256: string;
     packageType: PackageType;
+    /** Present on authenticated official releases. */
+    archiveUrl?: string;
 }
 
 export interface PackageRegistration {
@@ -148,6 +152,7 @@ export interface PackageReceipt {
 export interface InstalledPackageVerification {
     name: string;
     version: string | null;
+    archiveSha256: string | null;
     packageType: PackageType | null;
     valid: boolean;
     trusted: boolean;

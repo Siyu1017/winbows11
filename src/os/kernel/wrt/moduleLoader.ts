@@ -1,5 +1,6 @@
-import path from "../../fs/path";
 import type { NodeFS, Stats } from "../../fs/nodeFs";
+import type { PackageReader } from "../../packages/packageReader";
+import { getManagedPackageFile, getPackageRelativePath, readPackageWRTFileSource, readWRTFileSource, resolveWRTPath } from "./wrtFileSource";
 
 export interface WRTModuleResolveContext {
     dirname: string;
@@ -35,32 +36,42 @@ export interface WRTModuleLoader {
 export type WRTFileSystemProvider = (cwd: string) => Promise<NodeFS>;
 
 export function createDefaultWRTModuleLoader(getFS: WRTFileSystemProvider): WRTModuleLoader {
+    // An unmanaged runtime can import a managed module. Keep the authenticated
+    // package version pinned for its subsequent imports within this runtime.
+    const readers = new Map<string, PackageReader>();
+    const checkParentScope = (filename: string, parentURL: string, cwd: string) => {
+        const parent = getManagedPackageFile(resolveWRTPath(parentURL, cwd));
+        if (parent) getPackageRelativePath(parent.root, filename);
+    };
     return {
         async resolve(specifier, context) {
             if (!specifier) {
                 throw new Error("Module specifier cannot be empty");
             }
 
-            return {
-                id: path.resolve(context.dirname, specifier)
-            };
+            const id = resolveWRTPath(specifier, resolveWRTPath(context.dirname, context.cwd));
+            checkParentScope(id, context.parentURL, context.cwd);
+            return { id };
         },
 
         async load(module, context) {
+            const filename = resolveWRTPath(module.id, context.cwd);
+            checkParentScope(filename, context.parentURL, context.cwd);
             const fs = await getFS(context.cwd);
 
-            if (!await fs.exists(module.id)) {
-                throw new Error(`Module not found: ${module.id}`);
+            const managed = getManagedPackageFile(filename);
+            if (!managed) {
+                if (!await fs.exists(filename)) throw new Error(`Module not found: ${filename}`);
+                const stat = await fs.stat(filename) as Stats;
+                if (!stat.isFile()) throw new Error(`Module is not a file: ${filename}`);
             }
 
-            const stat = await fs.stat(module.id) as Stats;
-            if (!stat.isFile()) {
-                throw new Error(`Module is not a file: ${module.id}`);
-            }
-
+            const reader = managed && readers.get(managed.root);
+            const source = reader ? await readPackageWRTFileSource(reader, filename) : await readWRTFileSource(fs, filename);
+            if (source.packageReader) readers.set(source.packageReader.root, source.packageReader);
             return {
                 format: "wrt",
-                source: await fs.readFile(module.id, "utf8")
+                source: source.code
             };
         }
     };

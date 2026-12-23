@@ -4,6 +4,7 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import * as p from "@clack/prompts";
+import { PACKAGE_NAME_RE, SYSTEM_PACKAGE_PREFIX, isSystemPackage } from "../src/shared/packages/constants.js";
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const projectRoot = path.resolve(scriptDir, "..");
@@ -15,8 +16,6 @@ const appsRoot = path.join(projectRoot, "src", "packages", "apps");
 const systemAppsRoot = path.join(projectRoot, "src", "packages", "system-apps");
 const packageRoots = [appsRoot, systemAppsRoot];
 
-const PACKAGE_NAME_RE = /^[A-Za-z][A-Za-z0-9_-]*(?:\.[A-Za-z][A-Za-z0-9_-]*){0,2}$/;
-const SYSTEM_PACKAGE_NAME_RE = /^Microhard\.Winbows\.[A-Za-z][A-Za-z0-9_-]*$/;
 const VERSION_RE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 const APP_TYPES = ['gui', 'gui-with-rollup', 'cli'];
 
@@ -149,8 +148,8 @@ function validatePackageName(value, packageType) {
     if (!packageName) return "Package name is required";
     if (packageName.length > 128) return "Package name cannot exceed 128 characters";
     if (!PACKAGE_NAME_RE.test(packageName)) return "Package name must contain 1-3 valid dot-separated segments";
-    if (packageType === "system" && !SYSTEM_PACKAGE_NAME_RE.test(packageName)) return "System apps must use Microhard.Winbows.<Name>";
-    if (packageType === "application" && packageName.startsWith("Microhard.Winbows.")) return "Microhard.Winbows.* is reserved for system apps";
+    if (packageType === "system" && !isSystemPackage(packageName)) return "System apps must use Microhard.Winbows.<Name>";
+    if (packageType === "application" && isSystemPackage(packageName)) return "Microhard.Winbows.* is reserved for system apps";
 }
 
 function validateVersion(value) {
@@ -360,7 +359,7 @@ async function main() {
 
     const identityName = toIdentitySegment(displayName);
     const suggestedPackageName = packageType === "system"
-        ? `Microhard.Winbows.${identityName}`
+        ? `${SYSTEM_PACKAGE_PREFIX}${identityName}`
         : suggestedNamespace
             ? `${suggestedNamespace}.${identityName}`
             : null;

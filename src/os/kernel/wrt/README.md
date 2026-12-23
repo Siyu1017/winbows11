@@ -114,8 +114,8 @@ Calling `setLocale(null)` returns to browser detection.
 3. Build packages with `npm run packages:build-app -- <package-name>`. If the
    package contains an `app/rollup.config.js`, run its Rollup build first.
    Build the kernel with `npm run build`.
-4. Run `node --test scripts/i18n/localization.test.mjs` and
-   `node scripts/i18n/run.mjs <Chromium executable>` with the rebuilt system
+4. Run `node --test tests/scripts/i18n/localization.test.mjs` and
+   `node tests/scripts/i18n/run.mjs <Chromium executable>` with the rebuilt system
    packages available under `public/packages`.
    After the production build, add `--production` to smoke-test the emitted
    pages and kernel in the browser.

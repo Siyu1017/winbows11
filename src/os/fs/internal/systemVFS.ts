@@ -10,7 +10,6 @@ export const SYSTEM_VOLUME = Object.freeze({ id: 'C', storeName: 'volume_C' });
 let initialization: Promise<VFS> | null = null;
 let systemDriver: Driver | null = null;
 let usingMemoryDriver = false;
-
 export type VolumeInfo = {
     id: string;
     mountPath: string;
@@ -24,10 +23,12 @@ export type VolumeInfo = {
 /** Mount the internal C: volume. Migration policy is owned by boot, not VFS. */
 export function initializeSystemVFS(): Promise<VFS> {
     initialization ??= (async () => {
+        const driver = new IndexedDBDriver(SYSTEM_VOLUME);
         try {
-            return await mount(new IndexedDBDriver(SYSTEM_VOLUME), "IndexedDB");
+            return await mount(driver, "IndexedDB");
         } catch (error) {
             if (error instanceof VFSCorruptionError) throw error;
+            await driver.dispose();
             // Safari private browsing may expose indexedDB but reject open() or
             // transactions. Keep the desktop usable with a session-only volume.
             WinbowsDebugLog.append({ module: 'VFS', level: 'warn', args: [
@@ -37,7 +38,7 @@ export function initializeSystemVFS(): Promise<VFS> {
             usingMemoryDriver = true;
             return vfs;
         }
-    })();
+    })().catch(error => { initialization = null; throw error; });
     return initialization;
 }
 

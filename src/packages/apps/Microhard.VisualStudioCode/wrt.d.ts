@@ -233,145 +233,6 @@ declare namespace stdio {
     }
 }
 
-/** WRT child processes run WRT scripts; host shells and Node IPC are unavailable. */
-declare namespace child_process {
-    type Signal = 'SIGINT' | 'SIGKILL' | 'SIGTERM' | 'SIGSTOP' | 'SIGCONT';
-    type StdioMode = 'pipe' | 'ignore' | 'inherit';
-    interface SpawnOptions {
-        cwd?: string;
-        env?: Record<string, string | undefined>;
-        stdio?: StdioMode | Array<StdioMode | number | null | undefined>;
-        shell?: boolean | string;
-    }
-    type ExecCallback = (error: Error | null, stdout: string, stderr: string) => void;
-    class ChildProcess extends EventEmitter {
-        connected: boolean;
-        signalCode: Signal | null;
-        exitCode: number | null;
-        killed: boolean;
-        pid: number | undefined;
-        spawnfile: string | null;
-        spawnargs: string[];
-        stdin: stdio.InputStream | null;
-        stdout: stdio.OutputStream | null;
-        stderr: stdio.OutputStream | null;
-        kill(signal?: Signal | number): boolean;
-    }
-    function spawn(file: string, args?: string[], options?: SpawnOptions): ChildProcess;
-    function spawn(file: string, options?: SpawnOptions): ChildProcess;
-    function fork(modulePath: string, args?: string[], options?: SpawnOptions): ChildProcess;
-    function fork(modulePath: string, options?: SpawnOptions): ChildProcess;
-    function exec(command: string, callback?: ExecCallback): ChildProcess;
-    function exec(command: string, options: SpawnOptions, callback?: ExecCallback): ChildProcess;
-    function execFile(file: string, callback?: ExecCallback): ChildProcess;
-    function execFile(file: string, options: SpawnOptions, callback?: ExecCallback): ChildProcess;
-    function execFile(file: string, args: string[], callback?: ExecCallback): ChildProcess;
-    function execFile(file: string, args: string[], options: SpawnOptions, callback?: ExecCallback): ChildProcess;
-}
-
-/** Node.js-compatible asynchronous filesystem API backed by Winbows VFS. */
-declare namespace fs {
-  type PathLike = string;
-  type Encoding = string | null;
-  class Stats {
-    readonly type: 'file' | 'dir'; readonly size: number;
-    readonly atimeMs: number; readonly mtimeMs: number; readonly ctimeMs: number; readonly birthtimeMs: number;
-    readonly atime: Date; readonly mtime: Date; readonly ctime: Date; readonly birthtime: Date;
-    isFile(): boolean; isDirectory(): boolean; isBlockDevice(): boolean; isCharacterDevice(): boolean;
-    isSymbolicLink(): boolean; isFIFO(): boolean; isSocket(): boolean;
-  }
-  class Dirent {
-    readonly name: string;
-    isFile(): boolean; isDirectory(): boolean; isBlockDevice(): boolean; isCharacterDevice(): boolean;
-    isSymbolicLink(): boolean; isFIFO(): boolean; isSocket(): boolean;
-  }
-  class FileHandle {
-    readonly path: string; close(): Promise<void>; stat(): Promise<Stats>;
-    readFile(options?: Encoding | { encoding?: Encoding }): Promise<string | Uint8Array>;
-    writeFile(data: string | Uint8Array | ArrayBuffer | Blob, options?: Encoding | { encoding?: Encoding }): Promise<void>;
-    appendFile(data: string | Uint8Array | ArrayBuffer | Blob, options?: Encoding | { encoding?: Encoding }): Promise<void>;
-  }
-  const constants: { readonly F_OK: 0; readonly R_OK: 4; readonly W_OK: 2; readonly X_OK: 1; readonly COPYFILE_EXCL: 1 };
-  function access(path: PathLike, mode?: number): Promise<void>;
-  function appendFile(path: PathLike, data: string | Uint8Array | ArrayBuffer | Blob, options?: Encoding | { encoding?: Encoding }): Promise<void>;
-  function copyFile(source: PathLike, destination: PathLike, flags?: number): Promise<void>;
-  function cp(source: PathLike, destination: PathLike, options?: { recursive?: boolean; force?: boolean }): Promise<void>;
-  function exists(path: PathLike): Promise<boolean>;
-  function lstat(path: PathLike): Promise<Stats>;
-  function mkdir(path: PathLike, options?: { recursive?: boolean }): Promise<string | undefined>;
-  function mkdtemp(prefix: string): Promise<string>;
-  function open(path: PathLike, flags?: string): Promise<FileHandle>;
-  function readFile(path: PathLike, options: string | { encoding: string }): Promise<string>;
-  function readFile(path: PathLike, options?: null | { encoding?: null }): Promise<Uint8Array>;
-  function readdir(path: PathLike, options?: { recursive?: boolean }): Promise<string[]>;
-  function readdir(path: PathLike, options: { withFileTypes: true; recursive?: boolean }): Promise<Dirent[]>;
-  function realpath(path: PathLike): Promise<string>;
-  function rename(source: PathLike, destination: PathLike): Promise<void>;
-  function rm(path: PathLike, options?: { recursive?: boolean; force?: boolean }): Promise<void>;
-  function rmdir(path: PathLike, options?: { recursive?: boolean }): Promise<void>;
-  function stat(path: PathLike): Promise<Stats>;
-  function unlink(path: PathLike): Promise<void>;
-  function writeFile(path: PathLike, data: string | Uint8Array | ArrayBuffer | Blob, options?: Encoding | { encoding?: Encoding }): Promise<void>;
-  function watch(path: PathLike, listener?: (event: 'rename' | 'change', filename: string) => void): { close(): void };
-  namespace promises {
-    const access: typeof fs.access; const appendFile: typeof fs.appendFile; const copyFile: typeof fs.copyFile;
-    const cp: typeof fs.cp; const mkdir: typeof fs.mkdir; const mkdtemp: typeof fs.mkdtemp; const open: typeof fs.open;
-    const readFile: typeof fs.readFile; const readdir: typeof fs.readdir; const realpath: typeof fs.realpath;
-    const rename: typeof fs.rename; const rm: typeof fs.rm; const rmdir: typeof fs.rmdir; const stat: typeof fs.stat;
-    const unlink: typeof fs.unlink; const writeFile: typeof fs.writeFile;
-  }
-}
-
-declare namespace IPC {
-    const runtimeId: string;
-    function listen(pipeName: string): PipeServer;
-    function connect(pipeName: string): PipeClient;
-    function close(): void;
-}
-/** Node.js-compatible path utilities using Winbows C:/ public paths. */
-declare namespace path {
-  const sep: '/';
-  const delimiter: ';';
-  function normalize(value: string): string;
-  function join(...values: string[]): string;
-  function resolve(...values: string[]): string;
-  function isAbsolute(value: string): boolean;
-  function dirname(value: string): string;
-  function basename(value: string, suffix?: string): string;
-  function extname(value: string): string;
-  function relative(from: string, to: string): string;
-  function parse(value: string): { root: string; dir: string; base: string; ext: string; name: string };
-  function format(value: { dir?: string; root?: string; base?: string; name?: string; ext?: string }): string;
-  function toNamespacedPath(value: string): string;
-  const posix: typeof path;
-  const win32: typeof path;
-}
-
-declare const process: Process;
-
-interface appData {
-    basePath: string;
-    entryScript: string;
-    icon: string;
-}
-
-declare namespace appRegistry {
-    function install(): void;
-    function uninstall(): void;
-    function update(): void;
-
-    function getIcon(path: string): string;
-    function getApp(path: string): {
-        basePath: string;
-        entryScript: string;
-        icon: string;
-        name: string;
-    } | {};
-    function exists(name: string): boolean;
-    function getInfoByName(name: string): appData | {};
-    function getInfoByPath(path: string): appData | {};
-    function getInfoByAppId(appId: string): appData | {};
-}
 /**
  * Represents a shell instance in WRT
  */
@@ -535,7 +396,6 @@ declare namespace System {
 // System APIs, but global APIs: appRegistry, ShellInstance, WinUI, tasklist, WApplication
 // System: commandRegistry, fileIcons, fileViewers, information, rom, shell, theme
 
-
 declare namespace WApplication {
     namespace app {
         function on(event: string, handler: Function): void;
@@ -553,6 +413,146 @@ declare namespace WApplication {
 declare namespace WinUI {
     function createIcon(name: string, size?: number | string): HTMLSpanElement | null;
 }
+
+interface appData {
+    basePath: string;
+    entryScript: string;
+    icon: string;
+}
+
+declare namespace appRegistry {
+    function install(): void;
+    function uninstall(): void;
+    function update(): void;
+
+    function getIcon(path: string): string;
+    function getApp(path: string): {
+        basePath: string;
+        entryScript: string;
+        icon: string;
+        name: string;
+    } | {};
+    function exists(name: string): boolean;
+    function getInfoByName(name: string): appData | {};
+    function getInfoByPath(path: string): appData | {};
+    function getInfoByAppId(appId: string): appData | {};
+}
+
+/** WRT child processes run WRT scripts; host shells and Node IPC are unavailable. */
+declare namespace child_process {
+    type Signal = 'SIGINT' | 'SIGKILL' | 'SIGTERM' | 'SIGSTOP' | 'SIGCONT';
+    type StdioMode = 'pipe' | 'ignore' | 'inherit';
+    interface SpawnOptions {
+        cwd?: string;
+        env?: Record<string, string | undefined>;
+        stdio?: StdioMode | Array<StdioMode | number | null | undefined>;
+        shell?: boolean | string;
+    }
+    type ExecCallback = (error: Error | null, stdout: string, stderr: string) => void;
+    class ChildProcess extends EventEmitter {
+        connected: boolean;
+        signalCode: Signal | null;
+        exitCode: number | null;
+        killed: boolean;
+        pid: number | undefined;
+        spawnfile: string | null;
+        spawnargs: string[];
+        stdin: stdio.InputStream | null;
+        stdout: stdio.OutputStream | null;
+        stderr: stdio.OutputStream | null;
+        kill(signal?: Signal | number): boolean;
+    }
+    function spawn(file: string, args?: string[], options?: SpawnOptions): ChildProcess;
+    function spawn(file: string, options?: SpawnOptions): ChildProcess;
+    function fork(modulePath: string, args?: string[], options?: SpawnOptions): ChildProcess;
+    function fork(modulePath: string, options?: SpawnOptions): ChildProcess;
+    function exec(command: string, callback?: ExecCallback): ChildProcess;
+    function exec(command: string, options: SpawnOptions, callback?: ExecCallback): ChildProcess;
+    function execFile(file: string, callback?: ExecCallback): ChildProcess;
+    function execFile(file: string, options: SpawnOptions, callback?: ExecCallback): ChildProcess;
+    function execFile(file: string, args: string[], callback?: ExecCallback): ChildProcess;
+    function execFile(file: string, args: string[], options: SpawnOptions, callback?: ExecCallback): ChildProcess;
+}
+
+/** Node.js-compatible asynchronous filesystem API backed by Winbows VFS. */
+declare namespace fs {
+  type PathLike = string;
+  type Encoding = string | null;
+  class Stats {
+    readonly type: 'file' | 'dir'; readonly size: number;
+    readonly atimeMs: number; readonly mtimeMs: number; readonly ctimeMs: number; readonly birthtimeMs: number;
+    readonly atime: Date; readonly mtime: Date; readonly ctime: Date; readonly birthtime: Date;
+    isFile(): boolean; isDirectory(): boolean; isBlockDevice(): boolean; isCharacterDevice(): boolean;
+    isSymbolicLink(): boolean; isFIFO(): boolean; isSocket(): boolean;
+  }
+  class Dirent {
+    readonly name: string;
+    isFile(): boolean; isDirectory(): boolean; isBlockDevice(): boolean; isCharacterDevice(): boolean;
+    isSymbolicLink(): boolean; isFIFO(): boolean; isSocket(): boolean;
+  }
+  class FileHandle {
+    readonly path: string; close(): Promise<void>; stat(): Promise<Stats>;
+    readFile(options?: Encoding | { encoding?: Encoding }): Promise<string | Uint8Array>;
+    writeFile(data: string | Uint8Array | ArrayBuffer | Blob, options?: Encoding | { encoding?: Encoding }): Promise<void>;
+    appendFile(data: string | Uint8Array | ArrayBuffer | Blob, options?: Encoding | { encoding?: Encoding }): Promise<void>;
+  }
+  const constants: { readonly F_OK: 0; readonly R_OK: 4; readonly W_OK: 2; readonly X_OK: 1; readonly COPYFILE_EXCL: 1 };
+  function access(path: PathLike, mode?: number): Promise<void>;
+  function appendFile(path: PathLike, data: string | Uint8Array | ArrayBuffer | Blob, options?: Encoding | { encoding?: Encoding }): Promise<void>;
+  function copyFile(source: PathLike, destination: PathLike, flags?: number): Promise<void>;
+  function cp(source: PathLike, destination: PathLike, options?: { recursive?: boolean; force?: boolean }): Promise<void>;
+  function exists(path: PathLike): Promise<boolean>;
+  function lstat(path: PathLike): Promise<Stats>;
+  function mkdir(path: PathLike, options?: { recursive?: boolean }): Promise<string | undefined>;
+  function mkdtemp(prefix: string): Promise<string>;
+  function open(path: PathLike, flags?: string): Promise<FileHandle>;
+  function readFile(path: PathLike, options: string | { encoding: string }): Promise<string>;
+  function readFile(path: PathLike, options?: null | { encoding?: null }): Promise<Uint8Array>;
+  function readdir(path: PathLike, options?: { recursive?: boolean }): Promise<string[]>;
+  function readdir(path: PathLike, options: { withFileTypes: true; recursive?: boolean }): Promise<Dirent[]>;
+  function realpath(path: PathLike): Promise<string>;
+  function rename(source: PathLike, destination: PathLike): Promise<void>;
+  function rm(path: PathLike, options?: { recursive?: boolean; force?: boolean }): Promise<void>;
+  function rmdir(path: PathLike, options?: { recursive?: boolean }): Promise<void>;
+  function stat(path: PathLike): Promise<Stats>;
+  function unlink(path: PathLike): Promise<void>;
+  function writeFile(path: PathLike, data: string | Uint8Array | ArrayBuffer | Blob, options?: Encoding | { encoding?: Encoding }): Promise<void>;
+  function watch(path: PathLike, listener?: (event: 'rename' | 'change', filename: string) => void): { close(): void };
+  namespace promises {
+    const access: typeof fs.access; const appendFile: typeof fs.appendFile; const copyFile: typeof fs.copyFile;
+    const cp: typeof fs.cp; const mkdir: typeof fs.mkdir; const mkdtemp: typeof fs.mkdtemp; const open: typeof fs.open;
+    const readFile: typeof fs.readFile; const readdir: typeof fs.readdir; const realpath: typeof fs.realpath;
+    const rename: typeof fs.rename; const rm: typeof fs.rm; const rmdir: typeof fs.rmdir; const stat: typeof fs.stat;
+    const unlink: typeof fs.unlink; const writeFile: typeof fs.writeFile;
+  }
+}
+
+declare namespace IPC {
+    const runtimeId: string;
+    function listen(pipeName: string): PipeServer;
+    function connect(pipeName: string): PipeClient;
+    function close(): void;
+}
+/** Node.js-compatible path utilities using Winbows C:/ public paths. */
+declare namespace path {
+  const sep: '/';
+  const delimiter: ';';
+  function normalize(value: string): string;
+  function join(...values: string[]): string;
+  function resolve(...values: string[]): string;
+  function isAbsolute(value: string): boolean;
+  function dirname(value: string): string;
+  function basename(value: string, suffix?: string): string;
+  function extname(value: string): string;
+  function relative(from: string, to: string): string;
+  function parse(value: string): { root: string; dir: string; base: string; ext: string; name: string };
+  function format(value: { dir?: string; root?: string; base?: string; name?: string; ext?: string }): string;
+  function toNamespacedPath(value: string): string;
+  const posix: typeof path;
+  const win32: typeof path;
+}
+
+declare const process: Process;
 
 /* WRT global types */
 

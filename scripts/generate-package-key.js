@@ -8,8 +8,9 @@ import { fileURLToPath } from "node:url";
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const projectRoot = path.resolve(scriptDir, "..");
 const outputDir = path.join(projectRoot, "keys");
-const privateKeyPath = path.join(outputDir, "winbows-system-private.pem");
-const publicKeyPath = path.join(outputDir, "winbows-system-public.pem");
+const keyName = process.argv.includes("--catalog") ? "winbows-catalog" : "winbows-system";
+const privateKeyPath = path.join(outputDir, `${keyName}-private.pem`);
+const publicKeyPath = path.join(outputDir, `${keyName}-public.pem`);
 
 async function exists(target) {
     try {
@@ -22,7 +23,7 @@ async function exists(target) {
 
 async function main() {
     if (await exists(privateKeyPath) || await exists(publicKeyPath)) {
-        throw new Error("System package signing key already exists");
+        throw new Error(`${keyName} signing key already exists`);
     }
 
     const { privateKey, publicKey } = crypto.generateKeyPairSync("ed25519", {
@@ -38,11 +39,11 @@ async function main() {
 
     await fsp.mkdir(outputDir, { recursive: true });
     await Promise.all([
-        fsp.writeFile(privateKeyPath, privateKey, { encoding: "utf8", mode: 0o600 }),
-        fsp.writeFile(publicKeyPath, publicKey, "utf8")
+        fsp.writeFile(privateKeyPath, privateKey, { encoding: "utf8", mode: 0o600, flag: "wx" }),
+        fsp.writeFile(publicKeyPath, publicKey, { encoding: "utf8", flag: "wx" })
     ]);
 
-    console.log("Generated system package signing key pair:");
+    console.log(`Generated ${keyName} signing key pair:`);
     console.log(`  Private: ${path.relative(projectRoot, privateKeyPath)}`);
     console.log(`  Public:  ${path.relative(projectRoot, publicKeyPath)}`);
 }

@@ -1,6 +1,29 @@
 import { SHA256_RE, COMMAND_RE, PROTOCOL_RE } from "./constants.js";
 import { parsePackageLocales } from "./locales.js";
 
+export const CURRENT_PACKAGE_SIGNING_PAYLOAD_VERSION = 2;
+
+/** Compare strings lexicographically by their UTF-16 code units, without collation or normalization. */
+export function comparePackageStrings(a, b) {
+    return a < b ? -1 : a > b ? 1 : 0;
+}
+
+export class UnsupportedPackageSigningPayloadVersionError extends Error {
+    constructor(version) {
+        super(version === undefined
+            ? "Missing package signature payload version; expected version 2"
+            : "Unsupported package signature payload version; expected version 2");
+        this.name = "UnsupportedPackageSigningPayloadVersionError";
+    }
+}
+
+export function assertPackageSigningPayloadVersion(signature) {
+    const version = signature && Object.hasOwn(signature, "payloadVersion") ? signature.payloadVersion : undefined;
+    if (version !== CURRENT_PACKAGE_SIGNING_PAYLOAD_VERSION) {
+        throw new UnsupportedPackageSigningPayloadVersionError(version);
+    }
+}
+
 function normalizeStringList(value, field, pattern) {
     if (value === undefined) return [];
     if (!Array.isArray(value)) {
@@ -19,13 +42,15 @@ function normalizeStringList(value, field, pattern) {
         seen.add(item);
     }
 
-    return [...value].sort();
+    return [...value].sort(comparePackageStrings);
 }
 
 export function createPackageSigningPayload(metadata) {
     if (!metadata || typeof metadata !== "object") {
         throw new TypeError("Package metadata must be an object");
     }
+
+    if (metadata.signature !== undefined) assertPackageSigningPayloadVersion(metadata.signature);
 
     if (typeof metadata.name !== "string" || !metadata.name) {
         throw new TypeError("Package name is required");
@@ -45,7 +70,7 @@ export function createPackageSigningPayload(metadata) {
         throw new TypeError("Package content files are required");
     }
 
-    const fileEntries = Object.entries(files).sort(([a], [b]) => a.localeCompare(b));
+    const fileEntries = Object.entries(files).sort(([a], [b]) => comparePackageStrings(a, b));
     if (fileEntries.length === 0) {
         throw new TypeError("Package content files cannot be empty");
     }
@@ -71,7 +96,7 @@ export function createPackageSigningPayload(metadata) {
     const locales = parsePackageLocales(metadata.locales);
 
     return [
-        "winbows-package-v1",
+        "winbows-package-v2",
         `commands:${JSON.stringify(commands)}`,
         `protocols:${JSON.stringify(protocols)}`,
         ...(locales ? [`locales:${JSON.stringify(locales)}`] : []),
@@ -80,4 +105,15 @@ export function createPackageSigningPayload(metadata) {
         archiveSha256,
         ...fileLines
     ].join("\n");
+}
+
+const encoder = new TextEncoder();
+
+export function createPackageSigningPayloadBytes(metadata) {
+    return encoder.encode(createPackageSigningPayload(metadata));
+}
+
+export function decodePackageSignature(value) {
+    const binary = atob(value);
+    return Uint8Array.from(binary, character => character.charCodeAt(0));
 }

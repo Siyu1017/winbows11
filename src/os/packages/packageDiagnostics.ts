@@ -17,7 +17,8 @@ export class PackageOperation {
         private readonly packageSource: "network" | "installed",
         name?: string,
         version?: string,
-        private readonly parentOperationId?: string
+        private readonly parentOperationId?: string,
+        private readonly onStep?: (stage: string) => void
     ) {
         this.identify(name, version);
     }
@@ -42,6 +43,7 @@ export class PackageOperation {
     step(stage: string, details?: Record<string, unknown>): void {
         this.stage = stage;
         this.record("stage", details);
+        this.onStep?.(stage);
     }
 
     record(event: string, details?: Record<string, unknown>): void {

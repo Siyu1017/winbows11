@@ -1,4 +1,6 @@
+tests/**/.*
 tests
+!/tests
 node_modules
 dev
 logs

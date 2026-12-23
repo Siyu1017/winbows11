@@ -14,10 +14,11 @@ import { serializeLogValue } from "../../runtime/logSerialization.js";
 import { child_process } from "./lib/child_process";
 import _process from "./lib/process.js";
 import { createDefaultWRTModuleLoader } from "./moduleLoader";
+import { createPackageModuleLoader } from "./packageModuleLoader";
+import { getManagedPackageFile, isVerifiedWRTFileSource, readWRTFileSource, resolveWRTPath, type WRTFileSource } from "./wrtFileSource";
 import type { WRTModuleLoader, WRTModuleResolveContext } from "./moduleLoader";
 import type { PackageReader } from "../../packages/packageReader";
 import { createRuntimeLocalization } from "../../i18n/runtimeLocalization";
-import type { WRTLauncher } from "./wrtLauncher";
 import minimist from "minimist";
 
 type WRTType = "cli" | "gui";
@@ -48,6 +49,7 @@ interface WRTConstructorOptions {
     processOptions?: WRTProcessOptions;
     moduleLoader?: WRTModuleLoader;
     packageReader?: PackageReader;
+    fileSource?: WRTFileSource;
 }
 
 interface WRTModule {
@@ -280,6 +282,7 @@ class WRT extends EventEmitter {
 
     private readonly entrySource: string;
     private readonly moduleLoader: WRTModuleLoader;
+    private readonly defaultModuleLoader: WRTModuleLoader;
     private readonly modules = new Map<string, WRTModule>();
     private readonly timers = new RuntimeTimers();
     private readonly filesystemManager = new RuntimeFileSystemManager();
@@ -300,7 +303,8 @@ class WRT extends EventEmitter {
         parentProcess,
         processOptions = {},
         moduleLoader,
-        packageReader
+        packageReader,
+        fileSource
     }: WRTConstructorOptions = {}) {
         super();
 
@@ -308,15 +312,28 @@ class WRT extends EventEmitter {
             throw new TypeError(`WRT code must be a string, got ${Object.prototype.toString.call(code)}`);
         }
 
+        const filename = __filename ?? fileSource?.filename;
+        const resolvedFilename = filename && resolveWRTPath(filename, __dirname ?? processOptions.cwd ?? processOptions.shellCwd ?? "C:/");
+        const managed = resolvedFilename && getManagedPackageFile(resolvedFilename);
+        if (fileSource && (!resolvedFilename || !isVerifiedWRTFileSource(fileSource, resolvedFilename, code))) {
+            throw new Error(`WRT file source does not match verified source: ${filename}`);
+        }
+        if (managed && !fileSource?.packageReader) {
+            throw new Error(`Managed package execution requires verified file source: ${resolvedFilename}`);
+        }
+        if (packageReader && packageReader !== fileSource?.packageReader) {
+            throw new Error("Managed package execution requires its verified package context");
+        }
+
         this.entrySource = code;
         this.runtimeId = utils.randomID(12);
         this.runtimeId = this.runtimeId;
-        this.packageReader = packageReader;
-        this.packageName = packageReader?.name;
+        this.packageReader = fileSource?.packageReader ?? undefined;
+        this.packageName = this.packageReader?.name;
 
-        if (__filename) {
-            this.__filename = __filename;
-            this.__dirname = __dirname || path.dirname(__filename);
+        if (resolvedFilename) {
+            this.__filename = fileSource?.filename ?? resolvedFilename;
+            this.__dirname = fileSource?.dirname ?? (__dirname || path.dirname(this.__filename));
         } else {
             this.__filename = `C:/wrt/snippets/anonymous_${this.runtimeId}`;
             this.__dirname = "C:/";
@@ -407,11 +424,12 @@ class WRT extends EventEmitter {
             fs.setCwd(event.value);
         });
 
-        this.moduleLoader = moduleLoader ?? createDefaultWRTModuleLoader(async () => {
+        this.defaultModuleLoader = createDefaultWRTModuleLoader(async () => {
             return this.processFSPromise;
         });
+        this.moduleLoader = this.packageReader ? createPackageModuleLoader(this.packageReader) : moduleLoader ?? this.defaultModuleLoader;
 
-        this.localization = createRuntimeLocalization(packageReader, ModuleManager.get("PackageManager"));
+        this.localization = createRuntimeLocalization(this.packageReader, ModuleManager.get("PackageManager"));
         this.mountAPI({ name: "Localization", api: this.localization.api });
         this.installBuiltins();
 
@@ -445,8 +463,10 @@ class WRT extends EventEmitter {
     }
 
     async main(): Promise<WRTMainResult> {
-        let phase = 'evaluate-entry';
+        let phase = 'verify-entry-context';
         try {
+            await this.packageReader?.assertCurrentReceipt();
+            phase = 'evaluate-entry';
             const result = await this.evaluateModule(
                 this.entrySource,
                 this.__filename,
@@ -514,13 +534,23 @@ class WRT extends EventEmitter {
             parentURL: context.parentURL ?? this.__filename
         };
 
-        const resolved = await this.moduleLoader.resolve(specifier, resolveContext);
+        const managedParent = getManagedPackageFile(resolveWRTPath(resolveContext.parentURL, resolveContext.cwd));
+        // An unmanaged runtime may import an authenticated package module, but
+        // that module's own imports must still remain inside its package root.
+        const loader = managedParent && !this.packageReader ? this.defaultModuleLoader : this.moduleLoader;
+        let resolved = await loader.resolve(specifier, resolveContext);
+        const filename = resolveWRTPath(resolved.id, resolveWRTPath(resolveContext.dirname, resolveContext.cwd));
+        const managedModule = getManagedPackageFile(filename);
+        if (managedModule) resolved = { id: filename };
         const cached = this.modules.get(resolved.id);
         if (cached) {
             return cached.exports;
         }
 
-        const loaded = await this.moduleLoader.load(resolved, {
+        // Custom loaders are permitted for unmanaged modules. A managed path
+        // always uses the package-aware loader, irrespective of its resolver.
+        const sourceLoader = managedModule && !this.packageReader ? this.defaultModuleLoader : loader;
+        const loaded = await sourceLoader.load(resolved, {
             dirname: path.dirname(resolved.id),
             cwd: this.process.cwd(),
             parentURL: resolveContext.parentURL
@@ -576,22 +606,12 @@ class WRT extends EventEmitter {
                 stderr
             }) => {
                 const childFS = await getProcessFS(cwd);
-                const resolvedFile = path.resolve(cwd, file);
-
-                if (!await childFS.exists(resolvedFile)) {
-                    throw new Error(`Program not found: ${resolvedFile}`);
-                }
-
-                const launcher: WRTLauncher | undefined = ModuleManager.get("WRTLauncher");
-                const source = await launcher?.readFileSource(resolvedFile);
-                const childCode = source?.code ?? await childFS.readFile(resolvedFile, "utf8");
+                const source = await readWRTFileSource(childFS, file, cwd);
 
                 return new WRT({
-                    code: childCode,
-                    __filename: resolvedFile,
-                    __dirname: path.dirname(resolvedFile),
-                    packageReader: source?.packageReader ?? undefined,
-                    moduleLoader: source?.moduleLoader ?? undefined,
+                    code: source.code,
+                    __filename: source.filename,
+                    fileSource: source,
                     argv: args,
                     type: "cli",
                     parentProcess: parent,
@@ -748,12 +768,13 @@ class WRT extends EventEmitter {
             const pipeName = `kernel://winbows-console/${utils.randomID(64)}`;
             const ipc = System.processAPIs.IPC.listen(pipeName);
             const fs = await this.processFSPromise;
-            const code = await fs.readFile(file, "utf8");
+            const source = await readWRTFileSource(fs, file);
 
             const WRT = ModuleManager.get('WRT');
             const wrt = new WRT({
-                code,
+                code: source.code,
                 __filename: file,
+                fileSource: source,
                 parentProcess: this.process,
                 processOptions: { user: this.process.user },
                 options: {

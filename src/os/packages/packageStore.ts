@@ -112,7 +112,9 @@ export function createPackageStoreAPI(
                     installedVersion: entry.version,
                     availableVersion: release?.version ?? null,
                     updateAvailable: Boolean(release && release.packageType === packageType &&
-                        isNewerRelease(release, entry.version, app?.archiveSha256 ?? null)),
+                        (packageType === "system"
+                            ? release.version !== entry.version || release.archiveSha256 !== (app?.archiveSha256 ?? null)
+                            : isNewerRelease(release, entry.version, app?.archiveSha256 ?? null))),
                     canOpen: app !== null,
                     canOpenFolder: explorerAvailable && Boolean(app || legacy),
                     canUninstall: !isRequiredSystemPackage(entry.name)

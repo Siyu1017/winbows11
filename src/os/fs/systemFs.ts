@@ -12,7 +12,7 @@ export function initializeSystemFS(): Promise<NodeFS> {
     initialization ??= initializeSystemVFS().then(vfs => {
         systemFS = new NodeFS(new FS(vfs, 'C:/', SYSTEM_VOLUME.id));
         return systemFS;
-    });
+    }).catch(error => { initialization = null; throw error; });
     return initialization;
 }
 

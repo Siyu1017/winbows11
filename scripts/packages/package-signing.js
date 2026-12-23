@@ -1,12 +1,15 @@
-import { createPackageSigningPayload } from "../../src/shared/packages/signing-payload.js";
+import { CURRENT_PACKAGE_SIGNING_PAYLOAD_VERSION, createPackageSigningPayloadBytes, decodePackageSignature } from "../../src/shared/packages/signing-payload.js";
 import { signData, verifyData } from "./signing.js";
 
 export function signPackage(metadata, privateKey, keyId) {
-    const payload = createPackageSigningPayload(metadata);
+    const unsignedMetadata = { ...metadata };
+    delete unsignedMetadata.signature;
+    const payload = createPackageSigningPayloadBytes(unsignedMetadata);
     const signature = signData(payload, privateKey);
 
     return {
         algorithm: "Ed25519",
+        payloadVersion: CURRENT_PACKAGE_SIGNING_PAYLOAD_VERSION,
         keyId,
         value: signature.toString("base64")
     };
@@ -19,9 +22,12 @@ export function verifyPackage(metadata, publicKey) {
     if (signature.algorithm !== "Ed25519") return false;
     if (typeof signature.value !== "string") return false;
 
-    return verifyData(
-        createPackageSigningPayload(metadata),
-        Buffer.from(signature.value, "base64"),
-        publicKey
-    );
+    let payload, signatureBytes;
+    try {
+        payload = createPackageSigningPayloadBytes(metadata);
+        signatureBytes = decodePackageSignature(signature.value);
+    } catch {
+        return false;
+    }
+    return signatureBytes.length === 64 && verifyData(payload, signatureBytes, publicKey);
 }

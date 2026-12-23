@@ -55,6 +55,27 @@ All notable changes to this project will be documented in this file.
 
 - Standardized the lock screen clock on a 12-hour `h:mm` format across display languages
 
+## v1.1.2 (2026-12-22)
+
+### Fixed
+
+- Fixed system package signature verification failures caused by locale-dependent filename sorting. Signing payload version 2 is now required and uses deterministic UTF-16 code-unit ordering
+- Made package archive and content ordering independent of the build locale and standardized ZIP file entry permissions and signature byte encoding across build and runtime verification
+- Allow package metadata and archive downloads to follow normal HTTP redirects while retaining catalog authorization, signature verification and archive integrity checks
+- Simplified package and catalog resource locators to support redirected catalogs, CDN paths and relative URLs resolved against the final response URL. Official archive downloads continue to use the authenticated catalog locator and verified content hashes
+- Fixed startup reinstalling explicitly removed optional system packages and failing on unsuccessful updates when the previous installation remains verified. Failed installation recovery retains its journal and backups and offers an explicit retry
+
+### Changed
+
+- Official system packages installed with signing payload version 1 now migrate through verified version 2 reinstallation before normal boot. A persistent journal stages all replacements, preserves original package files and receipts, and resumes interrupted installations without touching VSCode user data or unrelated ProgramData content
+- Extended the existing filesystem migration interface with per-package progress, retry, debug log export and recovery after refresh. Required package migrations cannot be deferred
+- Simplified startup, package migration and provisioning coordination for single-tab operation. Persistent installation journals recover interrupted package and registry writes without lease timeouts
+- Authenticated the official system package catalog with a dedicated Ed25519 release key, explicit release sequences, package identity validation and authorized archive destinations
+- Simplified runtime catalog verification to a developer-controlled minimum release sequence, removing persisted catalog history checks to support intentional deployment rollbacks while retaining catalog and package signature verification
+- Unified automatic system package provisioning around the exact official catalog version and archive hash, including upgrades, downgrades, repairs and same-version replacements. Ordinary application updates remain user-initiated through the Store
+- Added migration storage estimates, exact backup retries, boot-validated finalization and resumable recovery cleanup. Recoverable startup failures now offer manual retry and debug log export
+- Added an independent deterministic VSCode declaration bundler and a local official release pipeline with authenticated catalog history, verified package snapshots, Build ID and catalog metadata, release manifest and deploy-only Vercel preparation
+
 ## v1.1.1 (2026-12-18)
 
 ### Added

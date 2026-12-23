@@ -205,6 +205,8 @@ Winbows11 is primarily developed and tested on Chromium-based browsers such as G
 
 Safari currently has only limited compatibility fixes, including handling cases where IndexedDB is unavailable in private browsing mode, and has not yet undergone complete compatibility testing. Other browsers may also work, but compatibility is not currently guaranteed.
 
+Winbows11 supports normal operation in one browser tab at a time. Multiple simultaneous Winbows11 tabs are unsupported and may cause conflicting filesystem or package operations and data loss.
+
 ## TODO
 
 Winbows11 is still under active development. Current plans include:
@@ -286,6 +288,8 @@ npm run build
 ```
 
 The generated website and Winbows11 system files are output to `public/`.
+
+For an official release of both packages and the Kernel, run `npm run release`. The verified release snapshot and GitHub Release ZIP are saved under `dev/releases/ready/`. See the [local release and deploy-only guide](RELEASE.md).
 
 Scaffold an application package with GUI, CLI, or Rollup-based templates:
 

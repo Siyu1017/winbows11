@@ -1,10 +1,9 @@
 import path from "../fs/path";
 import type { NodeFS } from "../fs/nodeFs";
 import type { PackageRegistration, PackageRegistryData, PackageRegistryEntry } from "./types";
-import { randomUUID } from "../../shared/crypto/random";
 import { PACKAGE_NAME_RE } from "../../shared/packages/constants";
 
-const REGISTRY_PATH = "C:/Winbows/System/Packages/registry.json";
+export const PACKAGE_REGISTRY_PATH = "C:/Winbows/System/Packages/registry.json";
 const REGISTRY_SCHEMA_VERSION = 1;
 
 const encoder = new TextEncoder();
@@ -103,13 +102,13 @@ export class PackageRegistry {
             return;
         }
 
-        if (!await this.fs.exists(REGISTRY_PATH)) {
+        if (!await this.fs.exists(PACKAGE_REGISTRY_PATH)) {
             this.data = createEmptyRegistry();
             this.loaded = true;
             return;
         }
 
-        const raw = await this.fs.readFile(REGISTRY_PATH, "utf8");
+        const raw = await this.fs.readFile(PACKAGE_REGISTRY_PATH, "utf8");
         let data: unknown;
         try {
             data = JSON.parse(raw);
@@ -128,44 +127,15 @@ export class PackageRegistry {
             throw new Error("Package registry has not been loaded");
         }
 
-        const directory = path.dirname(REGISTRY_PATH);
-        const transactionId = randomUUID().replaceAll("-", "");
-        const tempPath = `${REGISTRY_PATH}.tmp-${transactionId}`;
-        const backupPath = `${REGISTRY_PATH}.backup-${transactionId}`;
-
-        let hasBackup = false;
-
+        const directory = path.dirname(PACKAGE_REGISTRY_PATH);
+        // The IndexedDB data record is written atomically. Package transactions
+        // preserve the previous registry alongside the package and receipt.
         await this.fs.mkdir(directory, { recursive: true });
-        await this.fs.writeFile(tempPath, encoder.encode(`${JSON.stringify(this.data, null, 2)}\n`));
+        await this.fs.writeFile(PACKAGE_REGISTRY_PATH, encoder.encode(`${JSON.stringify(this.data, null, 2)}\n`));
+    }
 
-        try {
-            if (await this.fs.exists(REGISTRY_PATH)) {
-                await this.fs.rename(REGISTRY_PATH, backupPath);
-                hasBackup = true;
-            }
-
-            await this.fs.rename(tempPath, REGISTRY_PATH);
-
-            if (hasBackup && await this.fs.exists(backupPath)) {
-                await this.fs.rm(backupPath, { force: true });
-            }
-        } catch (error) {
-            if (await this.fs.exists(tempPath)) {
-                await this.fs.rm(tempPath, { force: true });
-            }
-
-            if (hasBackup) {
-                if (await this.fs.exists(REGISTRY_PATH)) {
-                    await this.fs.rm(REGISTRY_PATH, { force: true });
-                }
-
-                if (await this.fs.exists(backupPath)) {
-                    await this.fs.rename(backupPath, REGISTRY_PATH);
-                }
-            }
-
-            throw error;
-        }
+    invalidate(): void {
+        this.loaded = false;
     }
 
     async register(pkg: PackageRegistration): Promise<PackageRegistryEntry> {

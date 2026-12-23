@@ -45,7 +45,7 @@ export default function raiseBSOD(error, context = {}) {
         bsodEl.className = 'bsod';
         containerEl.className = 'bsod-container';
         headerEl.textContent = ':(';
-        contentEl.textContent = i18n.t('error.crash.restart');
+        contentEl.textContent = i18n.t(context.manualRetry ? 'error.crash.manualRetry' : 'error.crash.restart');
         messageEl.textContent = message;
         stacktraceEl.textContent = stacktrace;
         reportEl.href = reportURL;
@@ -61,6 +61,7 @@ export default function raiseBSOD(error, context = {}) {
         headerEl.style = "font-size: 6rem;margin: 0 0 2rem;font-weight: 300;";
         contentEl.style = "font-size:1.375rem;";
         messageEl.style = "font-size:1.125rem;padding-top:1rem;white-space:pre-wrap;overflow:hidden;word-break:break-word;word-wrap: break-word;";
+        stacktraceEl.style = "white-space:pre-wrap;";
         reportEl.style = "margin-top: 2rem;color: rgb(0, 103, 192);padding: .5rem 1rem;background: #fff;border-radius: 0.5rem;font-size: 1rem;text-decoration: none;cursor: pointer;user-select: none;-webkit-user-drag: none;outline: 0px;border: 0;font-family: inherit;font-weight: 600;max-width: 16rem;width: fit-content;display: block;white-space: nowrap;overflow: hidden;text-overflow: ellipsis;";
         downloadEl.style = "margin-top: 2rem;color: rgb(0, 103, 192);padding: .5rem 1rem;background: #fff;border-radius: 0.5rem;font-size: 1rem;text-decoration: none;cursor: pointer;user-select: none;-webkit-user-drag: none;outline: 0px;border: 0;font-family: inherit;font-weight: 600;max-width: 16rem;width: fit-content;display: block;white-space: nowrap;overflow: hidden;text-overflow: ellipsis;";
 
@@ -73,10 +74,17 @@ export default function raiseBSOD(error, context = {}) {
         containerEl.appendChild(stacktraceEl);
         containerEl.appendChild(reportEl);
         containerEl.appendChild(downloadEl);
+        if (context.manualRetry) {
+            const retry = document.createElement('button');
+            retry.textContent = i18n.t('error.crash.retryStartup');
+            retry.style.cssText = downloadEl.style.cssText;
+            retry.addEventListener('click', () => location.reload(), { once: true });
+            containerEl.appendChild(retry);
+        }
 
     } catch (renderError) {
         WinbowsDebugLog.append({ module: 'BSOD', level: 'error', args: ['Crash screen could not render', renderError] });
     }
 
-    setTimeout(() => { location.reload() }, 10000);
+    if (!context.manualRetry) setTimeout(() => { location.reload() }, 10000);
 }

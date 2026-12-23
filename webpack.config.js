@@ -35,6 +35,8 @@ export default (env = {}, argv = {}) => {
     const mode = argv.mode == "production" ? "production" : "development";
     const production = mode === "production";
     const BUILD_ID = env.BUILD_ID;
+    const publicDir = env.PUBLIC_DIR ?? path.resolve("public");
+    const catalogIdentity = env.CATALOG_IDENTITY ?? {};
     const sourceMapDir = production && env.PRIVATE_SOURCE_MAPS;
     const SITE_URL = "https://winbows11-beta.vercel.app";
     const scriptFilename = production
@@ -44,13 +46,21 @@ export default (env = {}, argv = {}) => {
         ? "assets/styles/[name].[contenthash:8].css"
         : "assets/styles/[name].css";
     if (!BUILD_ID) throw new Error("BUILD_ID is required");
+    const definitions = {
+        __BUILD_ID__: JSON.stringify(BUILD_ID),
+        __CATALOG_RELEASE_SEQUENCE__: JSON.stringify(catalogIdentity.catalog_release_sequence ?? null),
+        __CATALOG_FINGERPRINT__: JSON.stringify(catalogIdentity.catalog_fingerprint ?? null),
+        __CATALOG_SHA256__: JSON.stringify(catalogIdentity.catalog_sha256 ?? null),
+        __VERSION__: JSON.stringify(pkg.version),
+        __MODE__: JSON.stringify(mode)
+    };
 
     return [{
         name: "kernel",
         entry: "./src/os/startup/boot.js",
         ...(sourceMapDir && { devtool: false }),
         output: {
-            path: path.resolve("public/assets/scripts/"),
+            path: path.join(publicDir, "assets/scripts"),
             filename: "kernel.js"
         },
         experiments: {
@@ -101,11 +111,7 @@ export default (env = {}, argv = {}) => {
         },
         plugins: [
             new ForkTsCheckerWebpackPlugin(),
-            new webpack.DefinePlugin({
-                __BUILD_ID__: JSON.stringify(BUILD_ID),
-                __VERSION__: JSON.stringify(pkg.version),
-                __MODE__: JSON.stringify(mode)
-            }),
+            new webpack.DefinePlugin(definitions),
             new webpack.BannerPlugin({
                 banner: `/*!
  * Winbows11 - ${BUILD_ID}
@@ -132,7 +138,7 @@ export default (env = {}, argv = {}) => {
             ]
         },
         output: {
-            path: path.resolve("public"),
+            path: publicDir,
             filename: scriptFilename
         },
         module: {
@@ -170,11 +176,7 @@ export default (env = {}, argv = {}) => {
             new MiniCssExtractPlugin({
                 filename: styleFilename
             }),
-            new webpack.DefinePlugin({
-                __BUILD_ID__: JSON.stringify(BUILD_ID),
-                __VERSION__: JSON.stringify(pkg.version),
-                __MODE__: JSON.stringify(mode)
-            }),
+            new webpack.DefinePlugin(definitions),
             new HtmlWebpackPlugin({
                 template: "./src/pages/index.html",
                 filename: "index.html",

@@ -591,10 +591,12 @@ export default async function IconManager({ taskbarIconsApps, taskbarIconsItems,
                 this.hide(id, true);
             })
             win.on('change:title', (e: { value: string }) => {
-                this.windows[id].title = e.value;
+                const window = this.windows[id];
+                if (window) window.title = e.value;
             })
             win.on('change:icon', (e: { value: string }) => {
-                this.windows[id].icon = e.value;
+                const window = this.windows[id];
+                if (window) window.icon = e.value;
             })
 
             win.taskbarIconElement = this.iconEl;

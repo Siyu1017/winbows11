@@ -1,11 +1,12 @@
 import { unzipSync } from "fflate";
-import { parsePackageLocales } from "../../shared/packages/locales.js";
 import { evaluatePackagePolicy, parsePackageMetadata, sha256Hex, verifyPackageSignature } from "./verification";
-import { VERSION_RE, COMMAND_RE, PROTOCOL_RE, SHA256_RE, PACKAGE_TYPES, PACKAGE_NAME_RE } from "../../shared/packages/constants";
-import type { AppType, LoadedPackage, PackageIntegrity, PackageManifest, PackageMetadata, PackageType, PackageInstallProgressHandler, PackageRelease } from "./types";
+import { SHA256_RE } from "../../shared/packages/constants";
+import type { LoadedPackage, PackageIntegrity, PackageManifest, PackageMetadata, PackageType, PackageInstallProgressHandler, PackageRelease } from "./types";
 import type { PackageOperation } from "./packageDiagnostics";
+import { isSystemPackage } from "../../shared/packages/constants";
+import { fetchSystemPackageIndex, isAuthenticatedSystemRelease } from "./systemPackageCatalog";
+import { normalizePackagePath, parsePackageManifest } from "./packageManifest";
 
-const METADATA_FIELDS: (keyof PackageManifest)[] = ["schemaVersion", "name", "displayName", "version", "description", "author", "type", "entry", "icon"];
 const DEFAULT_MAX_FILES = 4096;
 const DEFAULT_MAX_FILE_SIZE = 64 * 1024 * 1024;
 const DEFAULT_MAX_TOTAL_SIZE = 256 * 1024 * 1024;
@@ -26,36 +27,6 @@ interface ExtractOptions {
 interface PackagePolicy {
     type: PackageType;
     system: boolean;
-}
-
-function isObject(value: unknown): value is Record<string, unknown> {
-    return Boolean(value) && typeof value === "object" && !Array.isArray(value);
-}
-
-function validateStringList(value: unknown, field: string, pattern: RegExp): void {
-    if (value === undefined) return;
-    if (!Array.isArray(value)) {
-        throw new Error(`Package manifest ${field} must be an array`);
-    }
-
-    const seen = new Set<string>();
-    for (const item of value) {
-        if (typeof item !== "string" || !pattern.test(item)) {
-            throw new Error(`Package manifest contains an invalid ${field} entry: ${String(item)}`);
-        }
-        if (seen.has(item)) {
-            throw new Error(`Package manifest contains a duplicate ${field} entry: ${item}`);
-        }
-
-        seen.add(item);
-    }
-}
-
-function stringListsEqual(a: string[] | undefined, b: string[] | undefined): boolean {
-    const left = [...(a ?? [])].sort();
-    const right = [...(b ?? [])].sort();
-
-    return left.length === right.length && left.every((value, index) => value === right[index]);
 }
 
 async function verifyPackageArchive(metadata: PackageMetadata, archive: ArrayBuffer): Promise<PackageIntegrity> {
@@ -216,94 +187,6 @@ async function verifyPackageContent(metadata: PackageMetadata, files: Map<string
     }
 }
 
-function normalizePackagePath(value: string, field: string): string {
-    if (!value) {
-        throw new Error(`Package manifest ${field} must be a non-empty string`);
-    }
-
-    if (value.includes("\\") || value.includes("\0")) {
-        throw new Error(`Package manifest ${field} contains an invalid path`);
-    }
-
-    let normalized = value;
-    while (normalized.startsWith("./")) {
-        normalized = normalized.slice(2);
-    }
-
-    if (!normalized || normalized.startsWith("/") || /^[A-Za-z]:/.test(normalized)) {
-        throw new Error(`Package manifest ${field} must be a relative path`);
-    }
-
-    const parts = normalized.split("/");
-    if (parts.some(part => !part || part === "." || part === "..")) {
-        throw new Error(`Package manifest ${field} contains an unsafe path`);
-    }
-
-    return parts.join("/");
-}
-
-function validateManifest(value: unknown): asserts value is PackageManifest {
-    if (!isObject(value)) {
-        throw new Error("Package manifest must be an object");
-    }
-
-    if (value.schemaVersion !== 1) {
-        throw new Error(`Unsupported package manifest schema version: ${String(value.schemaVersion)}`);
-    }
-
-    if (typeof value.name !== "string" || !PACKAGE_NAME_RE.test(value.name)) {
-        throw new Error("Package manifest contains an invalid name");
-    }
-
-    if (typeof value.displayName !== "string" || !value.displayName.trim()) {
-        throw new Error("Package manifest contains an invalid displayName");
-    }
-
-    if (typeof value.version !== "string" || !VERSION_RE.test(value.version)) {
-        throw new Error("Package manifest contains an invalid version");
-    }
-
-    if (typeof value.description !== "string") {
-        throw new Error("Package manifest description must be a string");
-    }
-
-    if (typeof value.author !== "string" || !value.author.trim()) {
-        throw new Error("Package manifest contains an invalid author");
-    }
-
-    if (typeof value.type !== "string" || !PACKAGE_TYPES.has(value.type as AppType)) {
-        throw new Error(`Unsupported package type: ${String(value.type)}`);
-    }
-
-    if (typeof value.entry !== "string" || typeof value.icon !== "string") {
-        throw new Error("Package manifest contains invalid entry or icon paths");
-    }
-
-    normalizePackagePath(value.entry, "entry");
-    normalizePackagePath(value.icon, "icon");
-    validateStringList(value.commands, "commands", COMMAND_RE);
-    validateStringList(value.protocols, "protocols", PROTOCOL_RE);
-}
-
-function validateMetadataMatch(manifest: PackageManifest, metadata: PackageMetadata): void {
-    for (const field of METADATA_FIELDS) {
-        if (manifest[field] !== metadata[field]) {
-            throw new Error(`Package metadata does not match manifest field: ${field}`);
-        }
-    }
-
-    if (!stringListsEqual(manifest.commands, metadata.commands)) {
-        throw new Error("Package metadata does not match manifest field: commands");
-    }
-
-    if (!stringListsEqual(manifest.protocols, metadata.protocols)) {
-        throw new Error("Package metadata does not match manifest field: protocols");
-    }
-    if (JSON.stringify(parsePackageLocales(manifest.locales)) !== JSON.stringify(parsePackageLocales(metadata.locales))) {
-        throw new Error("Package metadata does not match manifest field: locales");
-    }
-}
-
 async function readResponseWithProgress(response: Response, expectedSize: number, onProgress?: PackageInstallProgressHandler, packageName?: string): Promise<ArrayBuffer> {
     if (!response.body) {
         const buffer = await response.arrayBuffer();
@@ -359,15 +242,7 @@ function readPackageManifest(files: Map<string, Uint8Array>, metadata: PackageMe
         throw new Error("Package manifest.json is not valid UTF-8");
     }
 
-    let manifest: unknown;
-    try {
-        manifest = JSON.parse(text);
-    } catch {
-        throw new Error("Package manifest.json contains invalid JSON");
-    }
-
-    validateManifest(manifest);
-    validateMetadataMatch(manifest, metadata);
+    const manifest = parsePackageManifest(text, metadata);
 
     const entry = normalizePackagePath(manifest.entry, "entry");
     if (!files.has(entry)) {
@@ -404,7 +279,8 @@ export async function loadPackage(
         }
         diagnostic.record("metadata-source", { endpoint });
     }
-    const metadataResponse = await fetch(packageUrl, { cache: "no-store", signal });
+    const requestedUrl = new URL(packageUrl, location.href);
+    const metadataResponse = await fetch(requestedUrl, { cache: "no-store", signal });
     diagnostic?.record("response", { httpStatus: metadataResponse.status });
     if (!metadataResponse.ok) {
         throw new Error(`Failed to fetch package metadata: ${metadataResponse.status}`);
@@ -420,6 +296,38 @@ export async function loadPackage(
         throw error;
     }
     const metadata = parsePackageMetadata(document);
+    if (isSystemPackage(metadata.name)) {
+        if (expected && (expected.name !== metadata.name || expected.version !== metadata.version || expected.archiveSha256 !== metadata.archive.sha256)) {
+            throw new Error(`The catalog entry for ${expected.name} changed. Check for updates and try again.`);
+        }
+        if (!isAuthenticatedSystemRelease(expected)) {
+            expected = (await fetchSystemPackageIndex(diagnostic)).find(entry => entry.name === metadata.name);
+        }
+        if (!isAuthenticatedSystemRelease(expected)) {
+            throw new Error(`Package is not authorized by the official system catalog: ${metadata.name}`);
+        }
+    }
+    const { signature, policy } = await verifyPackageMetadata(metadata, expected, onProgress, diagnostic);
+    diagnostic?.step("download-archive", { packageType: policy.type });
+    let archiveUrl: URL;
+    if (policy.system) {
+        if (!isAuthenticatedSystemRelease(expected)) throw new Error("Official package release is not authenticated");
+        archiveUrl = new URL(expected.archiveUrl);
+    } else {
+        archiveUrl = new URL(metadata.archive.file, metadataResponse.url || requestedUrl.href);
+    }
+    const archiveResponse = await fetch(archiveUrl, { cache: "no-store", signal });
+    diagnostic?.record("response", { httpStatus: archiveResponse.status });
+    if (!archiveResponse.ok) {
+        throw new Error(`Failed to fetch package archive: ${archiveResponse.status}`);
+    }
+
+    const archive = await readResponseWithProgress(archiveResponse, metadata.archive.size, onProgress, metadata.name);
+    diagnostic?.record("downloaded", { actualBytes: archive.byteLength, expectedBytes: metadata.archive.size });
+    return processPackageArchive(metadata, archive, signature, policy, onProgress, diagnostic);
+}
+
+async function verifyPackageMetadata(metadata: PackageMetadata, expected?: PackageRelease, onProgress?: PackageInstallProgressHandler, diagnostic?: PackageOperation) {
     diagnostic?.identify(metadata.name, metadata.version);
     diagnostic?.record("resolved", { archiveBytes: metadata.archive.size, archiveSha256: metadata.archive.sha256 });
     diagnostic?.step("match-catalog");
@@ -449,16 +357,34 @@ export async function loadPackage(
     if (expected && policy.type !== expected.packageType) {
         throw new Error(`Unexpected package type for ${expected.name}`);
     }
-    diagnostic?.step("download-archive", { packageType: policy.type });
-    const archiveUrl = new URL(metadata.archive.file, new URL(packageUrl, location.href));
-    const archiveResponse = await fetch(archiveUrl, { cache: "no-store", signal });
-    diagnostic?.record("response", { httpStatus: archiveResponse.status });
-    if (!archiveResponse.ok) {
-        throw new Error(`Failed to fetch package archive: ${archiveResponse.status}`);
-    }
+    return { signature, policy };
+}
 
-    const archive = await readResponseWithProgress(archiveResponse, metadata.archive.size, onProgress, metadata.name);
-    diagnostic?.record("downloaded", { actualBytes: archive.byteLength, expectedBytes: metadata.archive.size });
+/** Read authenticated sizes before migration commits persistent archive or backup writes. */
+export async function inspectOfficialPackageRelease(release: PackageRelease): Promise<PackageMetadata> {
+    if (!isAuthenticatedSystemRelease(release)) throw new Error("Official package release is not authenticated");
+    const response = await fetch(release.url, { cache: "no-store" });
+    if (!response.ok) throw new Error(`Failed to fetch package metadata: ${response.status}`);
+    const metadata = parsePackageMetadata(await response.json());
+    await verifyPackageMetadata(metadata, release);
+    return metadata;
+}
+
+/** Re-authenticate a staged archive after a migration interruption. */
+export async function loadPackageFromArchive(document: unknown, archive: ArrayBuffer, expected: PackageRelease,
+    onProgress?: PackageInstallProgressHandler, diagnostic?: PackageOperation): Promise<LoadedPackage> {
+    diagnostic?.step("parse-metadata");
+    const metadata = parsePackageMetadata(document);
+    if (isSystemPackage(metadata.name) && !isAuthenticatedSystemRelease(expected)) {
+        throw new Error("Staged official release is not authenticated by the catalog");
+    }
+    const { signature, policy } = await verifyPackageMetadata(metadata, expected, onProgress, diagnostic);
+    return processPackageArchive(metadata, archive, signature, policy, onProgress, diagnostic);
+}
+
+async function processPackageArchive(metadata: PackageMetadata, archive: ArrayBuffer,
+    signature: Awaited<ReturnType<typeof verifyPackageSignature>>, policy: PackagePolicy,
+    onProgress?: PackageInstallProgressHandler, diagnostic?: PackageOperation): Promise<LoadedPackage> {
     diagnostic?.step("verify-archive-size");
     if (archive.byteLength !== metadata.archive.size) {
         throw new Error(`Package archive size mismatch: expected ${metadata.archive.size}, got ${archive.byteLength}`);

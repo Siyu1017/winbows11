@@ -2,7 +2,6 @@ import { Driver, RawData, DriverOptions, DriverState, StorageTransactionMode, St
 import { WinbowsDebugLog } from "../../runtime/debugLog.js";
 
 const dbName = "winbows_fs";
-
 function reportBlocked(phase: string, event: IDBVersionChangeEvent) {
     WinbowsDebugLog.append({ module: 'IndexedDB', level: 'warn', args: [
         { event: 'database-open-blocked', phase, oldVersion: event.oldVersion, newVersion: event.newVersion }
