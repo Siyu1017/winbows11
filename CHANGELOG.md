@@ -4,6 +4,23 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+### Added
+
+- Added `npm run keys:generate` to create separate Ed25519 key pairs for system packages and the catalog, with explicit confirmation before replacing existing keys
+- Added `npm run packages:bootstrap` so forks can build, sign, and verify local packages with their own keys. Developers can rebuild a single package using the last verified snapshot
+
+### Changed
+
+- Simplified signing configuration to use one trust root per checkout. Signing, build verification, and the runtime use the same source-defined public keys, and official releases check both keys against the official pins
+- Removed generated scripts, styles, HTML pages, build metadata, and package artifacts from Git tracking
+- Removed the GitHub Pages deployment workflow
+
+### Improved
+
+- Strengthened release history checks against retained package snapshots and the latest ready release, and added recovery for interrupted local package activation
+- Kept virtualized rows in data order and preserved text selection in the Developer Tools Network timeline by updating only changed cells. Alternating row colors now follow the full request list
+- Virtualized the Developer Tools Tasks table and prevented delayed icon loads from updating recycled rows. Unused object URLs are now released
+
 ## v1.2.0-beta.2 (2026-12-20)
 
 ### Added
