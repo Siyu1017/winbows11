@@ -1,6 +1,7 @@
 import { FS, VFS } from '../../../src/os/fs/core/vfs.ts';
 import { NodeFS } from '../../../src/os/fs/nodeFs.ts';
 import { IndexedDBDriver } from '../../../src/os/fs/drivers/IndexedDBDriver.ts';
+import { MemoryDriver } from '../../../src/os/fs/drivers/memoryDriver.ts';
 import { initializeSystemFS } from '../../../src/os/fs/systemFs.ts';
 import { detectLegacyFilesystem, hasLegacyFilesystem, migrateLegacyFilesystem } from '../../../src/os/fs/legacyMigration.ts';
 import { runProfileMigrations, withProfileMigrationLock } from '../../../src/os/users/profileMigration.ts';
@@ -44,6 +45,72 @@ function interceptWrites(driver, intercept) {
 async function rejects(operation, message) {
     try { await operation; } catch (error) { return error; }
     throw new Error(message);
+}
+
+async function auditMountRepair() {
+    const volume = { id: 'C', storeName: 'audit_mount_repair' };
+    for (const driver of [new MemoryDriver(volume), new IndexedDBDriver(volume)]) {
+        await driver.init();
+        check((await new VFS(driver).init()).formatted, 'Empty volume was not formatted');
+        const put = (key, value) => driver.write(key, encode(JSON.stringify(value)));
+        const root = { first: 3, orphan: 4, last: 5 };
+        const parent = { id: 3, type: 'dir', revision: 7, migration: { owner: 'test', pristine: true } };
+        await put('dir:2', root);
+        await put('inode:3', parent);
+        await put('dir:3', { missing: 6, orphan: 4, cycle: 2 });
+        await put('inode:4', { id: 4, type: 'dir' });
+        await put('inode:5', { id: 5, type: 'dir' });
+        await put('dir:5', []);
+        const init = () => new VFS(driver).init();
+        const corrupt = await rejects(init(), 'Invalid directory table was accepted');
+        check(corrupt.code === 'EVFSCORRUPT', 'Invalid table did not raise corruption');
+        check(decode(await driver.read('inode:3')) === JSON.stringify(parent) &&
+            await driver.exists('inode:4'), 'A failed scan committed an earlier subtree repair');
+        await put('dir:5', { file: 7 });
+        await put('inode:7', { id: 7, type: 'file' });
+        if (driver instanceof IndexedDBDriver) {
+            const get = IDBObjectStore.prototype.get;
+            IDBObjectStore.prototype.get = function (key) {
+                const request = get.call(this, key);
+                if (key === 'inode:7') this.transaction.abort();
+                return request;
+            };
+            try {
+                await rejects(init(), 'Aborted inode read succeeded');
+            } finally {
+                IDBObjectStore.prototype.get = get;
+            }
+            check(await driver.exists('inode:4') && decode(await driver.read('dir:2')) === JSON.stringify(root),
+                'Aborted read committed partial repairs');
+        }
+        const result = await init();
+        const repaired = JSON.parse(decode(await driver.read('inode:3')));
+        check(result.repairedEntries === 3 && !await driver.exists('inode:4') &&
+            repaired.revision === 8 && !repaired.migration.pristine, 'Incorrect dangling repair or parent revision');
+        const healthy = await init();
+        check(!healthy.repairedEntries && healthy.profile.directories === 3 && healthy.profile.entries === 4,
+            'Repeated mount did not preserve the repaired tree');
+        if (driver instanceof IndexedDBDriver) {
+            const { requests, firstResponseMs, commitWaitMs } = healthy.profile.transaction;
+            check(requests.exists.count === 2 && requests.read.count === 8 && !requests.write.count &&
+                !requests.delete.count && firstResponseMs >= 0 && commitWaitMs >= 0, 'Incorrect mount statistics');
+            const db = await new Promise((resolve, reject) => {
+                const open = indexedDB.open('winbows_fs');
+                open.onsuccess = () => resolve(open.result);
+                open.onerror = () => reject(open.error);
+            });
+            const tx = db.transaction(volume.storeName, 'readwrite');
+            tx.objectStore(volume.storeName).put({ k: 'dir:5' });
+            await new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onabort = () => reject(tx.error); });
+            db.close();
+            check((await rejects(init(), 'Malformed record was treated as a missing key')).code === 'EVFSCORRUPT' &&
+                await driver.exists('inode:5'), 'Malformed record caused a destructive repair');
+        }
+        await driver.delete('dir:2');
+        check((await rejects(init(), 'Missing root table was accepted')).code === 'EVFSCORRUPT', 'Missing root was repaired');
+        await driver.dispose();
+    }
+    completed.push('IndexedDB and Memory mount repair, metadata corruption, cycle handling and rollback');
 }
 
 async function auditIndexedDBConcurrency() {
@@ -448,6 +515,7 @@ async function auditProfileRecovery() {
 }
 
 try {
+    await auditMountRepair();
     await auditIndexedDBConcurrency();
     await auditProfileRecovery();
     const fs = await auditOldDatabase();

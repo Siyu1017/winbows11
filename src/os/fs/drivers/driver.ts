@@ -1,6 +1,12 @@
 export type RawData = Uint8Array;
 export type StorageTransactionMode = 'readonly' | 'readwrite';
 
+export type TransactionTimings = {
+    firstResponseMs: number | null;
+    commitWaitMs: number | null;
+    requests: Record<'read' | 'exists' | 'write' | 'delete', { count: number; waitMs: number }>;
+};
+
 /** All requests on this view belong to the same storage transaction. */
 export interface StorageTransaction {
     read(key: string): Promise<RawData | null>;
@@ -66,7 +72,8 @@ export abstract class Driver {
     abstract clear(): Promise<void>;
 
     /** Resolve only after commit. The callback must await only transaction requests. */
-    abstract transact<T>(mode: StorageTransactionMode, operation: (storage: StorageTransaction) => Promise<T>): Promise<T>;
+    abstract transact<T>(mode: StorageTransactionMode, operation: (storage: StorageTransaction) => Promise<T>,
+        timings?: TransactionTimings): Promise<T>;
 
     getCapacity?(): Promise<{ used: number; total?: number }>;
     healthCheck?(): Promise<"ok" | "error">;

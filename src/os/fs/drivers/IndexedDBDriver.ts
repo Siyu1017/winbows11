@@ -1,4 +1,4 @@
-import { Driver, RawData, DriverOptions, DriverState, StorageTransactionMode, StorageTransaction } from "./driver";
+import { Driver, RawData, DriverOptions, DriverState, StorageTransactionMode, StorageTransaction, type TransactionTimings } from "./driver";
 import { WinbowsDebugLog } from "../../runtime/debugLog.js";
 
 const dbName = "winbows_fs";
@@ -180,26 +180,42 @@ export class IndexedDBDriver extends Driver {
         this[_state] = DriverState.Closed;
     }
 
-    async transact<T>(mode: StorageTransactionMode, operation: (storage: StorageTransaction) => Promise<T>): Promise<T> {
+    async transact<T>(mode: StorageTransactionMode, operation: (storage: StorageTransaction) => Promise<T>,
+        timings?: TransactionTimings): Promise<T> {
         const transaction = await this.transaction(mode);
+        const started = timings ? performance.now() : 0;
         const done = transactionDone(transaction);
         // Observe aborts even while the callback is awaiting an individual request.
         void done.catch(() => {});
         const store = transaction.objectStore(this[_storeName]);
+        function track<T>(kind: keyof TransactionTimings['requests'], operation: IDBRequest<T>): Promise<T> {
+            if (!timings) return request(operation);
+            const start = performance.now();
+            const stats = timings.requests[kind];
+            stats.count++;
+            return request(operation).then(result => {
+                const end = performance.now();
+                timings.firstResponseMs ??= end - started;
+                stats.waitMs += end - start;
+                return result;
+            });
+        }
         const storage: StorageTransaction = {
             async read(key) {
-                const entry = await request(store.get(key));
+                const entry = await track('read', store.get(key));
                 return entry?.v ? new Uint8Array(entry.v) : null;
             },
-            async write(key, data) { await request(store.put({ k: key, v: data.slice() })); },
-            async delete(key) { await request(store.delete(key)); },
-            async exists(key) { return await request(store.getKey(key)) !== undefined; },
+            async write(key, data) { await track('write', store.put({ k: key, v: data.slice() })); },
+            async delete(key) { await track('delete', store.delete(key)); },
+            async exists(key) { return await track('exists', store.getKey(key)) !== undefined; },
             async isEmpty() { return await request(store.count()) === 0; },
             async clear() { await request(store.clear()); }
         };
         try {
             const result = await operation(storage);
+            const commitStart = timings ? performance.now() : 0;
             await done;
+            if (timings) timings.commitWaitMs = performance.now() - commitStart;
             return result;
         } catch (error) {
             // Aborting rolls back all successful requests in this operation.

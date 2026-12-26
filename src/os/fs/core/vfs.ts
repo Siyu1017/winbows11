@@ -1,4 +1,4 @@
-import { Driver, DriverState, StorageTransaction, StorageTransactionMode } from "../drivers/driver";
+import { Driver, DriverState, StorageTransaction, StorageTransactionMode, type TransactionTimings } from "../drivers/driver";
 import { DirTable, GenericInode, IError, InodeType, type InodeTimestamps, type FileVersionGuard, type MigrationCreation } from "./types";
 import { formatVolumePath, resolveVolumePath } from "../volume";
 
@@ -174,7 +174,26 @@ function throwVFSError(code: string, syscall: string, path?: string, message?: s
     throw err;
 }
 
+const MOUNT_INODE_BATCH_SIZE = 32;
+
+function createMountProfile() {
+    return {
+        identifierMs: 0, repairMs: 0, metadataMs: 0,
+        directories: 0, entries: 0, inodeReads: 0,
+        transaction: {
+            firstResponseMs: null, commitWaitMs: null,
+            requests: {
+                read: { count: 0, waitMs: 0 },
+                exists: { count: 0, waitMs: 0 },
+                write: { count: 0, waitMs: 0 },
+                delete: { count: 0, waitMs: 0 }
+            }
+        } as TransactionTimings
+    };
+}
+
 export class VFS {
+    private mountProfile?: ReturnType<typeof createMountProfile>;
     private driver: Driver;
     private rootInodeId: number = ROOT_INODE_ID;
     initialized: boolean = false;
@@ -212,13 +231,23 @@ export class VFS {
         }
     }
 
-    private async tryLoadInode(id: number): Promise<GenericInode | null> {
+    private readInodeBytes(id: number) {
         if (!isValidInodeId(id)) {
             throwVFSError(ErrorCodes.IO_ERROR, 'loadInode', undefined, `Invalid inode id of type ${typeof id}`);
         }
-        const raw = await this.storage.read(`inode:${id}`);
+        if (this.mountProfile) this.mountProfile.inodeReads++;
+        return this.storage.read(`inode:${id}`);
+    }
+
+    private async tryLoadInode(id: number): Promise<GenericInode | null> {
+        return this.parseInode(id, await this.readInodeBytes(id));
+    }
+
+    private parseInode(id: number, raw: Uint8Array | null): GenericInode | null {
         if (!raw) return null;
+        const start = this.mountProfile ? performance.now() : 0;
         const inode = this.decodeInode(id, raw);
+        if (this.mountProfile) this.mountProfile.metadataMs += performance.now() - start;
         if (!inode) return this.raiseCorruption(`Filesystem corruption: inode '${id}' is invalid or cannot be decoded.`);
         return inode;
     }
@@ -242,9 +271,10 @@ export class VFS {
         await this.storage.write(`inode:${inode.id}`, raw);
     }
 
-    private async loadDirTable(inodeId: number): Promise<DirTable> {
-        const raw = await this.storage.read(`dir:${inodeId}`);
+    private async loadDirTable(inodeId: number, raw?: Uint8Array | null): Promise<DirTable> {
+        if (raw === undefined) raw = await this.storage.read(`dir:${inodeId}`);
         if (!raw) return this.raiseCorruption(`Filesystem corruption: directory table for inode '${inodeId}' is missing.`);
+        const start = this.mountProfile ? performance.now() : 0;
         try {
             const parsed = decodeJSON(raw);
             if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
@@ -257,6 +287,7 @@ export class VFS {
                 }
                 table[name] = childId;
             }
+            if (this.mountProfile) this.mountProfile.metadataMs += performance.now() - start;
             return table;
         } catch (error) {
             if (error instanceof VFSCorruptionError) throw error;
@@ -279,8 +310,10 @@ export class VFS {
 
     // Each operation uses a separate view of one storage transaction. IndexedDB
     // orders transactions on the volume's object store across all connections.
-    private async transact<T>(mode: StorageTransactionMode, operation: (scope: VFS) => Promise<T>): Promise<T> {
+    private async transact<T>(mode: StorageTransactionMode, operation: (scope: VFS) => Promise<T>,
+        profile?: ReturnType<typeof createMountProfile>): Promise<T> {
         const scope = new VFS(this.driver);
+        scope.mountProfile = profile;
         scope.options = { ...this.options };
         scope.rootInodeId = this.rootInodeId;
         let result: T;
@@ -288,7 +321,7 @@ export class VFS {
             result = await this.driver.transact(mode, storage => {
                 scope.storage = storage;
                 return operation(scope);
-            });
+            }, profile?.transaction);
         } catch (error) {
             if (error instanceof VFSCorruptionError) this.emit('fatal', error);
             throw error;
@@ -297,27 +330,45 @@ export class VFS {
         return result;
     }
 
-    private async repairDanglingDirectoryEntries(inodeId: number, visited = new Set<number>()): Promise<number> {
-        if (visited.has(inodeId)) return 0;
+    private async repairDanglingDirectoryEntries(inodeId: number, visited = new Set<number>(),
+        raw?: Uint8Array | null): Promise<number> {
         visited.add(inodeId);
-        const table = await this.loadDirTable(inodeId);
+        const table = await this.loadDirTable(inodeId, raw);
         const orphanedInodes: number[] = [];
         let removedHere = 0;
         let removedBelow = 0;
-        for (const [name, childId] of Object.entries(table)) {
-            const child = await this.tryLoadInode(childId);
+        const start = performance.now();
+        const entries = Object.entries(table);
+        const profile = this.mountProfile!;
+        profile.metadataMs += performance.now() - start;
+        profile.directories++;
+        profile.entries += entries.length;
+        let batch: (Uint8Array | null)[] = [];
+        for (const [index, [name, childId]] of entries.entries()) {
+            if (!batch.length) {
+                const group = entries.slice(index, index + MOUNT_INODE_BATCH_SIZE);
+                batch = await Promise.all(group.map(([, id]) => this.readInodeBytes(id)));
+            }
+            // Only the reads run ahead. Validate and repair entries in the original DFS order.
+            const child = this.parseInode(childId, batch.shift()!);
             if (!child) {
                 delete table[name];
                 removedHere++;
                 continue;
             }
-            if (child.type === 'dir') {
-                if (!await this.storage.exists(`dir:${childId}`)) {
+            if (child.type === 'dir' && !visited.has(childId)) {
+                const key = `dir:${childId}`;
+                const childTable = await this.storage.read(key);
+                // A record without a value also reads as null. Only a missing key is repairable.
+                if (!childTable && !await this.storage.exists(key)) {
                     delete table[name];
                     orphanedInodes.push(childId);
                     removedHere++;
                 } else {
-                    removedBelow += await this.repairDanglingDirectoryEntries(childId, visited);
+                    const repaired = await this.repairDanglingDirectoryEntries(childId, visited, childTable);
+                    removedBelow += repaired;
+                    // A repair can delete an inode also referenced by a later sibling.
+                    if (repaired) batch = [];
                 }
             }
         }
@@ -532,12 +583,15 @@ export class VFS {
 
     async init() {
         if (this.initialized) return;
-        const result = await this.transact('readwrite', scope => scope.initializeVolume());
+        const profile = createMountProfile();
+        const result = await this.transact('readwrite', scope => scope.initializeVolume(), profile);
         this.initialized = true;
-        return result;
+        return { ...result, profile };
     }
 
     private async initializeVolume() {
+        const profile = this.mountProfile!;
+        const start = performance.now();
         const formatted = !await this.storage.exists(IDENTIFIER.signature);
         if (formatted) {
             if (!await this.storage.isEmpty()) this.raiseCorruption('Filesystem identifier is missing from a nonempty volume.');
@@ -549,6 +603,7 @@ export class VFS {
             }
 
             let identifier;
+            const decodeStart = performance.now();
             try {
                 identifier = JSON.parse(new TextDecoder().decode(bytes));
             } catch {
@@ -560,6 +615,7 @@ export class VFS {
             if (identifier.rootInodeId !== ROOT_INODE_ID) {
                 throw new Error("Unexpected root inode id");
             }
+            profile.metadataMs += performance.now() - decodeStart;
 
             // Always use root inode id from identifier
             const rootExists = await this.storage.exists(`inode:${identifier.rootInodeId}`);
@@ -570,7 +626,10 @@ export class VFS {
             this.rootInodeId = identifier.rootInodeId;
         }
 
+        const repairStart = performance.now();
+        profile.identifierMs = repairStart - start;
         const repairedEntries = await this.repairDanglingDirectoryEntries(this.rootInodeId);
+        profile.repairMs = performance.now() - repairStart;
         return { formatted, repairedEntries };
     }
 

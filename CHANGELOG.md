@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+### Added
+
+- Added a filesystem mount summary to the Debug Log with directory and inode counts, repair results, metadata processing time, and IndexedDB request counts and timings
+
+### Improved
+
+- Sped up filesystem checks at startup by reading sibling inodes in batches of up to 32 and avoiding redundant directory table lookups. The VFS still validates the full reachable directory tree and commits repairs in a single transaction
+
 ## v1.2.0-beta.3 (2026-12-26)
 
 ### Added
