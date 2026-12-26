@@ -9,6 +9,7 @@ import express from 'express';
 import webpack from 'webpack';
 import webpackConfig from '../../../webpack.config.js';
 import { createSystemCatalogPayloadBytes } from '../../../src/shared/packages/catalog-payload.js';
+import { packageDirectory as baselineDirectory, testPublicKeys, useTestPublicKeys } from '../packages/test-baseline.mjs';
 
 const [browserExecutable = 'chrome', output = 'logs/diagnostics-examples'] = process.argv.slice(2);
 const BUILD_ID = 'd1a6000000000001';
@@ -17,13 +18,13 @@ const scratch = await mkdtemp(path.join(testRoot, '.browser-'));
 const mapRoot = path.join(scratch, 'private-maps');
 const publicRoot = path.resolve('public');
 const packageName = 'Microhard.Winbows.CommandPrompt';
-const packageDirectory = path.join(publicRoot, 'packages', packageName);
+const packageDirectory = path.join(baselineDirectory, packageName);
 let server;
 let browser;
 let socket;
 let scenario = '';
 const catalogKey = generateKeyPairSync('ed25519');
-const publishedCatalog = JSON.parse(await readFile(path.join(publicRoot, 'packages/system-packages.json'), 'utf8'));
+const publishedCatalog = JSON.parse(await readFile(path.join(baselineDirectory, 'system-packages.json'), 'utf8'));
 function signedCatalog(archiveUrl) {
     const document = { ...publishedCatalog, packages: publishedCatalog.packages.map(entry =>
         archiveUrl && entry.name === packageName ? { ...entry, archiveUrl } : entry) };
@@ -62,12 +63,10 @@ async function buildKernel() {
     const [config] = webpackConfig({
         BUILD_ID, PRIVATE_SOURCE_MAPS: path.join(mapRoot, BUILD_ID)
     }, { mode: 'production' });
+    useTestPublicKeys(config, scratch, { ...testPublicKeys, catalogPublicKey: catalogKey.publicKey.export({type:'spki', format:'pem'}) });
     config.mode = 'production';
     config.entry = './tests/scripts/diagnostics/browser-entry.js';
     config.output.path = path.join(scratch, 'assets');
-    const keyFile = path.join(scratch, 'catalog-key.js');
-    await writeFile(keyFile, 'export const SYSTEM_CATALOG_PUBLIC_KEY = ' + JSON.stringify(catalogKey.publicKey.export({ type: 'spki', format: 'pem' })) + ';');
-    config.plugins.push(new webpack.NormalModuleReplacementPlugin(/catalog-key\.js$/, keyFile));
     const compiler = webpack(config);
     try {
         await new Promise((resolve, reject) => compiler.run((error, stats) => {
@@ -137,6 +136,7 @@ async function startServer(assets) {
         return res.send(name === 'integrity' ? corruptArchive : archive);
     });
     app.use('/assets/scripts', express.static(assets));
+    app.use('/packages', express.static(baselineDirectory, {fallthrough:false}));
     app.use(express.static(publicRoot));
     server = app.listen(0, '127.0.0.1');
     await once(server, 'listening');

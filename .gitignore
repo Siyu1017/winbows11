@@ -9,4 +9,14 @@ logs
 *.test.js
 *.test.html
 .env*
+!/.env
 keys
+
+# Generated build artifacts
+/public/assets/scripts/
+/public/assets/styles/
+/public/packages/
+/public/build.json
+/public/build-fetch.json
+/public/index.html
+/public/install.html

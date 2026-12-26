@@ -30,6 +30,22 @@ export async function readCatalogIdentity(file, publicKey = SYSTEM_CATALOG_PUBLI
     };
 }
 
+function createSignedCatalog(packages, sequence, privateKey, publicKey) {
+    if (!privateKey) throw new Error("Catalog signing key is required to publish a changed official catalog");
+    const trustedPublicKey = publicKey?.type === "public" ? publicKey : crypto.createPublicKey(publicKey);
+    const sameKey = crypto.createPublicKey(privateKey).export({ type: "spki", format: "der" })
+        .equals(trustedPublicKey.export({ type: "spki", format: "der" }));
+    if (!sameKey) throw new Error("Catalog signing private key does not match the pinned catalog public key");
+    const catalog = { schemaVersion: SYSTEM_CATALOG_SCHEMA_VERSION, keyId: SYSTEM_CATALOG_KEY_ID, releaseSequence: sequence,
+        generatedAt: new Date().toISOString(), packages: [...packages].sort((a, b) => comparePackageStrings(a.name, b.name)) };
+    return { ...catalog, signature: crypto.sign(null, createSystemCatalogPayloadBytes(catalog), privateKey).toString("base64") };
+}
+
+/** Used only for a new local release history while holding its release lock. */
+export function signInitialSystemCatalog(packages, privateKey, publicKey) {
+    return createSignedCatalog(packages, MIN_SYSTEM_CATALOG_SEQUENCE, privateKey, publicKey);
+}
+
 /** Official release signing. Its caller must hold the local release lock and supply verified history. */
 export function signSystemCatalog(packages, privateKey, previous, publicKey = SYSTEM_CATALOG_PUBLIC_KEY) {
     if (!previous) throw new Error("Official catalog release history is required");
@@ -43,12 +59,5 @@ export function signSystemCatalog(packages, privateKey, previous, publicKey = SY
     }
     const sequence = previous.releaseSequence + 1;
     if (!Number.isSafeInteger(sequence) || sequence < MIN_SYSTEM_CATALOG_SEQUENCE) throw new Error("Next catalog sequence is invalid or below the client release floor");
-    if (!privateKey) throw new Error("Catalog signing key is required to publish a changed official catalog");
-    const trustedPublicKey = publicKey?.type === "public" ? publicKey : crypto.createPublicKey(publicKey);
-    const sameKey = crypto.createPublicKey(privateKey).export({ type: "spki", format: "der" })
-        .equals(trustedPublicKey.export({ type: "spki", format: "der" }));
-    if (!sameKey) throw new Error("Catalog signing private key does not match the pinned catalog public key");
-    const catalog = { schemaVersion: SYSTEM_CATALOG_SCHEMA_VERSION, keyId: SYSTEM_CATALOG_KEY_ID, releaseSequence: sequence,
-        generatedAt: new Date().toISOString(), packages: sorted };
-    return { ...catalog, signature: crypto.sign(null, createSystemCatalogPayloadBytes(catalog), privateKey).toString("base64") };
+    return createSignedCatalog(sorted, sequence, privateKey, publicKey);
 }

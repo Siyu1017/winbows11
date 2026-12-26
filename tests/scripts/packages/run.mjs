@@ -13,7 +13,7 @@ import webpackConfig from '../../../webpack.config.js';
 import { zipSync } from 'fflate';
 import { signPackage } from '../../../scripts/packages/package-signing.js';
 import { createPackageSigningPayloadBytes } from '../../../src/shared/packages/signing-payload.js';
-import { TRUSTED_PACKAGE_KEYS } from '../../../src/os/packages/trustedKeys.ts';
+import { packageDirectory, testPublicKeys, useTestPublicKeys } from './test-baseline.mjs';
 import { createSystemCatalogPayloadBytes, MIN_SYSTEM_CATALOG_SEQUENCE } from '../../../src/shared/packages/catalog-payload.js';
 import { isSystemPackage } from '../../../src/shared/packages/constants.js';
 
@@ -30,7 +30,7 @@ const logs = path.join(root, 'logs');
 await fs.mkdir(logs, { recursive: true });
 const scratch = await fs.mkdtemp(path.join(logs, 'package-signing-browser-'));
 let browser, server, socket;
-const packages = path.join(root, 'public/packages');
+const packages = packageDirectory;
 const publishedIndex = JSON.parse(await fs.readFile(path.join(packages, 'system-packages.json'), 'utf8'));
 const release = publishedIndex.packages.find(pkg => pkg.name === 'Microhard.Winbows.CommandPrompt');
 const missingRelease = publishedIndex.packages.find(pkg => pkg.name === 'Microhard.Winbows.Edge');
@@ -181,15 +181,13 @@ async function captureMigrationUI(name) {
 
 try {
     const [config] = webpackConfig({ BUILD_ID: '5100000000000002' }, { mode: 'production' });
+    useTestPublicKeys(config, scratch, { ...testPublicKeys, catalogPublicKey: catalogKey.publicKey.export({ type: 'spki', format: 'pem' }) });
     config.mode = 'production';
     config.entry = fileURLToPath(new URL('browser-entry.js', import.meta.url));
     config.output.path = path.join(scratch, 'assets');
     const fixtureKeys = path.join(scratch, 'migration-test-keys.js');
     await fs.writeFile(fixtureKeys, `import { TRUSTED_PACKAGE_KEYS as original } from '../../src/os/packages/trustedKeys.ts';\nexport const TRUSTED_PACKAGE_KEYS = { ...original, 'migration-test-system': { algorithm: 'Ed25519', role: 'system', publicKeyPem: ${JSON.stringify(extractionKey.publicKey.export({ type: 'spki', format: 'pem' }))} } };`);
     config.plugins.push(new webpack.NormalModuleReplacementPlugin(/^\.\/trustedKeys$/, fixtureKeys));
-    const fixtureCatalogKey = path.join(scratch, 'migration-catalog-key.js');
-    await fs.writeFile(fixtureCatalogKey, `export const SYSTEM_CATALOG_PUBLIC_KEY = ${JSON.stringify(catalogKey.publicKey.export({ type: 'spki', format: 'pem' }))};`);
-    config.plugins.push(new webpack.NormalModuleReplacementPlugin(/catalog-key\.js$/, fixtureCatalogKey));
     const compiler = webpack(config);
     try {
         await new Promise((resolve, reject) => compiler.run((error, stats) => {
@@ -302,7 +300,7 @@ try {
     }
     const port = await launchBrowser();
 
-    const trustedKey = TRUSTED_PACKAGE_KEYS['winbows-system-1'].publicKeyPem;
+    const trustedKey = testPublicKeys.packagePublicKey;
     const legacy = await Promise.all(['v1.1.0', 'v1.1.1'].map(async release => JSON.parse(await fs.readFile(new URL(`fixtures/${release}-command-prompt.json`, import.meta.url), 'utf8'))));
     const legacyEdge = JSON.parse(await fs.readFile(new URL('fixtures/v1.1.1-edge.json', import.meta.url), 'utf8'));
     const { privateKey, publicKey } = generateKeyPairSync('ed25519');

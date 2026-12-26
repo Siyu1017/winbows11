@@ -9,23 +9,38 @@ import { unzipSync } from 'fflate';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { createPackageSigningPayloadBytes, decodePackageSignature } from '../../../src/shared/packages/signing-payload.js';
 import { verifyEd25519 } from '../../../src/shared/crypto/ed25519.ts';
-import { TRUSTED_PACKAGE_KEYS } from '../../../src/os/packages/trustedKeys.ts';
 import { signPackage, verifyPackage } from '../../../scripts/packages/package-signing.js';
 import { createSystemCatalogPayloadBytes, resolveCatalogResourceUrl } from '../../../src/shared/packages/catalog-payload.js';
 import { isSystemPackage, REQUIRED_SYSTEM_PACKAGE_NAMES, SYSTEM_PACKAGE_PREFIX } from '../../../src/shared/packages/constants.js';
-import { SYSTEM_CATALOG_PUBLIC_KEY } from '../../../src/shared/packages/catalog-key.js';
 import { verifyPackageArtifacts } from '../../../scripts/packages/verify-artifacts.js';
+import { packageDirectory, testPublicKeys, isolatedSigningEnvironment, writeTestPublicKeys } from './test-baseline.mjs';
+import { officialPublicKeys } from '../../../scripts/packages/signing-keys.js';
+import { verifySystemCatalog } from '../../../scripts/packages/catalog-signing.js';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const locales = ['en-US', 'zh-TW', 'ja-JP', 'th-TH', 'de-DE'];
-const trustedKey = TRUSTED_PACKAGE_KEYS['winbows-system-1'].publicKeyPem;
+const { packagePublicKey: trustedKey, catalogPublicKey: SYSTEM_CATALOG_PUBLIC_KEY } = testPublicKeys;
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const nobleHash = bytes => Buffer.from(sha256(bytes)).toString('hex');
 const legacy = ['v1.1.0', 'v1.1.1'].map(version => JSON.parse(fs.readFileSync(
     new URL(`fixtures/${version}-command-prompt.json`, import.meta.url), 'utf8'
 )));
-const publishedV2 = JSON.parse(fs.readFileSync(path.join(root, 'public/packages/Microhard.Winbows.CommandPrompt/package.json'), 'utf8'));
-const publishedCatalog = JSON.parse(fs.readFileSync(path.join(root, 'public/packages/system-packages.json'), 'utf8'));
+const publishedV2 = JSON.parse(fs.readFileSync(path.join(packageDirectory, 'Microhard.Winbows.CommandPrompt/package.json'), 'utf8'));
+const publishedCatalog = JSON.parse(fs.readFileSync(path.join(packageDirectory, 'system-packages.json'), 'utf8'));
+
+test('published official v2 signatures remain valid under the pinned keys and reject another trust root', () => {
+    const metadata = JSON.parse(fs.readFileSync(new URL('fixtures/official-v2-command-prompt.json', import.meta.url), 'utf8'));
+    const catalog = JSON.parse(fs.readFileSync(new URL('fixtures/official-v2-catalog.json', import.meta.url), 'utf8'));
+    const other = generateKeyPairSync('ed25519');
+    assert.ok(verifyPackage(metadata, officialPublicKeys.packagePublicKey));
+    assert.doesNotThrow(() => verifySystemCatalog(catalog, officialPublicKeys.catalogPublicKey));
+    assert.equal(verifyPackage(metadata, other.publicKey), false);
+    assert.throws(() => verifySystemCatalog(catalog, other.publicKey), /signature/);
+    const signed = {...metadata, signature: signPackage(metadata, other.privateKey, 'winbows-system-1')};
+    assert.equal(verifyPackage(signed, officialPublicKeys.packagePublicKey), false);
+    const foreignCatalog = {...catalog, signature: sign(null, createSystemCatalogPayloadBytes(catalog), other.privateKey).toString('base64')};
+    assert.throws(() => verifySystemCatalog(foreignCatalog, officialPublicKeys.catalogPublicKey), /signature/);
+});
 
 test('system package namespace uses the exact case-sensitive trailing-dot boundary', () => {
     assert.equal(SYSTEM_PACKAGE_PREFIX, 'Microhard.Winbows.');
@@ -49,13 +64,13 @@ test('system package namespace uses the exact case-sensitive trailing-dot bounda
 });
 
 test('release artifact verification requires boot-critical entries and catalog membership', async () => {
-    const packages = path.join(root, 'public/packages');
+    const packages = packageDirectory;
     const essential = REQUIRED_SYSTEM_PACKAGE_NAMES[0];
-    await assert.rejects(verifyPackageArtifacts(packages, { catalogEntries: publishedCatalog.packages.filter(pkg => pkg.name !== essential) }),
+    await assert.rejects(verifyPackageArtifacts(packages, { ...testPublicKeys, catalogEntries: publishedCatalog.packages.filter(pkg => pkg.name !== essential) }),
         /missing essential package/);
     const optional = publishedCatalog.packages.find(pkg => !REQUIRED_SYSTEM_PACKAGE_NAMES.includes(pkg.name));
     assert.ok(optional);
-    await assert.rejects(verifyPackageArtifacts(packages, { catalogEntries: publishedCatalog.packages.filter(pkg => pkg.name !== optional.name) }),
+    await assert.rejects(verifyPackageArtifacts(packages, { ...testPublicKeys, catalogEntries: publishedCatalog.packages.filter(pkg => pkg.name !== optional.name) }),
         /Official package authentication failed/);
 });
 const { privateKey, publicKey } = generateKeyPairSync('ed25519');
@@ -73,7 +88,7 @@ test('catalog URL locators allow different paths without changing signed bytes o
     assert.equal(signedEntry[4], entry.archiveUrl);
     assert.equal(resolveCatalogResourceUrl(entry.url, 'https://cdn.example.test/catalogs/official.json'), 'https://cdn.example.test/metadata/app.json?channel=stable');
     assert.ok(verify(null, createSystemCatalogPayloadBytes(JSON.parse(JSON.stringify(catalog))), publicKey, signature));
-    await verifyPackageArtifacts(path.join(root, 'public/packages'), { catalogEntries: catalog.packages });
+    await verifyPackageArtifacts(packageDirectory, { ...testPublicKeys, catalogEntries: catalog.packages });
     for (const field of ['url', 'archiveUrl']) {
         const tampered = structuredClone(catalog);
         tampered.packages[0][field] = 'https://mirror.example.test/another/location';
@@ -198,8 +213,8 @@ test('actual Ed25519 wrapper verifies v2 with native and noble backends', async 
     }
 });
 
-test('checked-in system packages match their signatures, catalog, archives and extracted file hashes', () => {
-    const packages = path.join(root, 'public/packages');
+test('baseline system packages match their signatures, catalog, archives and extracted file hashes', () => {
+    const packages = packageDirectory;
     const index = JSON.parse(fs.readFileSync(path.join(packages, 'system-packages.json'), 'utf8'));
     const generalIndex = JSON.parse(fs.readFileSync(path.join(packages, 'packages.json'), 'utf8'));
     assert.deepEqual(index.packages.map(pkg => pkg.name).sort(), generalIndex.packages.filter(pkg => isSystemPackage(pkg.name)).map(pkg => pkg.name).sort());
@@ -232,7 +247,7 @@ test('development package builder is deterministic across locales and preserves 
     fs.mkdirSync(logs, { recursive: true });
     const scratch = fs.mkdtempSync(path.join(logs, 'package-signing-'));
     try {
-        for (const relative of ['scripts/build-packages.js', 'scripts/packages/package-signing.js', 'scripts/packages/signing.js', 'src/shared/packages/signing-payload.js', 'src/shared/packages/constants.js', 'src/shared/packages/catalog-payload.js', 'src/shared/packages/system-key.js', 'src/shared/packages/locales.js', 'src/shared/i18n.js']) {
+        for (const relative of ['scripts/build-packages.js', 'scripts/project-config.js', 'scripts/packages/signing-keys.js', 'scripts/packages/package-signing.js', 'scripts/packages/signing.js', 'src/shared/packages/signing-payload.js', 'src/shared/packages/constants.js', 'src/shared/packages/catalog-payload.js', 'src/shared/packages/system-key.js', 'src/shared/packages/catalog-key.js', 'src/shared/packages/locales.js', 'src/shared/i18n.js']) {
             const target = path.join(scratch, relative);
             fs.mkdirSync(path.dirname(target), { recursive: true });
             fs.copyFileSync(path.join(root, relative), target);
@@ -242,9 +257,13 @@ test('development package builder is deterministic across locales and preserves 
         fs.mkdirSync(path.join(source, 'app/dist'), { recursive: true });
         fs.mkdirSync(path.join(scratch, 'keys'));
         fs.writeFileSync(path.join(scratch, 'keys/winbows-system-private.pem'), privateKey.export({ type: 'pkcs8', format: 'pem' }));
+        writeTestPublicKeys(path.join(scratch, 'src/shared/packages'), {
+            packagePublicKey: testPublicKey,
+            catalogPublicKey: generateKeyPairSync('ed25519').publicKey.export({ type: 'spki', format: 'pem' })
+        });
         const officialPath = path.join(scratch, 'public/packages/system-packages.json');
         fs.mkdirSync(path.dirname(officialPath), { recursive: true });
-        const originalCatalog = fs.readFileSync(path.join(root, 'public/packages/system-packages.json'));
+        const originalCatalog = fs.readFileSync(path.join(packageDirectory, 'system-packages.json'));
         fs.writeFileSync(officialPath, originalCatalog);
         const { archive, content, signature, ...manifest } = legacy[0];
         fs.writeFileSync(path.join(source, 'manifest.json'), JSON.stringify({ ...manifest, name, entry: 'app.wrt', icon: 'icon.svg' }));
@@ -257,7 +276,7 @@ test('development package builder is deterministic across locales and preserves 
             fs.chmodSync(file, index % 2 === 0 ? 0o600 : 0o755);
             fs.utimesSync(file, new Date(2020, 0, index + 1), new Date(2020, 0, index + 1));
             const preload = `const collator = new Intl.Collator(${JSON.stringify(locale)}); String.prototype.localeCompare = function (other) { return collator.compare(String(this), other); };`;
-            execFileSync(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(preload)}`, path.join(scratch, 'scripts/build-packages.js')], { cwd: scratch });
+            execFileSync(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(preload)}`, path.join(scratch, 'scripts/build-packages.js')], { cwd: scratch, env: isolatedSigningEnvironment() });
             const directory = path.join(scratch, 'dev/packages', name);
             const metadata = JSON.parse(fs.readFileSync(path.join(directory, 'package.json'), 'utf8'));
             const zip = fs.readFileSync(path.join(directory, metadata.archive.file));
@@ -273,12 +292,12 @@ test('development package builder is deterministic across locales and preserves 
             else expected = built;
         }
         execFileSync(process.execPath, [path.join(scratch, 'scripts/build-packages.js')], {
-            cwd: scratch, env: { ...process.env, WINBOWS_CATALOG_ARCHIVE_ORIGIN: 'https://cdn.example.test/releases/v2/' }
+            cwd: scratch, env: { ...isolatedSigningEnvironment(), WINBOWS_CATALOG_ARCHIVE_ORIGIN: 'https://cdn.example.test/releases/v2/' }
         });
         const relocated = JSON.parse(fs.readFileSync(path.join(scratch, 'dev/packages/system-packages.candidate.json'), 'utf8'));
         assert.equal(relocated.packages[0].archiveUrl, `https://cdn.example.test/releases/v2/packages/${name}/${name}.zip`);
         assert.deepEqual(fs.readFileSync(officialPath), originalCatalog);
     } finally {
-        if (path.dirname(path.resolve(scratch)) === path.resolve(logs)) fs.rmSync(scratch, { recursive: true, force: true });
+        if (path.dirname(path.resolve(scratch)) === path.resolve(logs)) fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     }
 });

@@ -1,8 +1,8 @@
-// Build the signed CMD package before running this suite. Pass the path to a
-// Chromium browser executable as the first argument, or put chrome on PATH.
+// Uses the published signed CMD package and builds temporary boot assets.
+// Pass a Chromium browser executable as the first argument, or put chrome on PATH.
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { generateKeyPairSync, sign } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,6 +11,7 @@ import express from 'express';
 import webpack from 'webpack';
 import webpackConfig from '../../../webpack.config.js';
 import { createSystemCatalogPayloadBytes } from '../../../src/shared/packages/catalog-payload.js';
+import { packageDirectory, testPublicKeys, useTestPublicKeys } from '../packages/test-baseline.mjs';
 
 const browserPath = process.argv[2] ?? 'chrome';
 const testDirectory = path.resolve(fileURLToPath(new URL('.', import.meta.url)));
@@ -33,7 +34,7 @@ try {
     // Use a disposable catalog key so a signed target release can differ from
     // the published package without accessing the official signing keys.
     const { privateKey, publicKey } = generateKeyPairSync('ed25519');
-    const published = JSON.parse(await readFile(path.resolve('public/packages/system-packages.json'), 'utf8'));
+    const published = JSON.parse(await readFile(path.join(packageDirectory, 'system-packages.json'), 'utf8'));
     const command = published.packages.find(entry => entry.name === 'Microhard.Winbows.CommandPrompt');
     const signedCatalog = (packages, releaseSequence) => {
         const document = { ...published, packages, releaseSequence };
@@ -43,26 +44,31 @@ try {
     const newerCatalog = signedCatalog(published.packages.map(entry => entry.name === command.name ? {
         ...entry, version: '99.0.0', archiveSha256: 'a'.repeat(64)
     } : entry), published.releaseSequence + 1);
-    const keyFile = path.join(scratch, 'catalog-key.js');
-    await writeFile(keyFile, `export const SYSTEM_CATALOG_PUBLIC_KEY = ${JSON.stringify(publicKey.export({ type: 'spki', format: 'pem' }))};`);
-    const [kernel] = webpackConfig({ BUILD_ID: 'wrt-stdio-test' }, { mode: 'development' });
-    kernel.mode = 'development';
+    const generatedPublic = path.join(scratch, 'public');
+    const configs = webpackConfig({ BUILD_ID: 'wrt-stdio-test', PUBLIC_DIR: generatedPublic }, { mode: 'development' });
+    useTestPublicKeys(configs[0], scratch, { ...testPublicKeys, catalogPublicKey: publicKey.export({ type: 'spki', format: 'pem' }) });
+    for (const config of configs) config.mode = 'development';
+    const [kernel] = configs;
     kernel.entry = fileURLToPath(new URL('suite.js', import.meta.url));
-    kernel.output.path = path.join(scratch, 'scripts');
     kernel.optimization.minimize = false;
-    kernel.plugins.push(new webpack.NormalModuleReplacementPlugin(/catalog-key\.js$/, keyFile));
-    await new Promise((resolve, reject) => webpack(kernel, (error, stats) => {
-        if (error) reject(error);
-        else if (stats.hasErrors()) reject(new Error(stats.toString({ all: false, errors: true })));
-        else resolve();
-    }));
+    const compiler = webpack(configs);
+    try {
+        await new Promise((resolve, reject) => compiler.run((error, stats) => {
+            if (error) reject(error);
+            else if (stats.hasErrors()) reject(new Error(stats.toString({ all: false, errors: true })));
+            else resolve();
+        }));
+    } finally {
+        await new Promise(resolve => compiler.close(resolve));
+    }
 
     const app = express();
     let bootPolicy = 'missing';
     app.get('/package-test-seed', (_req, res) => res.send('<!doctype html><title>Package policy fixture</title>'));
     app.get('/packages/system-packages.json', (_req, res) => res.json(bootPolicy === 'update-failure' ? newerCatalog : catalog));
     app.use(`/packages/${command.name}`, (_req, res, next) => bootPolicy === 'normal' ? next() : res.sendStatus(503));
-    app.use('/assets/scripts', express.static(kernel.output.path));
+    app.use('/packages', express.static(packageDirectory, { fallthrough: false }));
+    app.use(express.static(generatedPublic));
     app.use(express.static(path.resolve('public')));
     server = app.listen(0, '127.0.0.1');
     await once(server, 'listening');

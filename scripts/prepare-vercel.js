@@ -2,10 +2,12 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { isDeepStrictEqual } from "node:util";
-import { projectRoot, releaseRoot, atomicWriteJson } from "./release-state.js";
+import { projectRoot, releaseRoot, atomicWriteJson, renameReleaseArtifact } from "./release-state.js";
 import { hashTree } from "./release-artifacts.js";
 import { getLatestReleaseId, loadVerifiedReadyRelease } from "./verify-release.js";
 import { hashBytes } from "./packages/catalog-signing.js";
+import { loadProjectConfig } from "./project-config.js";
+import { officialPublicKeys, requireOfficialPins } from "./packages/signing-keys.js";
 
 async function readOptionalJson(file) {
     try { return JSON.parse(await fs.readFile(file, "utf8")); }
@@ -67,7 +69,8 @@ async function readReleaseConfig(release, repo) {
 
 function preparationRecord(release, config, project) {
     return { schemaVersion: 1, buildId: release.buildId, catalogReleaseSequence: release.manifest.catalogReleaseSequence,
-        catalogSha256: release.manifest.catalogSha256, vercelConfigSha256: config.sha256, projectId: project.projectId, orgId: project.orgId };
+        catalogSha256: release.manifest.catalogSha256, vercelConfigSha256: config.sha256, projectId: project.projectId, orgId: project.orgId,
+        ...(release.manifest.trustRoot && { trustRoot: release.manifest.trustRoot }) };
 }
 
 async function verifyOutput(output, release, config) {
@@ -103,8 +106,8 @@ async function printPreparation(workspace, release, link, repo, explicitBuildId)
     console.log(`Deploy manually: vercel deploy --prebuilt --prod --cwd "${workspace}"`);
 }
 
-export async function prepareVercel(buildId, { repo = projectRoot, root = releaseRoot, env = process.env } = {}) {
-    const release = await loadVerifiedReadyRelease(buildId, root);
+export async function prepareVercel(buildId, { repo = projectRoot, root = releaseRoot, env = process.env, publicKeys = officialPublicKeys } = {}) {
+    const release = await loadVerifiedReadyRelease(buildId, root, publicKeys);
     const config = await readReleaseConfig(release, repo);
     const link = await readLocalVercelProject(repo, env);
     const parent = path.join(root, "vercel");
@@ -124,13 +127,13 @@ export async function prepareVercel(buildId, { repo = projectRoot, root = releas
     if (!isDeepStrictEqual(link.project, currentLink.project)) throw new Error("The Vercel project link changed during preparation. Prepare again.");
     await atomicWriteJson(path.join(vercelDir, "project.json"), link.project);
     await atomicWriteJson(path.join(workspace, "prepared-release.json"), preparationRecord(release, config, link.project));
-    await fs.rename(pendingOutput, path.join(vercelDir, "output"));
+    await renameReleaseArtifact(pendingOutput, path.join(vercelDir, "output"));
     await printPreparation(workspace, release, link, repo, buildId);
     return workspace;
 }
 
 /** Revalidate an existing workspace without rebuilding, repairing or deploying it. */
-export async function verifyPreparedVercel(workspace, buildId, { repo = projectRoot, root = releaseRoot, env = process.env } = {}) {
+export async function verifyPreparedVercel(workspace, buildId, { repo = projectRoot, root = releaseRoot, env = process.env, publicKeys = officialPublicKeys } = {}) {
     if (!workspace) throw new Error("A prepared Vercel workspace path is required");
     workspace = path.resolve(workspace);
     const parent = path.resolve(root, "vercel");
@@ -141,7 +144,7 @@ export async function verifyPreparedVercel(workspace, buildId, { repo = projectR
     if (!record) throw new Error("Missing verified Vercel preparation record. Prepare the release again.");
     const selected = buildId ?? await getLatestReleaseId(root);
     if (record.buildId !== selected) throw new Error(`Stale Vercel workspace. Selected release is ${selected}. Prepare it again.`);
-    const release = await loadVerifiedReadyRelease(selected, root);
+    const release = await loadVerifiedReadyRelease(selected, root, publicKeys);
     const config = await readReleaseConfig(release, repo);
     const link = await readLocalVercelProject(repo, env);
     if (!isDeepStrictEqual(record, preparationRecord(release, config, link.project))) throw new Error("Prepared workspace metadata does not match the release and local Vercel project");
@@ -157,9 +160,12 @@ export async function verifyPreparedVercel(workspace, buildId, { repo = projectR
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
     try {
+        const config = loadProjectConfig();
+        const options = { root: config.releaseRoot, publicKeys: requireOfficialPins(),
+            env: { VERCEL_PROJECT_ID: config.vercelProjectId, VERCEL_ORG_ID: config.vercelOrgId } };
         const args = process.argv.slice(2);
-        if (args[0] === "--verify" && args.length >= 2 && args.length <= 3) await verifyPreparedVercel(args[1], args[2]);
-        else if (args.length <= 1 && !args[0]?.startsWith("--")) await prepareVercel(args[0]);
+        if (args[0] === "--verify" && args.length >= 2 && args.length <= 3) await verifyPreparedVercel(args[1], args[2], options);
+        else if (args.length <= 1 && !args[0]?.startsWith("--")) await prepareVercel(args[0], options);
         else throw new Error("Usage: npm run deploy:prepare-vercel [-- <Build ID> | --verify <workspace> [<Build ID>]]");
     } catch (error) { console.error(error.message); process.exitCode = 1; }
 }

@@ -33,7 +33,7 @@ node tests/scripts/user-profile/run.mjs <Chromium executable> --audit
 
 ## Official catalog release signing
 
-The catalog uses a separate Ed25519 key and signs a fixed UTF-8 JSON array containing its schema, key ID, release sequence, generation timestamp and sorted release tuples (name, version, metadata URL, archive hash and authorized archive URL). The public key is pinned in `src/shared/packages/catalog-key.js`. Keep `keys/winbows-catalog-private.pem` securely backed up outside Git. For initial setup, `node scripts/generate-package-key.js --catalog` creates a new key pair; changing the production trust root requires an intentional client update.
+The catalog uses a separate Ed25519 key and signs a fixed UTF-8 JSON array containing its schema, key ID, release sequence, generation timestamp and sorted release tuples (name, version, metadata URL, archive hash and authorized archive URL). The official public key is pinned in `src/shared/packages/catalog-key.js`. Keep `keys/winbows-catalog-private.pem` securely backed up outside Git. Custom development uses `npm run keys:generate` and `npm run packages:bootstrap` with source public keys and private key paths described in [RELEASE.md](../../../RELEASE.md).
 
 The shared `isSystemPackage()` classifier accepts valid identities in the exact `Microhard.Winbows.` namespace. Official installation additionally requires an authenticated catalog entry and an official package signature. Release verification checks the complete catalog against the package index and requires the three boot-critical packages. The regressions exercise namespace boundaries, a newly introduced identity, missing catalog authorization and unsigned system metadata.
 

@@ -6,6 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import express from 'express';
 import webpack from 'webpack';
 import webpackConfig from '../../../webpack.config.js';
+import { useTestPublicKeys } from "../packages/test-baseline.mjs";
 import { buildCandidateFixture } from '../packages/candidate-fixture.mjs';
 
 const directory = path.resolve('tests/scripts/user-profile');
@@ -27,7 +28,7 @@ async function waitFor(operation, description) {
 try {
     const candidate = audit ? null : await buildCandidateFixture(scratch);
     const [kernel] = webpackConfig({ BUILD_ID: 'user-profile-test', CATALOG_IDENTITY: candidate?.identity }, { mode: 'development' });
-    if (candidate) kernel.plugins.push(...candidate.plugins);
+    if (candidate) useTestPublicKeys(kernel, scratch, candidate?.publicKeys);
     kernel.entry = audit ? './tests/scripts/user-profile/audit-browser.js' : './tests/scripts/user-profile/suite.js';
     kernel.output.path = path.join(scratch, 'scripts');
     kernel.optimization.minimize = false;

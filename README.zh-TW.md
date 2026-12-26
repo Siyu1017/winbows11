@@ -249,23 +249,33 @@ Winbows11 仍在持續開發中，目前主要規劃包括：
 
 ## 開發
 
-安裝專案相依套件：
+請在獨立的開發工作目錄使用 Node.js 24。Git 會追蹤生成的 HTML 頁面，並忽略生成的套件、建置資訊、Scripts 和 Styles。先安裝相依套件並生成兩組獨立的 Ed25519 金鑰。
 
-```bash
-npm install
+生成前可在 `.env.local` 指定 `WINBOWS_SYSTEM_PRIVATE_KEY_PATH` 和 `WINBOWS_CATALOG_PRIVATE_KEY_PATH`。預設使用 `.env` 的路徑，公鑰會寫入對應私鑰的目錄。以下為預設路徑。
+
+```dotenv
+WINBOWS_SYSTEM_PRIVATE_KEY_PATH=keys/winbows-system-private.pem
+WINBOWS_CATALOG_PRIVATE_KEY_PATH=keys/winbows-catalog-private.pem
 ```
 
-建立開發版本：
+```bash
+npm ci
+npm run keys:generate
+```
+
+替換既有金鑰時，請完整輸入生成器顯示的確認句。其他輸入會取消整次操作。官方金鑰受到保護。
+
+將 `keys/winbows-system-public.pem` 的公鑰填入 `src/shared/packages/system-key.js` 的 `SYSTEM_PACKAGE_PUBLIC_KEY`，並將 `keys/winbows-catalog-public.pem` 的公鑰填入 `src/shared/packages/catalog-key.js` 的 `SYSTEM_CATALOG_PUBLIC_KEY`。保留兩個 `OFFICIAL_*` 常數。
 
 ```bash
+npm run packages:bootstrap
 npm run build:dev
-```
-
-啟動開發伺服器：
-
-```bash
 npm run start:dev
 ```
+
+若舊工作目錄已有官方簽署套件，首次請改用 `npm run packages:bootstrap -- --replace-published-baseline`。金鑰與發行歷史保留在 Git 忽略的 `keys/` 目錄。
+
+修改系統套件後，視需要執行該 App 既有的建置、停止本機伺服器，再執行 `npm run packages:bootstrap -- Microhard.Winbows.FileExplorer`（替換成對應套件名稱）以啟用新的簽署快照。簽署金鑰或記錄的 Catalog Identity 改變時，重新建置核心並啟動伺服器。瀏覽器會使用建置時嵌入的公鑰驗證自訂套件。
 
 監控原始碼變更並自動重新建置：
 
@@ -285,9 +295,7 @@ npm run type-check
 npm run build
 ```
 
-產生的網站與 Winbows11 系統檔案會輸出到 `public/`。
-
-若要同時發行套件與核心的正式版本，請執行 `npm run release`。已驗證的發行快照及 GitHub Release ZIP 會儲存至 `dev/releases/ready/`。詳見 [本機發行與僅部署指南](RELEASE.md)。
+官方發行指令會核對兩組官方公鑰。詳見[本機發行指南](RELEASE.md)。
 
 使用 GUI、CLI 或 Rollup 範本建立應用程式套件骨架：
 

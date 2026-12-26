@@ -3,11 +3,12 @@ import { fileURLToPath } from "url";
 import path from "path";
 import fs from "node:fs/promises";
 import { PACKAGE_NAME_RE, isSystemPackage } from "./src/shared/packages/constants.js";
+import { loadProjectConfig } from "./scripts/project-config.js";
 
 const app = express();
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const candidatePackages = path.join(__dirname, 'dev', 'packages');
+const candidatePackages = loadProjectConfig().candidateRoot;
 const candidateStatic = express.static(candidatePackages, { fallthrough: false });
 
 app.use(express.json());

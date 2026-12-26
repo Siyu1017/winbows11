@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import path from "node:path";
+import { useTestPublicKeys } from "../packages/test-baseline.mjs";
 import { buildCandidateFixture } from "../packages/candidate-fixture.mjs";
 import { setTimeout as delay } from "node:timers/promises";
 import express from "express";
@@ -27,19 +28,19 @@ async function waitFor(operation, name) {
 }
 
 try {
-    const { packages, identity, plugins } = await buildCandidateFixture(root);
+    const { packages, identity, publicKeys } = await buildCandidateFixture(root);
     const build = JSON.parse(await readFile("public/build.json", "utf8"));
     const fetchBuild = JSON.parse(await readFile("public/build-fetch.json", "utf8"));
     const app = express();
     const mode = production ? "production" : "development";
     const [kernel] = webpackConfig({ BUILD_ID: build.build_id, CATALOG_IDENTITY: identity }, { mode });
+    useTestPublicKeys(kernel, root, publicKeys);
     kernel.mode = mode;
     if (!production) {
         kernel.entry = "./tests/scripts/i18n/suite.js";
         kernel.optimization.minimize = false;
     }
     kernel.output.path = path.join(root, "assets");
-    kernel.plugins.push(...plugins);
     await new Promise((resolve, reject) => webpack(kernel, (error, stats) => {
         if (error) reject(error);
         else if (stats.hasErrors()) reject(new Error(stats.toString({ all: false, errors: true })));

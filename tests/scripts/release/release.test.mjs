@@ -15,10 +15,11 @@ import { signSystemCatalog, verifySystemCatalog, hashBytes, readCatalogIdentity 
 import { readReleaseHistory, atomicWriteJson, withReleaseLock, recoverReleaseLock } from "../../../scripts/release-state.js";
 import { createSystemCatalogPayloadBytes, SYSTEM_CATALOG_KEY_ID } from "../../../src/shared/packages/catalog-payload.js";
 import { COMMAND_PROMPT_PACKAGE_NAME, isSystemPackage } from "../../../src/shared/packages/constants.js";
-import { runRelease } from "../../../scripts/release.js";
 import { hashTree } from "../../../scripts/release-artifacts.js";
 import { verifyDeployment } from "../../../scripts/verify-release.js";
 import { prepareVercel, verifyPreparedVercel, readLocalVercelProject } from "../../../scripts/prepare-vercel.js";
+import { packageDirectory, testPublicKeys, isolatedSigningEnvironment } from "../packages/test-baseline.mjs";
+import { trustFingerprints } from "../../../scripts/packages/signing-keys.js";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 const logs = path.join(root, "logs");
@@ -31,6 +32,28 @@ async function scratch(t) {
         await fs.rm(directory, { recursive: true, force: true });
     });
     return directory;
+}
+
+// Release orchestration uses a temporary project whose pins match the test baseline.
+async function fixtureRelease(directory) {
+    const repo = path.join(directory, "release-fixture");
+    for (const subtree of ["scripts", "src/shared/packages"]) {
+        await fs.cp(path.join(root, subtree), path.join(repo, subtree), { recursive: true });
+    }
+    await fs.copyFile(path.join(root, "src/shared/i18n.js"), path.join(repo, "src/shared/i18n.js"));
+    await fs.writeFile(path.join(repo, "package.json"), '{"type":"module"}');
+    await fs.copyFile(path.join(root, "vercel.json"), path.join(repo, "vercel.json"));
+    for (const [name, constant, key] of [
+        ["system", "SYSTEM_PACKAGE_PUBLIC_KEY", testPublicKeys.packagePublicKey],
+        ["catalog", "SYSTEM_CATALOG_PUBLIC_KEY", testPublicKeys.catalogPublicKey]
+    ]) {
+        const file = path.join(repo, "src/shared/packages", name + "-key.js");
+        const source = await fs.readFile(file, "utf8");
+        const updated = source.replace(new RegExp("export const OFFICIAL_" + constant + " = [^;]+;"), "export const OFFICIAL_" + constant + " = " + JSON.stringify(key) + ";")
+            .replace(new RegExp("export const " + constant + " = .*;"), "export const " + constant + " = OFFICIAL_" + constant + ";");
+        await fs.writeFile(file, updated);
+    }
+    return (await import(pathToFileURL(path.join(repo, "scripts/release.js")).href)).runRelease;
 }
 
 function signedCatalog(packages, key, releaseSequence = 8) {
@@ -74,7 +97,7 @@ test("declaration collection preserves nested content and globals with determini
 test("catalog signer requires verified history, increments exactly once for changed entries and reuses identical signatures", async t => {
     const fixture = await scratch(t);
     const { privateKey, publicKey } = crypto.generateKeyPairSync("ed25519");
-    const published = JSON.parse(await fs.readFile(path.join(root, "public/packages/system-packages.json"), "utf8"));
+    const published = JSON.parse(await fs.readFile(path.join(packageDirectory, "system-packages.json"), "utf8"));
     const initial = signedCatalog(published.packages, privateKey);
     const history = path.join(fixture, "history.json");
     await assert.rejects(readReleaseHistory(history, publicKey), /history is missing/);
@@ -124,7 +147,7 @@ test("actual package release workflow preserves history on failure, increments o
     const fixture = await scratch(t);
     for (const subtree of ["scripts/packages", "src/shared/packages"]) await fs.cp(path.join(root, subtree), path.join(fixture, subtree), { recursive: true });
     await fs.copyFile(path.join(root, "src/shared/i18n.js"), path.join(fixture, "src/shared/i18n.js"));
-    for (const file of ["build-packages.js", "release-packages.js", "release-state.js", "release-artifacts.js", "generate-vscode-types.js"]) {
+    for (const file of ["build-packages.js", "release-packages.js", "release-state.js", "release-artifacts.js", "generate-vscode-types.js", "project-config.js"]) {
         await fs.copyFile(path.join(root, "scripts", file), path.join(fixture, "scripts", file));
     }
     await fs.writeFile(path.join(fixture, "package.json"), '{"type":"module"}');
@@ -135,12 +158,12 @@ test("actual package release workflow preserves history on failure, increments o
     for (const [name, key] of [["system", systemKey], ["catalog", catalogKey]]) {
         await fs.writeFile(path.join(keys, `winbows-${name}-private.pem`), key.privateKey.export({ type: "pkcs8", format: "pem" }));
     }
-    await fs.writeFile(path.join(fixture, "src/shared/packages/catalog-key.js"), `export const SYSTEM_CATALOG_PUBLIC_KEY=${JSON.stringify(catalogKey.publicKey.export({ type: "spki", format: "pem" }))};`);
-    await fs.writeFile(path.join(fixture, "src/shared/packages/system-key.js"), `export const SYSTEM_PACKAGE_KEY_ID="winbows-system-1";export const SYSTEM_PACKAGE_PUBLIC_KEY=${JSON.stringify(systemKey.publicKey.export({ type: "spki", format: "pem" }))};`);
+    await fs.writeFile(path.join(fixture, "src/shared/packages/catalog-key.js"), `export const OFFICIAL_SYSTEM_CATALOG_PUBLIC_KEY=${JSON.stringify(catalogKey.publicKey.export({ type: "spki", format: "pem" }))}; export const SYSTEM_CATALOG_PUBLIC_KEY=OFFICIAL_SYSTEM_CATALOG_PUBLIC_KEY;`);
+    await fs.writeFile(path.join(fixture, "src/shared/packages/system-key.js"), `export const SYSTEM_PACKAGE_KEY_ID="winbows-system-1";export const OFFICIAL_SYSTEM_PACKAGE_PUBLIC_KEY=${JSON.stringify(systemKey.publicKey.export({ type: "spki", format: "pem" }))}; export const SYSTEM_PACKAGE_PUBLIC_KEY=OFFICIAL_SYSTEM_PACKAGE_PUBLIC_KEY;`);
     const vscode = "Microhard.VisualStudioCode";
     const future = "Microhard.Winbows.FutureApp";
     const boundary = "Microhard.WinbowsExtra.App";
-    const published = JSON.parse(await fs.readFile(path.join(root, "public/packages/system-packages.json"), "utf8"));
+    const published = JSON.parse(await fs.readFile(path.join(packageDirectory, "system-packages.json"), "utf8"));
     const fixtureNames = [...published.packages.map(pkg => pkg.name), future, boundary, vscode];
     for (const name of fixtureNames) {
         const dir = path.join(fixture, "src/packages", isSystemPackage(name) ? "system-apps" : "apps", name);
@@ -152,7 +175,7 @@ test("actual package release workflow preserves history on failure, increments o
     await fs.mkdir(path.join(fixture, "types/wrt"), { recursive: true });
     await fs.writeFile(path.join(fixture, "types/wrt/index.d.ts"), "export {};\ndeclare global { const sample: string; }");
     await bundleVSCodeWrtTypes(path.join(fixture, "types/wrt"), path.join(fixture, "src/packages/apps", vscode, "wrt.d.ts"));
-    const run = (file, ...args) => spawnSync(process.execPath, [path.join(fixture, "scripts", file), ...args], { cwd: fixture, encoding: "utf8" });
+    const run = (file, ...args) => spawnSync(process.execPath, [path.join(fixture, "scripts", file), ...args], { cwd: fixture, encoding: "utf8", env: isolatedSigningEnvironment() });
     const success = result => assert.equal(result.status, 0, result.stdout + result.stderr);
     const official = () => run("release-packages.js");
     const history = path.join(keys, "catalog-release-history.json");
@@ -191,7 +214,7 @@ test("actual package release workflow preserves history on failure, increments o
     assert.deepEqual(await fs.readFile(history), beforeDev);
     assert.equal(JSON.parse(await fs.readFile(path.join(publicRoot, "system-packages.json"), "utf8")).signature, existing.signature);
 
-    const watcher = spawn(process.execPath, [path.join(fixture, "scripts/build-packages.js"), COMMAND_PROMPT_PACKAGE_NAME, "--watch"], { cwd: fixture, windowsHide: true });
+    const watcher = spawn(process.execPath, [path.join(fixture, "scripts/build-packages.js"), COMMAND_PROMPT_PACKAGE_NAME, "--watch"], { cwd: fixture, windowsHide: true, env: isolatedSigningEnvironment() });
     let watchOutput = "";
     watcher.stdout.setEncoding("utf8").on("data", chunk => { watchOutput += chunk; });
     watcher.stderr.setEncoding("utf8").on("data", chunk => { watchOutput += chunk; });
@@ -267,6 +290,7 @@ test("actual package release workflow preserves history on failure, increments o
 
 test("orchestrator stops at failing phases and retains package artifacts after Kernel failure", async t => {
     const fixture = await scratch(t);
+    const runRelease = await fixtureRelease(fixture);
     const source = path.join(fixture, "public");
     const packageSnapshot = path.join(fixture, "packages");
     await fs.mkdir(source);
@@ -344,7 +368,7 @@ test("Vercel prebuilt preparation preserves verified files, routing and project 
     const repo = path.join(fixture, "repo");
     const releaseRoot = path.join(fixture, "releases");
     const buildId = "0123456789abcdef";
-    const options = { repo, root: releaseRoot, env: {} };
+    const options = { repo, root: releaseRoot, env: {}, publicKeys: testPublicKeys };
     await fs.mkdir(path.join(repo, ".vercel", "output"), { recursive: true });
     await fs.writeFile(path.join(repo, ".vercel", "output", "stale.txt"), "preserve root output");
     const { routes } = JSON.parse(await fs.readFile(path.join(root, "vercel.json"), "utf8"));
@@ -352,8 +376,8 @@ test("Vercel prebuilt preparation preserves verified files, routing and project 
     await atomicWriteJson(path.join(repo, ".vercel", "repo.json"), { projects: [{ id: "prj_test", name: "winbows-test", directory: ".", orgId: "team_test" }] });
     const packageSnapshot = path.join(fixture, "package-snapshot");
     const publicSource = path.join(fixture, "static-source");
-    await fs.cp(path.join(root, "public/packages"), packageSnapshot, { recursive: true });
-    const identity = await readCatalogIdentity(path.join(packageSnapshot, "system-packages.json"));
+    await fs.cp(packageDirectory, packageSnapshot, { recursive: true });
+    const identity = await readCatalogIdentity(path.join(packageSnapshot, "system-packages.json"), testPublicKeys.catalogPublicKey);
     const packageFingerprint = hashBytes(Buffer.from(JSON.stringify(await hashTree(packageSnapshot))));
     const packageArtifact = `${identity.catalog_release_sequence}-${packageFingerprint}`;
     const table = ["C:/Winbows/resource.txt", "C:/User/resource.txt"];
@@ -361,7 +385,9 @@ test("Vercel prebuilt preparation preserves verified files, routing and project 
     await fs.writeFile(path.join(publicSource, "Winbows/resource.txt"), "winbows");
     await fs.writeFile(path.join(publicSource, "User/resource.txt"), "user");
     await fs.writeFile(path.join(publicSource, "404.html"), "Not found");
-    const build = { build_id: buildId, build_time: 1, size: 11, table, ...identity };
+    const fingerprints = trustFingerprints(testPublicKeys);
+    const build = { build_id: buildId, build_time: 1, size: 11, table, ...identity, system_key_fingerprint: fingerprints.systemKeyFingerprint, catalog_key_fingerprint: fingerprints.catalogKeyFingerprint };
+    const runRelease = await fixtureRelease(fixture);
     const ready = await runRelease({
         outputRoot: releaseRoot, publicSource,
         async generateDeclarations() { },
@@ -370,7 +396,8 @@ test("Vercel prebuilt preparation preserves verified files, routing and project 
             await fs.mkdir(path.join(publicDir, "assets/scripts"), { recursive: true });
             await atomicWriteJson(path.join(publicDir, "build.json"), build);
             await atomicWriteJson(path.join(publicDir, "build-fetch.json"), build);
-            await fs.writeFile(path.join(publicDir, "assets/scripts/kernel.js"), `${buildId};${identity.catalog_fingerprint};${identity.catalog_sha256};catalogReleaseSequence:${identity.catalog_release_sequence}`);
+            const keyBytes = Object.values(testPublicKeys).map(pem => crypto.createPublicKey(pem).export({type:"spki",format:"der"}).toString("base64"));
+            await fs.writeFile(path.join(publicDir, "assets/scripts/kernel.js"), `${buildId};${identity.catalog_fingerprint};${identity.catalog_sha256};catalogReleaseSequence:${identity.catalog_release_sequence};${Object.values(fingerprints).join(";")};${keyBytes.join(";")}`);
             await fs.writeFile(path.join(publicDir, "assets/scripts/index.js"), buildId);
             await fs.writeFile(path.join(publicDir, "index.html"), '<script src="/assets/scripts/index.js"></script>');
             await fs.writeFile(path.join(publicDir, "install.html"), '<script src="/assets/scripts/index.js"></script>');

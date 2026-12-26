@@ -7,6 +7,8 @@ import { unzipSync } from "fflate";
 import { comparePackageStrings } from "../src/shared/packages/signing-payload.js";
 import { hashBytes, readCatalogIdentity } from "./packages/catalog-signing.js";
 import { verifyPackageArtifacts } from "./packages/verify-artifacts.js";
+import { officialPublicKeys, readPublicKeys, trustFingerprints } from "./packages/signing-keys.js";
+import { createPublicKey } from "node:crypto";
 
 export async function hashTree(root, excluded = new Set()) {
     const files = [];
@@ -35,10 +37,10 @@ async function readJson(file) {
     return JSON.parse(await fs.readFile(file, "utf8"));
 }
 
-export async function verifyBuildArtifacts(publicDir) {
+export async function verifyBuildArtifacts(publicDir, publicKeys = readPublicKeys()) {
     if (!(await fs.stat(path.join(publicDir, "404.html"))).isFile()) throw new Error("Missing static 404 page");
-    const identity = await readCatalogIdentity(path.join(publicDir, "packages", "system-packages.json"));
-    const packages = await verifyPackageArtifacts(path.join(publicDir, "packages"));
+    const identity = await readCatalogIdentity(path.join(publicDir, "packages", "system-packages.json"), publicKeys.catalogPublicKey);
+    const packages = await verifyPackageArtifacts(path.join(publicDir, "packages"), publicKeys);
     const buildPath = path.join(publicDir, "build.json");
     const build = await readJson(buildPath);
     const fetch = await readJson(path.join(publicDir, "build-fetch.json"));
@@ -59,6 +61,20 @@ export async function verifyBuildArtifacts(publicDir) {
     const kernel = await fs.readFile(path.join(publicDir, "assets/scripts/kernel.js"), "utf8");
     if (!kernel.includes(build.build_id) || !kernel.includes(identity.catalog_fingerprint) || !kernel.includes(identity.catalog_sha256) ||
         !kernel.includes(`catalogReleaseSequence:${identity.catalog_release_sequence}`)) throw new Error("Kernel does not expose the recorded Build ID and catalog identity");
+    const fingerprints = trustFingerprints(publicKeys);
+    const trustFields = { system_key_fingerprint: fingerprints.systemKeyFingerprint, catalog_key_fingerprint: fingerprints.catalogKeyFingerprint };
+    const hasFingerprints = Object.keys(trustFields).some(field => field in build || field in fetch);
+    if (hasFingerprints) {
+        for (const [field, value] of Object.entries(trustFields)) {
+            if (build[field] !== value || fetch[field] !== value || !kernel.includes(value)) throw new Error(`Kernel signing trust root mismatch: ${field}`);
+        }
+        for (const pem of Object.values(publicKeys)) {
+            const key = pem?.type === "public" ? pem : createPublicKey(pem);
+            if (!kernel.includes(key.export({ type: "spki", format: "der" }).toString("base64"))) throw new Error("Kernel does not expose its configured signing public keys");
+        }
+    } else if (!isDeepStrictEqual(fingerprints, trustFingerprints(officialPublicKeys))) {
+        throw new Error("Legacy release metadata is supported only for the official trust root");
+    }
     for (const page of ["index.html", "install.html"]) {
         const html = await fs.readFile(path.join(publicDir, page), "utf8");
         let scripts = 0;
@@ -74,21 +90,22 @@ export async function verifyBuildArtifacts(publicDir) {
         if (!scripts) throw new Error(`No generated script reference in ${page}`);
     }
     return { buildId: build.build_id, catalogReleaseSequence: identity.catalog_release_sequence, catalogFingerprint: identity.catalog_fingerprint,
-        catalogSha256: identity.catalog_sha256, resourceManifestSha256: hashBytes(await fs.readFile(buildPath)), packages };
+        catalogSha256: identity.catalog_sha256, resourceManifestSha256: hashBytes(await fs.readFile(buildPath)), packages,
+        ...(hasFingerprints && { trustRoot: fingerprints }) };
 }
 
-export async function createReleaseManifest(publicDir) {
-    const details = await verifyBuildArtifacts(publicDir);
+export async function createReleaseManifest(publicDir, publicKeys = readPublicKeys()) {
+    const details = await verifyBuildArtifacts(publicDir, publicKeys);
     const files = await hashTree(publicDir, new Set(["release-manifest.json"]));
     const manifest = { schemaVersion: 1, createdAt: new Date().toISOString(), ...details, files };
     await fs.writeFile(path.join(publicDir, "release-manifest.json"), `${JSON.stringify(manifest)}\n`, "utf8");
     return manifest;
 }
 
-export async function verifyReleaseManifest(publicDir) {
+export async function verifyReleaseManifest(publicDir, publicKeys = readPublicKeys()) {
     const manifest = await readJson(path.join(publicDir, "release-manifest.json"));
     if (manifest?.schemaVersion !== 1 || !Number.isFinite(Date.parse(manifest.createdAt)) || !Array.isArray(manifest.files)) throw new Error("Invalid release manifest");
-    const details = await verifyBuildArtifacts(publicDir);
+    const details = await verifyBuildArtifacts(publicDir, publicKeys);
     for (const [key, value] of Object.entries(details)) {
         if (!isDeepStrictEqual(manifest[key], value)) throw new Error(`Release manifest mismatch: ${key}`);
     }

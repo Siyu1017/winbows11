@@ -249,23 +249,33 @@ Winbows11 仍在持续开发中，目前主要规划包括：
 
 ## 开发
 
-安装项目依赖：
+请在独立的开发工作目录使用 Node.js 24。Git 会跟踪生成的 HTML 页面，并忽略生成的软件包、构建信息、Scripts 和 Styles。先安装依赖并生成两组独立的 Ed25519 密钥。
 
-```bash
-npm install
+生成前可在 `.env.local` 中指定 `WINBOWS_SYSTEM_PRIVATE_KEY_PATH` 和 `WINBOWS_CATALOG_PRIVATE_KEY_PATH`。默认使用 `.env` 中的路径，公钥会写入对应私钥的目录。以下为默认路径。
+
+```dotenv
+WINBOWS_SYSTEM_PRIVATE_KEY_PATH=keys/winbows-system-private.pem
+WINBOWS_CATALOG_PRIVATE_KEY_PATH=keys/winbows-catalog-private.pem
 ```
 
-创建开发版本：
+```bash
+npm ci
+npm run keys:generate
+```
+
+替换现有密钥时，请完整输入生成器显示的确认句。其他输入会取消整个操作。官方密钥受到保护。
+
+将 `keys/winbows-system-public.pem` 的公钥填入 `src/shared/packages/system-key.js` 的 `SYSTEM_PACKAGE_PUBLIC_KEY`，并将 `keys/winbows-catalog-public.pem` 的公钥填入 `src/shared/packages/catalog-key.js` 的 `SYSTEM_CATALOG_PUBLIC_KEY`。保留两个 `OFFICIAL_*` 常量。
 
 ```bash
+npm run packages:bootstrap
 npm run build:dev
-```
-
-启动开发服务器：
-
-```bash
 npm run start:dev
 ```
+
+如果旧工作目录已有官方签名软件包，首次请改用 `npm run packages:bootstrap -- --replace-published-baseline`。密钥与发布历史保留在 Git 忽略的 `keys/` 目录。
+
+修改系统软件包后，根据需要执行该 App 原有的构建、停止本地服务器，再执行 `npm run packages:bootstrap -- Microhard.Winbows.FileExplorer`（替换为对应软件包名称）来启用新的签名快照。签名密钥或记录的 Catalog Identity 发生变化时，重新构建内核并启动服务器。浏览器会使用构建时嵌入的公钥验证自定义软件包。
 
 监视源代码变更并自动重新构建：
 
@@ -285,9 +295,7 @@ npm run type-check
 npm run build
 ```
 
-生成的网站与 Winbows11 系统文件会输出到 `public/`。
-
-如需同时发布软件包与内核的正式版本，请运行 `npm run release`。已验证的发布快照及 GitHub Release ZIP 将保存至 `dev/releases/ready/`。详见 [本地发布与仅部署指南](RELEASE.md)。
+官方发布命令会核对两组官方公钥。详见[本地发布指南](RELEASE.md)。
 
 使用 GUI、CLI 或 Rollup 模板创建应用程序包骨架：
 

@@ -251,23 +251,33 @@ Winbows11 is still under active development. Current plans include:
 
 ## Development
 
-Install project dependencies:
+Use Node.js 24 in a separate development checkout. Git tracks the generated HTML pages and ignores generated packages, build metadata, scripts and styles. Install dependencies and generate two independent Ed25519 key pairs:
 
-```bash
-npm install
+Use the default private key paths in `.env`, or set `WINBOWS_SYSTEM_PRIVATE_KEY_PATH` and `WINBOWS_CATALOG_PRIVATE_KEY_PATH` in `.env.local` before generating keys. Each public PEM is written next to its private key. The default paths are shown below.
+
+```dotenv
+WINBOWS_SYSTEM_PRIVATE_KEY_PATH=keys/winbows-system-private.pem
+WINBOWS_CATALOG_PRIVATE_KEY_PATH=keys/winbows-catalog-private.pem
 ```
 
-Create a development build:
+```bash
+npm ci
+npm run keys:generate
+```
+
+To replace existing keys, type the exact phrase shown by the generator. Any other input cancels the entire operation. Official keys are protected.
+
+Copy `keys/winbows-system-public.pem` into `SYSTEM_PACKAGE_PUBLIC_KEY` in `src/shared/packages/system-key.js` and `keys/winbows-catalog-public.pem` into `SYSTEM_CATALOG_PUBLIC_KEY` in `src/shared/packages/catalog-key.js`. Keep both `OFFICIAL_*` pins intact.
 
 ```bash
+npm run packages:bootstrap
 npm run build:dev
-```
-
-Start the development server:
-
-```bash
 npm run start:dev
 ```
+
+For an older checkout with official signed packages, use `npm run packages:bootstrap -- --replace-published-baseline` for the first bootstrap. Keep the keys and history under the ignored `keys/` directory.
+
+After modifying a system package, run its existing App build if needed, stop the local server, and activate a new signed snapshot with `npm run packages:bootstrap -- Microhard.Winbows.FileExplorer` (substitute the package name). Rebuild the Kernel when the signing keys or recorded catalog identity change, then restart the server. The browser verifies custom packages using the public keys embedded at build time.
 
 Watch for source changes and rebuild automatically:
 
@@ -287,9 +297,7 @@ Create a production build:
 npm run build
 ```
 
-The generated website and Winbows11 system files are output to `public/`.
-
-For an official release of both packages and the Kernel, run `npm run release`. The verified release snapshot and GitHub Release ZIP are saved under `dev/releases/ready/`. See the [local release and deploy-only guide](RELEASE.md).
+Official release commands verify both official public key pins. See the [local release guide](RELEASE.md).
 
 Scaffold an application package with GUI, CLI, or Rollup-based templates:
 

@@ -8,6 +8,7 @@ import HtmlWebpackPlugin from "html-webpack-plugin";
 import MiniCssExtractPlugin from "mini-css-extract-plugin";
 import CssMinimizerPlugin from "css-minimizer-webpack-plugin";
 import RemoveEmptyScriptsPlugin from "webpack-remove-empty-scripts";
+import { readPublicKeys, trustFingerprints } from "./scripts/packages/signing-keys.js";
 
 function privateKernelSourceMaps(directory) {
     return {
@@ -37,6 +38,8 @@ export default (env = {}, argv = {}) => {
     const BUILD_ID = env.BUILD_ID;
     const publicDir = env.PUBLIC_DIR ?? path.resolve("public");
     const catalogIdentity = env.CATALOG_IDENTITY ?? {};
+    const publicKeys = readPublicKeys();
+    const fingerprints = trustFingerprints(publicKeys);
     const sourceMapDir = production && env.PRIVATE_SOURCE_MAPS;
     const SITE_URL = "https://winbows11-beta.vercel.app";
     const scriptFilename = production
@@ -51,6 +54,8 @@ export default (env = {}, argv = {}) => {
         __CATALOG_RELEASE_SEQUENCE__: JSON.stringify(catalogIdentity.catalog_release_sequence ?? null),
         __CATALOG_FINGERPRINT__: JSON.stringify(catalogIdentity.catalog_fingerprint ?? null),
         __CATALOG_SHA256__: JSON.stringify(catalogIdentity.catalog_sha256 ?? null),
+        __WINBOWS_SYSTEM_KEY_FINGERPRINT__: JSON.stringify(fingerprints.systemKeyFingerprint),
+        __WINBOWS_CATALOG_KEY_FINGERPRINT__: JSON.stringify(fingerprints.catalogKeyFingerprint),
         __VERSION__: JSON.stringify(pkg.version),
         __MODE__: JSON.stringify(mode)
     };

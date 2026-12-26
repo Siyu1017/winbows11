@@ -4,6 +4,8 @@ declare const __MODE__: 'development' | 'production';
 declare const __CATALOG_RELEASE_SEQUENCE__: number | null;
 declare const __CATALOG_FINGERPRINT__: string | null;
 declare const __CATALOG_SHA256__: string | null;
+declare const __WINBOWS_SYSTEM_KEY_FINGERPRINT__: string;
+declare const __WINBOWS_CATALOG_KEY_FINGERPRINT__: string;
 
 function readLocalBuildId(): string {
     try {
@@ -19,6 +21,8 @@ const SystemInformation = Object.freeze({
     catalogReleaseSequence: __CATALOG_RELEASE_SEQUENCE__,
     catalogFingerprint: __CATALOG_FINGERPRINT__,
     catalogSha256: __CATALOG_SHA256__,
+    systemKeyFingerprint: __WINBOWS_SYSTEM_KEY_FINGERPRINT__,
+    catalogKeyFingerprint: __WINBOWS_CATALOG_KEY_FINGERPRINT__,
     localBuildId: readLocalBuildId(),
     version: __VERSION__,
     mode: __MODE__,
