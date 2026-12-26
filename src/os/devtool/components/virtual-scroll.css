@@ -1,5 +1,8 @@
 .devtool-virtualscroll {
     overflow-y: auto;
+}
+
+.devtool-virtualscroll:not(.devtool-virtualscroll-table-container) {
     position: relative;
 }
 
@@ -9,8 +12,22 @@
 }
 
 .devtool-virtualscroll-item {
+    box-sizing: border-box;
+}
+
+.devtool-virtualscroll-content > .devtool-virtualscroll-item {
     position: absolute;
     left: 0;
     right: 0;
-    box-sizing: border-box;
+}
+
+.devtool-virtualscroll-table-container {
+    overflow-anchor: none;
+}
+
+tr.devtool-virtualscroll-spacer > td {
+    padding: 0;
+    border: 0;
+    line-height: 0;
+    pointer-events: none;
 }

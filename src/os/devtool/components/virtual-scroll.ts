@@ -31,6 +31,16 @@ interface ScrollAnchor {
 
 const DEFAULT_OVERSCAN = 4;
 
+function createTableSpacer(columnCount: number): HTMLTableRowElement {
+    const row = document.createElement("tr");
+    const cell = document.createElement("td");
+    row.className = "devtool-virtualscroll-spacer";
+    row.setAttribute("aria-hidden", "true");
+    cell.colSpan = columnCount;
+    row.append(cell);
+    return row;
+}
+
 /**
  * Framework-independent virtual scrolling primitive. Renders only the items
  * needed for the current viewport (plus overscan) regardless of collection
@@ -39,6 +49,7 @@ const DEFAULT_OVERSCAN = 4;
 export class VirtualScroll<T> extends EventEmitter {
     private readonly container: HTMLElement;
     private readonly content: HTMLElement;
+    private readonly tableSpacers: { top: HTMLTableRowElement; bottom: HTMLTableRowElement } | null;
     private itemsSource: T[] | (() => T[]);
     private readonly estimateItemHeight: number;
     private readonly overscan: number;
@@ -55,10 +66,12 @@ export class VirtualScroll<T> extends EventEmitter {
     private totalHeight: number = 0;
     private viewportHeight: number = 0;
     private scrollTop: number = 0;
+    private contentOffset: number = 0;
+    private trailingOffset: number = 0;
     private lastContentHeight: number = -1;
 
     private mounted: Map<VirtualScrollItemKey, MountedEntry<T>> = new Map();
-    private pool: HTMLElement[] = [];
+    private pool: MountedEntry<T>[] = [];
     private renderedRange: VirtualScrollRange = { start: 0, end: 0 };
     private visibleRange: VirtualScrollRange = { start: 0, end: 0 };
 
@@ -111,22 +124,36 @@ export class VirtualScroll<T> extends EventEmitter {
         this.poolSize = Math.max(8, options.poolSize ?? overscan * 4);
         this.keyboardNavigationEnabled = options.keyboardNavigation ?? false;
 
-        this.content = document.createElement("div");
-        this.content.className = "devtool-virtualscroll-content";
+        if (options.table) {
+            const { body, columnCount } = options.table;
+            if (body.tagName !== "TBODY" || !this.container.contains(body) || body.childElementCount !== 0) {
+                throw new TypeError("VirtualScroll: table.body must be an empty tbody inside the container");
+            }
+            if (!Number.isInteger(columnCount) || columnCount < 1) {
+                throw new RangeError("VirtualScroll: table.columnCount must be a positive integer");
+            }
+            this.content = body;
+            this.tableSpacers = { top: createTableSpacer(columnCount), bottom: createTableSpacer(columnCount) };
+            this.content.append(this.tableSpacers.top, this.tableSpacers.bottom);
+            this.container.classList.add("devtool-virtualscroll-table-container");
+        } else {
+            this.tableSpacers = null;
+            this.content = document.createElement("div");
+            this.content.className = "devtool-virtualscroll-content";
+            this.container.appendChild(this.content);
+        }
         this.container.classList.add("devtool-virtualscroll");
 
-        const ariaRole = options.ariaRole === undefined ? "list" : options.ariaRole;
+        const ariaRole = options.ariaRole === undefined ? (this.tableSpacers ? null : "list") : options.ariaRole;
         if (ariaRole) this.content.setAttribute("role", ariaRole);
 
         const computedOverflow = getComputedStyle(this.container).overflowY;
         if (computedOverflow === "visible" || computedOverflow === "") {
             this.container.style.overflowY = "auto";
         }
-        if (getComputedStyle(this.container).position === "static") {
+        if (!this.tableSpacers && getComputedStyle(this.container).position === "static") {
             this.container.style.position = "relative";
         }
-
-        this.container.appendChild(this.content);
 
         this.count = this.resolveItems().length;
         if (this.variableHeight) {
@@ -140,6 +167,10 @@ export class VirtualScroll<T> extends EventEmitter {
 
         this.containerResizeObserver = new ResizeObserver(() => this.handleContainerResize());
         this.containerResizeObserver.observe(this.container);
+        if (options.table) {
+            const header = options.table.body.closest("table")?.tHead;
+            if (header) this.containerResizeObserver.observe(header);
+        }
 
         if (this.variableHeight) {
             this.itemResizeObserver = new ResizeObserver((entries) => this.handleItemResize(entries));
@@ -184,30 +215,50 @@ export class VirtualScroll<T> extends EventEmitter {
     }
 
     private computeRange(): { visible: VirtualScrollRange; rendered: VirtualScrollRange } {
+        const scrollTop = this.tableSpacers ? Math.max(0, this.scrollTop - this.contentOffset) : this.scrollTop;
+        const viewportHeight = this.tableSpacers
+            ? Math.max(0, this.viewportHeight - Math.max(0, this.contentOffset - this.scrollTop))
+            : this.viewportHeight;
         if (this.heightMap) {
-            return computeVariableRange(this.heightMap, this.scrollTop, this.viewportHeight, this.overscan);
+            return computeVariableRange(this.heightMap, scrollTop, viewportHeight, this.overscan);
         }
-        return computeFixedRange(this.scrollTop, this.viewportHeight, this.estimateItemHeight, this.count, this.overscan);
+        return computeFixedRange(scrollTop, viewportHeight, this.estimateItemHeight, this.count, this.overscan);
+    }
+
+    private updateTableGeometry(): void {
+        if (!this.tableSpacers || !this.container.clientHeight) return;
+        const content = this.content.getBoundingClientRect();
+        const viewport = this.container.getBoundingClientRect();
+        this.contentOffset = content.top - viewport.top - this.container.clientTop + this.container.scrollTop;
+        if (this.container.scrollHeight > this.container.clientHeight) {
+            this.trailingOffset = Math.max(0, this.container.scrollHeight - this.contentOffset - content.height);
+        }
     }
 
     private writeContentHeight(): void {
         this.totalHeight = this.heightMap ? this.heightMap.totalHeight() : this.count * this.estimateItemHeight;
-        if (this.totalHeight !== this.lastContentHeight) {
+        if (this.tableSpacers) {
+            const start = Math.min(this.renderedRange.start, this.count);
+            const end = Math.min(this.renderedRange.end, this.count);
+            this.tableSpacers.top.style.height = `${this.offsetOf(start)}px`;
+            this.tableSpacers.bottom.style.height = `${this.totalHeight - this.offsetOf(end)}px`;
+        } else if (this.totalHeight !== this.lastContentHeight) {
             this.content.style.height = `${this.totalHeight}px`;
             this.lastContentHeight = this.totalHeight;
         }
     }
 
     private maxScrollTop(): number {
-        return Math.max(0, this.totalHeight - this.viewportHeight);
+        return Math.max(0, this.contentOffset + this.totalHeight + this.trailingOffset - this.viewportHeight);
     }
 
     // ---- scroll anchoring ------------------------------------------------
 
     private captureAnchor(): ScrollAnchor {
-        if (this.count === 0) return { index: 0, offsetWithinItem: 0 };
-        const index = this.indexAtOffset(this.scrollTop);
-        return { index, offsetWithinItem: this.scrollTop - this.offsetOf(index) };
+        if (this.count === 0) return { index: 0, offsetWithinItem: -this.contentOffset };
+        const offset = this.scrollTop - this.contentOffset;
+        const index = this.indexAtOffset(offset);
+        return { index, offsetWithinItem: offset - this.offsetOf(index) };
     }
 
     private restoreAnchor(anchor: ScrollAnchor): void {
@@ -216,7 +267,7 @@ export class VirtualScroll<T> extends EventEmitter {
             return;
         }
         const index = clampInt(anchor.index, 0, this.count - 1);
-        const target = this.offsetOf(index) + anchor.offsetWithinItem;
+        const target = this.contentOffset + this.offsetOf(index) + anchor.offsetWithinItem;
         this.setScrollTopInternal(clampInt(target, 0, this.maxScrollTop()));
     }
 
@@ -238,7 +289,9 @@ export class VirtualScroll<T> extends EventEmitter {
     private handleContainerResize(): void {
         const anchor = this.captureAnchor();
         this.viewportHeight = this.container.clientHeight;
-        this.restoreAnchor(anchor);
+        const atTop = this.scrollTop === 0;
+        this.updateTableGeometry();
+        if (!this.tableSpacers || !atTop) this.restoreAnchor(anchor);
         this.renderRangeSync();
     }
 
@@ -293,10 +346,11 @@ export class VirtualScroll<T> extends EventEmitter {
 
     // ---- render / recycling ----------------------------------------------
 
-    private renderRangeSync(): void {
+    private renderRangeSync(forceUpdate = false): void {
         if (this.destroyed) return;
 
         this.viewportHeight = this.viewportHeight || this.container.clientHeight;
+        this.updateTableGeometry();
         const { visible, rendered } = this.computeRange();
         this.visibleRange = visible;
         this.renderedRange = rendered;
@@ -319,13 +373,14 @@ export class VirtualScroll<T> extends EventEmitter {
             }
         }
 
+        let nextElement = this.tableSpacers ? this.tableSpacers.top.nextElementSibling : this.content.firstElementChild;
         for (let i = rendered.start; i < rendered.end; i++) {
             const item = items[i];
             const key = this.keyOf(item, i);
             let entry = this.mounted.get(key);
 
             if (entry) {
-                if (entry.index !== i) {
+                if (forceUpdate || entry.index !== i || !Object.is(entry.item, item)) {
                     entry.index = i;
                     entry.item = item;
                     this.updateItemFn?.(entry.element, item, i);
@@ -335,10 +390,16 @@ export class VirtualScroll<T> extends EventEmitter {
                 const element = this.acquireElement(item, i);
                 entry = { element, index: i, key, item };
                 this.mounted.set(key, entry);
-                if (element.parentNode !== this.content) this.content.appendChild(element);
                 this.elementToIndex.set(element, i);
                 this.itemResizeObserver?.observe(element);
             }
+
+            // Keep DOM order in sync with the data order. Rows already in the
+            // correct position stay attached, preserving native selection.
+            if (entry.element !== nextElement) {
+                this.content.insertBefore(entry.element, nextElement);
+            }
+            nextElement = entry.element.nextElementSibling;
 
             this.positionElement(entry.element, i);
             this.applyItemA11y(entry.element, i);
@@ -350,7 +411,7 @@ export class VirtualScroll<T> extends EventEmitter {
 
     private acquireElement(item: T, index: number): HTMLElement {
         if (this.updateItemFn && this.pool.length > 0) {
-            const element = this.pool.pop() as HTMLElement;
+            const { element } = this.pool.pop()!;
             this.updateItemFn(element, item, index);
             return element;
         }
@@ -361,7 +422,7 @@ export class VirtualScroll<T> extends EventEmitter {
         this.itemResizeObserver?.unobserve(entry.element);
         entry.element.remove();
         if (this.updateItemFn && this.pool.length < this.poolSize) {
-            this.pool.push(entry.element);
+            this.pool.push(entry);
             return;
         }
         this.destroyItemFn?.(entry.element, entry.item, entry.index);
@@ -379,13 +440,18 @@ export class VirtualScroll<T> extends EventEmitter {
 
     private positionElement(element: HTMLElement, index: number): void {
         element.classList.add("devtool-virtualscroll-item");
-        element.style.position = "absolute";
-        element.style.top = `${this.offsetOf(index)}px`;
-        element.style.left = "0";
-        element.style.right = "0";
+        if (!this.tableSpacers) {
+            element.style.position = "absolute";
+            element.style.top = `${this.offsetOf(index)}px`;
+            element.style.left = "0";
+            element.style.right = "0";
+        }
+        // CSS sibling positions start over as the rendered window moves.
+        element.dataset.virtualscrollParity = index % 2 === 0 ? "odd" : "even";
     }
 
     private applyItemA11y(element: HTMLElement, index: number): void {
+        if (this.tableSpacers) return;
         if (!element.hasAttribute("role")) element.setAttribute("role", "listitem");
         element.setAttribute("aria-setsize", String(this.count));
         element.setAttribute("aria-posinset", String(index + 1));
@@ -435,17 +501,9 @@ export class VirtualScroll<T> extends EventEmitter {
         this.syncCount();
         this.restoreAnchor(anchor);
 
-        // The item collection may have been mutated in place (same length,
-        // different content); refresh the content of every mounted element
-        // rather than only reacting to index changes.
-        const items = this.resolveItems();
-        for (const entry of this.mounted.values()) {
-            if (entry.index >= items.length) continue;
-            entry.item = items[entry.index];
-            this.updateItemFn?.(entry.element, entry.item, entry.index);
-        }
-
-        this.renderRangeSync();
+        // Refresh mounted content using its current key and index, even when
+        // the backing item was mutated in place.
+        this.renderRangeSync(true);
     }
 
     setItems(items: T[]): void {
@@ -490,7 +548,7 @@ export class VirtualScroll<T> extends EventEmitter {
         this.assertAlive();
         if (this.count === 0) return;
         const clamped = clampInt(index, 0, this.count - 1);
-        this.scrollToOffset(this.offsetOf(clamped), behavior);
+        this.scrollToOffset(this.contentOffset + this.offsetOf(clamped), behavior);
     }
 
     scrollToOffset(offset: number, behavior: ScrollBehavior = "auto"): void {
@@ -556,9 +614,9 @@ export class VirtualScroll<T> extends EventEmitter {
             entry.element = fresh;
             this.elementToIndex.set(fresh, index);
             this.itemResizeObserver?.observe(fresh);
-            this.positionElement(fresh, index);
-            this.applyItemA11y(fresh, index);
         }
+        this.positionElement(entry.element, index);
+        this.applyItemA11y(entry.element, index);
         if (this.heightMap) this.measure(index);
     }
 
@@ -595,9 +653,18 @@ export class VirtualScroll<T> extends EventEmitter {
         }
         this.mounted.clear();
 
+        for (const entry of this.pool) {
+            this.destroyItemFn?.(entry.element, entry.item, entry.index);
+        }
         this.pool.length = 0;
 
-        this.content.remove();
+        if (this.tableSpacers) {
+            this.tableSpacers.top.remove();
+            this.tableSpacers.bottom.remove();
+            this.container.classList.remove("devtool-virtualscroll-table-container");
+        } else {
+            this.content.remove();
+        }
         this.container.classList.remove("devtool-virtualscroll");
     }
 

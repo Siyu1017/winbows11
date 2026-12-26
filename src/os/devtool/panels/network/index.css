@@ -40,11 +40,12 @@
     background: var(--bg-hover);
 }
 
-.devtool-network-timeline-item:nth-child(2n) {
+.devtool-network-timeline-item[data-virtualscroll-parity="even"] {
     background: var(--bg-2);
 }
 
-.devtool-network-timeline-item:nth-child(2n+1) {
+.devtool-network-timeline-header,
+.devtool-network-timeline-item[data-virtualscroll-parity="odd"] {
     background: var(--bg-1);
 }
 

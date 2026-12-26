@@ -58,14 +58,17 @@ export default function Network() {
     timelineContainer.append(timelineHeader, timeline);
 
     function renderRow(row: HTMLElement, contents: string[]) {
-        row.innerHTML = '';
         row.classList.add('devtool-network-timeline-item');
         row.style.gridTemplateColumns = gridTemplateColumnsString;
-        for (const content of contents) {
-            const cell = document.createElement('div');
-            cell.className = 'devtool-network-timeline-item-cell';
-            cell.textContent = String(content);
-            row.append(cell);
+        for (const [index, content] of contents.entries()) {
+            let cell = row.children.item(index);
+            if (!cell) {
+                cell = document.createElement('div');
+                cell.className = 'devtool-network-timeline-item-cell';
+                row.append(cell);
+            }
+            // Keep unchanged text nodes attached while request data updates.
+            if (cell.textContent !== content) cell.textContent = content;
         }
         return row;
     }

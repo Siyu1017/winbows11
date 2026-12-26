@@ -10,11 +10,11 @@
     table-layout: fixed;
 }
 
-.devtool-tasks tbody tr:nth-child(2n) {
+.devtool-tasks tbody tr[data-virtualscroll-parity="even"] {
     background: #212121;
 }
 
-.devtool-tasks tbody tr:nth-child(2n-1) {
+.devtool-tasks tbody tr[data-virtualscroll-parity="odd"] {
     background: #161616;
 }
 
@@ -31,4 +31,14 @@
 .devtool-tasks td+td,
 .devtool-tasks th+th {
     border-left: 1px solid #484848;
+}
+
+.devtool-tasks-icon {
+    width: 1rem;
+    height: 1rem;
+    background-size: cover;
+    background-position: center;
+    background-repeat: no-repeat;
+    display: block;
+    margin: auto;
 }
