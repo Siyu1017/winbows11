@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+## v1.2.0-beta.3 (2026-12-26)
+
 ### Added
 
 - Added `npm run keys:generate` to create separate Ed25519 key pairs for system packages and the catalog, with explicit confirmation before replacing existing keys
