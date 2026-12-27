@@ -10,6 +10,7 @@ import { createServer } from "node:http";
 import { once } from "node:events";
 import test from "node:test";
 import ts from "typescript";
+import { stripVTControlCharacters } from 'node:util';
 import { bundleVSCodeWrtTypes, renderVSCodeWrtTypes } from "../../../scripts/generate-vscode-types.js";
 import { signSystemCatalog, verifySystemCatalog, hashBytes, readCatalogIdentity } from "../../../scripts/packages/catalog-signing.js";
 import { readReleaseHistory, atomicWriteJson, withReleaseLock, recoverReleaseLock } from "../../../scripts/release-state.js";
@@ -328,7 +329,7 @@ test("actual package release workflow preserves history on failure, increments o
         path.join(fixture, "scripts/build-packages.js"), "--local"
     ], { cwd: fixture, encoding: "utf8", env: isolatedSigningEnvironment() });
     success(batch);
-    assert.match(batch.stdout, /Batch operations 1 1 0/);
+    assert.match(stripVTControlCharacters(batch.stdout), /Batch operations 1 1 0/);
     const afterBatch = await verifyLocal();
     assert.deepEqual(afterBatch.map(pkg => pkg.name).sort(), [...fixtureNames].sort());
     for (const pkg of afterBatch) {
