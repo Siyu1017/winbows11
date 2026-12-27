@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+## v1.2.0-beta.4 (2026-12-27)
+
 ### Added
 
 - Added `packages:build-app -- --local` to update all local packages in one verified batch for Store testing. Specify a package name to update just that package or use watch mode. Local catalog signing keeps the existing sequence
