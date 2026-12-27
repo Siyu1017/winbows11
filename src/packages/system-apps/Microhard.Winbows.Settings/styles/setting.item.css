@@ -20,7 +20,7 @@
     justify-content: space-between;
 }
 
-.setting-item:hover {
+.setting-item:not(.no-hover):hover {
     background: rgb(255 255 255 / 40%);
 }
 
@@ -44,6 +44,35 @@
     font-size: 0.875rem;
     color: rgb(60, 60, 60);
     line-height: 1;
+}
+
+.setting-item:has(.setting-item-actions) {
+    flex-wrap: wrap;
+}
+
+.setting-item-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
+}
+
+.setting-item-actions .setting-button {
+    font: inherit;
+    font-size: .875rem;
+    padding: .5rem .75rem;
+}
+
+.setting-item-actions .setting-button[hidden] {
+    display: none;
+}
+
+.setting-item:has(.setting-item-actions) .setting-item-detail {
+    flex: 1 1 14rem;
+    gap: .25rem;
+}
+
+.setting-item:has(.setting-item-actions) .setting-item-description {
+    line-height: 1.4;
 }
 
 .setting-item-open-icon {
@@ -144,7 +173,7 @@
     background: rgb(255 255 255 / 8%);
 }
 
-[data-theme="dark"] .setting-item:hover {
+[data-theme="dark"] .setting-item:not(.no-hover):hover {
     background: rgb(255 255 255 / 12%);
 }
 

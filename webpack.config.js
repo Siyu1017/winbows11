@@ -9,6 +9,7 @@ import MiniCssExtractPlugin from "mini-css-extract-plugin";
 import CssMinimizerPlugin from "css-minimizer-webpack-plugin";
 import RemoveEmptyScriptsPlugin from "webpack-remove-empty-scripts";
 import { readPublicKeys, trustFingerprints } from "./scripts/packages/signing-keys.js";
+import { generateFileTable, additionalSystemResources } from "./scripts/resource-table.js";
 
 function privateKernelSourceMaps(directory) {
     return {
@@ -49,6 +50,7 @@ export default (env = {}, argv = {}) => {
         ? "assets/styles/[name].[contenthash:8].css"
         : "assets/styles/[name].css";
     if (!BUILD_ID) throw new Error("BUILD_ID is required");
+    const fileTable = env.FILE_TABLE ?? (() => generateFileTable(path.resolve("public")).fileTable);
     const definitions = {
         __BUILD_ID__: JSON.stringify(BUILD_ID),
         __CATALOG_RELEASE_SEQUENCE__: JSON.stringify(catalogIdentity.catalog_release_sequence ?? null),
@@ -116,7 +118,13 @@ export default (env = {}, argv = {}) => {
         },
         plugins: [
             new ForkTsCheckerWebpackPlugin(),
-            new webpack.DefinePlugin(definitions),
+            new webpack.DefinePlugin({
+                ...definitions,
+                __ADDITIONAL_SYSTEM_RESOURCES__: webpack.DefinePlugin.runtimeValue(
+                    () => JSON.stringify(additionalSystemResources(fileTable())),
+                    { contextDependencies: [path.join(publicDir, "Winbows"), path.join(publicDir, "User")] }
+                )
+            }),
             new webpack.BannerPlugin({
                 banner: `/*!
  * Winbows11 - ${BUILD_ID}

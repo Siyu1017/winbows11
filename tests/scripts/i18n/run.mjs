@@ -1,3 +1,5 @@
+import { testWinbowsUpdate } from "./update.mjs";
+import { generateFileTable } from "../../../scripts/resource-table.js";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -10,7 +12,8 @@ import webpack from "webpack";
 import webpackConfig from "../../../webpack.config.js";
 
 const browserPath = process.argv[2] ?? "chrome";
-const production = process.argv.includes("--production");
+const updateTest = process.argv.includes("--update");
+const production = updateTest || process.argv.includes("--production");
 const testDirectory = path.resolve("tests/scripts/i18n");
 const root = await mkdtemp(path.join(testDirectory, ".browser-"));
 let server;
@@ -29,28 +32,54 @@ async function waitFor(operation, name) {
 
 try {
     const { packages, identity, publicKeys } = await buildCandidateFixture(root);
-    const build = JSON.parse(await readFile("public/build.json", "utf8"));
-    const fetchBuild = JSON.parse(await readFile("public/build-fetch.json", "utf8"));
+    const { fileTable, totalSize } = generateFileTable(path.resolve("public"));
+    const build = { build_id: "ffffffffffffffff", table: fileTable, size: totalSize };
     const app = express();
     const mode = production ? "production" : "development";
-    const [kernel] = webpackConfig({ BUILD_ID: build.build_id, CATALOG_IDENTITY: identity }, { mode });
-    useTestPublicKeys(kernel, root, publicKeys);
-    kernel.mode = mode;
-    if (!production) {
-        kernel.entry = "./tests/scripts/i18n/suite.js";
-        kernel.optimization.minimize = false;
+    async function compile(metadata) {
+        const generated = path.join(root, metadata.build_id);
+        const configs = webpackConfig({
+            BUILD_ID: metadata.build_id, PUBLIC_DIR: generated, CATALOG_IDENTITY: identity, FILE_TABLE: () => metadata.table
+        }, { mode });
+        const [kernel] = configs;
+        useTestPublicKeys(kernel, root, publicKeys);
+        for (const config of configs) config.mode = mode;
+        if (!production) {
+            kernel.entry = "./tests/scripts/i18n/suite.js";
+            kernel.optimization.minimize = false;
+        }
+        if (updateTest) kernel.entry = "./tests/scripts/i18n/update-entry.js";
+        await new Promise((resolve, reject) => webpack(configs, (error, stats) => {
+            if (error) reject(error);
+            else if (stats.hasErrors()) reject(new Error(stats.toString({ all: false, errors: true })));
+            else resolve();
+        }));
+        return express.static(generated);
     }
-    kernel.output.path = path.join(root, "assets");
-    await new Promise((resolve, reject) => webpack(kernel, (error, stats) => {
-        if (error) reject(error);
-        else if (stats.hasErrors()) reject(new Error(stats.toString({ all: false, errors: true })));
-        else resolve();
-    }));
-    app.get("/build.json", (_req, res) => res.json({ ...build, ...identity }));
-    app.get("/build-fetch.json", (_req, res) => res.json({ ...fetchBuild, ...identity }));
-    app.use("/assets/scripts", express.static(kernel.output.path));
+    const remote = { id: build.build_id, requests: 0, downloads: [] };
+    const original = await compile(build);
+    const nextBuild = {
+        ...build, build_id: '0000000000000001',
+        table: [...build.table, 'C:/Winbows/new-resource.txt'], size: build.size + 1
+    };
+    const updated = updateTest ? await compile(nextBuild) : null;
+    app.get("/build.json", (_req, res) => res.json({ ...(remote.id === nextBuild.build_id ? nextBuild : build), ...identity }));
+    app.get("/build-fetch.json", (_req, res) => {
+        remote.requests++;
+        if (remote.id === null) return res.sendStatus(503);
+        res.json({ ...identity, build_id: remote.id, size: remote.id === nextBuild.build_id ? nextBuild.size : build.size });
+    });
+    app.use((req, res, next) => {
+        if (req.query.timestamp && /^\/(User|Winbows)\//.test(req.path)) remote.downloads.push('C:' + decodeURIComponent(req.path));
+        if (remote.id === nextBuild.build_id && updated) {
+            if (req.path === '/Winbows/new-resource.txt') return res.send('B');
+            return updated(req, res, next);
+        }
+        return original(req, res, next);
+    });
     app.use("/packages", express.static(packages, { fallthrough: false }));
     app.use(express.static(path.resolve("public")));
+
     server = app.listen(0, "127.0.0.1");
     await once(server, "listening");
     const profile = path.join(root, "profile");
@@ -90,7 +119,7 @@ try {
     });
     const url = `http://127.0.0.1:${server.address().port}/`;
     async function evaluate(expression) {
-        const { result, exceptionDetails } = await request("Runtime.evaluate", { expression, returnByValue: true });
+        const { result, exceptionDetails } = await request("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
         if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
         return result.value;
     }
@@ -102,7 +131,12 @@ try {
         if (navigation.errorText) throw new Error(navigation.errorText);
     }
 
-    if (production) {
+    if (updateTest) {
+        await testWinbowsUpdate({ build, nextBuild, remote, url, navigate, waitFor, evaluate, request }).catch(async error => {
+            console.error(await evaluate("document.body.innerText.slice(0, 500)").catch(() => 'Page unavailable'));
+            throw error;
+        });
+    } else if (production) {
         await navigate(url + "?no-devtool");
         await waitFor(() => evaluate(`document.querySelector('.confirm-title')?.textContent === '要在瀏覽器中安裝 Winbows11 嗎？'`), "localized installation prompt");
         await evaluate(`document.querySelector('.confirm-button.outline').click()`);

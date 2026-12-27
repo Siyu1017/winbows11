@@ -127,6 +127,16 @@ function isAppleDeviceType() {
 
 // Modes
 const URLParams = getJsonFromURL();
+const reinstall = URLParams.reinstall === true || URLParams.reinstall === '1';
+if (reinstall) {
+    // Consume the request before boot, including on an interrupted installation.
+    // Keep bare flags such as ?dev intact instead of serializing them as dev=.
+    const url = new URL(location.href);
+    url.search = url.search.slice(1).split('&').filter(part =>
+        !['reinstall', 'skip-installation', 'bypass-installation'].includes(part.split('=', 1)[0])
+    ).join('&');
+    history.replaceState(history.state, '', url);
+}
 window.modes = {};
 Object.defineProperty(window.modes, 'debug', {
     value: (URLParams['dev'] || URLParams['develop'] || URLParams['logs'] || URLParams['output']) ? true : false,
@@ -228,6 +238,7 @@ Object.defineProperty(window.modes, 'dev', {
     }
 
     scriptEl.onerror = showErrorWindow;
+    if (reinstall) window.installSystemResources = true;
 
     if (!navigator.onLine) {
         if (rom.exists('KERNEL.js')) {
@@ -271,7 +282,7 @@ Object.defineProperty(window.modes, 'dev', {
             }
         }
 
-        if (!usingROM && localBuildId != __BUILD_ID__ && !getJsonFromURL()['skip-installation']) {
+        if (!reinstall && !usingROM && localBuildId != __BUILD_ID__ && !getJsonFromURL()['skip-installation']) {
             document.body.style.backgroundImage = 'linear-gradient(transparent, transparent)'
             document.body.style.transition = 'background-image .2s ease-in-out';
 

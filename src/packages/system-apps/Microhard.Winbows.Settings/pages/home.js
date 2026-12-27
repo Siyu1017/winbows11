@@ -45,7 +45,7 @@ module.exports = function main() {
     localize(networkName, 'home.networkName');
     localize(networkStatus, 'home.connected');
     localize(updateTitle, 'page.update');
-    localize(updateTime, 'home.lastCheck');
+    localize(updateTime, 'update.check');
 
     fs.readFile(Explorer.backgroundImage.get()).then(bytes => URL.createObjectURL(new Blob([bytes]))).then(url => {
         deviceImage.style.backgroundImage = `url(${url})`;

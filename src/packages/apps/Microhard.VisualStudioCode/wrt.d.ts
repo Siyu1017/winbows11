@@ -339,6 +339,8 @@ declare namespace System {
             persistent: boolean; writable: boolean; capacity?: { used: number; total?: number };
         };
         function enumerateVolumes(): Promise<VolumeInfo[]>;
+        /** Check file presence and type for the running build's bundled system resources. */
+        function checkSystemResources(): Promise<{ expected: number; present: number; missing: number }>;
     }
 
     namespace commandRegistry {

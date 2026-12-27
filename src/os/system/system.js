@@ -4,6 +4,7 @@ import appRegistry from "./appRegistry.js";
 import { commandRegistry } from "./shell/commandRegistry.js";
 import { ShellInstance } from "./shell/shell.js";
 import { enumerateVolumes, getSystemFS } from "../fs/systemFs.ts";
+import { checkSystemResources } from "../startup/systemResourceIntegrity.ts";
 import ThemeManager from "./themeManager.js";
 import i18n, { languageSettings } from "../i18n/i18n.ts";
 import rom from "../storage/rom.js";
@@ -77,7 +78,7 @@ async function init() {
     System.information = SystemInformation;
     System.fileViewers = fileViewers;
     System.fileIcons = fileIcons;
-    System.storage = Object.freeze({ enumerateVolumes });
+    System.storage = Object.freeze({ enumerateVolumes, checkSystemResources: () => checkSystemResources(fs) });
     Object.defineProperties(System, {
         user: { get: getCurrentUser, enumerable: true },
         knownFolders: { get: () => getKnownFolders(), enumerable: true }

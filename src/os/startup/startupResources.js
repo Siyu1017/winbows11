@@ -1,0 +1,22 @@
+export const STARTUP_SYSTEM_RESOURCES = [
+    "C:/Winbows/System32/icons/applications/start.ico",
+    "C:/Winbows/System32/icons/applications/start2.ico",
+    "C:/Winbows/System32/icons/applications/taskview.ico",
+    "C:/Winbows/System32/icons/applications/taskview2.ico",
+    "C:/Winbows/System32/icons/controls/close.png",
+    "C:/Winbows/System32/icons/controls/minimize.png",
+    "C:/Winbows/System32/icons/controls/maxmin.png",
+    "C:/Winbows/System32/icons/controls/maximize.png",
+    "C:/Winbows/System32/icons/emblems/shortcut.ico",
+    "C:/Winbows/System32/icons/files/executable.ico",
+    "C:/Winbows/System32/icons/files/font.ico",
+    "C:/Winbows/System32/icons/files/generic.ico",
+    "C:/Winbows/System32/icons/files/image.ico",
+    "C:/Winbows/System32/icons/files/program.ico",
+    "C:/Winbows/System32/icons/folders/folder.ico",
+    "C:/Winbows/System32/icons/author.ico",
+    "C:/Winbows/System32/icons/github.png",
+    "C:/Winbows/System32/icons/user.png",
+    "C:/Winbows/Web/Screen/img100.jpg",
+    "C:/Winbows/Web/Wallpaper/img0.jpg"
+];
