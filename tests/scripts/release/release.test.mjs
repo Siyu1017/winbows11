@@ -16,6 +16,7 @@ import { readReleaseHistory, atomicWriteJson, withReleaseLock, recoverReleaseLoc
 import { createSystemCatalogPayloadBytes, SYSTEM_CATALOG_KEY_ID } from "../../../src/shared/packages/catalog-payload.js";
 import { COMMAND_PROMPT_PACKAGE_NAME, isSystemPackage } from "../../../src/shared/packages/constants.js";
 import { hashTree } from "../../../scripts/release-artifacts.js";
+import { verifyPackageArtifacts } from "../../../scripts/packages/verify-artifacts.js";
 import { verifyDeployment } from "../../../scripts/verify-release.js";
 import { prepareVercel, verifyPreparedVercel, readLocalVercelProject } from "../../../scripts/prepare-vercel.js";
 import { packageDirectory, testPublicKeys, isolatedSigningEnvironment } from "../packages/test-baseline.mjs";
@@ -214,35 +215,188 @@ test("actual package release workflow preserves history on failure, increments o
     assert.deepEqual(await fs.readFile(history), beforeDev);
     assert.equal(JSON.parse(await fs.readFile(path.join(publicRoot, "system-packages.json"), "utf8")).signature, existing.signature);
 
-    const watcher = spawn(process.execPath, [path.join(fixture, "scripts/build-packages.js"), COMMAND_PROMPT_PACKAGE_NAME, "--watch"], { cwd: fixture, windowsHide: true, env: isolatedSigningEnvironment() });
-    let watchOutput = "";
-    watcher.stdout.setEncoding("utf8").on("data", chunk => { watchOutput += chunk; });
-    watcher.stderr.setEncoding("utf8").on("data", chunk => { watchOutput += chunk; });
-    async function waitForWatch(text) {
-        const until = Date.now() + 10_000;
-        while (!watchOutput.includes(text) && Date.now() < until && watcher.exitCode === null) await delay(100);
-        assert.match(watchOutput, new RegExp(text));
+    const local = name => run("build-packages.js", name, "--local");
+    const catalog = async () => JSON.parse(await fs.readFile(path.join(publicRoot, "system-packages.json"), "utf8"));
+    const keyHashes = () => Promise.all(["catalog", "system"].map(async name =>
+        hashBytes(await fs.readFile(path.join(keys, `winbows-${name}-private.pem`)))));
+    const keysBefore = await keyHashes();
+    const releasesBefore = await hashTree(path.join(fixture, "dev/releases"));
+    const candidatesBefore = await hashTree(candidateRoot);
+    const packageFiles = name => hashTree(path.join(publicRoot, name));
+    const untouched = await packageFiles(vscode);
+    assert.match(run("build-packages.js", "--local", "--watch").stderr, /requires a package name/);
+    assert.match(run("build-packages.js", COMMAND_PROMPT_PACKAGE_NAME, "--local", "--catalog-only").stderr, /--local/);
+    assert.match(run("build-packages.js", boundary, vscode, "--local").stderr, /Unexpected argument/);
+    const unrelatedManifest = path.join(ordinarySource, "manifest.json");
+    const unrelatedBytes = await fs.readFile(unrelatedManifest);
+    await fs.writeFile(unrelatedManifest, "unfinished");
+    success(local(COMMAND_PROMPT_PACKAGE_NAME));
+    await fs.writeFile(unrelatedManifest, unrelatedBytes);
+    const first = await catalog();
+    assert.equal(first.releaseSequence, existing.releaseSequence);
+    assert.notEqual(first.signature, existing.signature);
+    verifySystemCatalog(first, catalogKey.publicKey);
+    assert.deepEqual(first.packages.filter(p => p.name !== COMMAND_PROMPT_PACKAGE_NAME),
+        existing.packages.filter(p => p.name !== COMMAND_PROMPT_PACKAGE_NAME));
+    const saved = await packageFiles(COMMAND_PROMPT_PACKAGE_NAME);
+    await fs.writeFile(path.join(fixture, "src/packages/system-apps", future, "app.wrt"), "another local update");
+    success(local(future));
+    const second = await catalog();
+    assert.equal(second.releaseSequence, first.releaseSequence);
+    assert.notEqual(second.signature, first.signature);
+    assert.deepEqual(second.packages.filter(p => p.name !== future), first.packages.filter(p => p.name !== future));
+    assert.deepEqual(await packageFiles(COMMAND_PROMPT_PACKAGE_NAME), saved);
+    assert.deepEqual(await packageFiles(vscode), untouched);
+    assert.deepEqual(await hashTree(candidateRoot), candidatesBefore);
+    await fs.writeFile(path.join(ordinarySource, "app.wrt"), "ordinary local update");
+    success(local(boundary));
+    assert.deepEqual(await catalog(), second);
+    assert.deepEqual(await packageFiles(boundary), await hashTree(path.join(candidateRoot, boundary)));
+    const appIndex = async dir => JSON.parse(await fs.readFile(path.join(dir, "packages.json"), "utf8")).packages.find(p => p.name === boundary);
+    assert.deepEqual(await appIndex(publicRoot), await appIndex(candidateRoot));
+    const verifyLocal = () => verifyPackageArtifacts(publicRoot, { packagePublicKey: systemKey.publicKey, catalogPublicKey: catalogKey.publicKey });
+    await verifyLocal();
+    const beforeFailure = await hashTree(publicRoot);
+    const keyPath = path.join(keys, "winbows-catalog-private.pem");
+    const keyBytes = await fs.readFile(keyPath);
+    await fs.copyFile(path.join(keys, "winbows-system-private.pem"), keyPath);
+    assert.match(local(COMMAND_PROMPT_PACKAGE_NAME).stderr, /does not match/);
+    await fs.writeFile(keyPath, keyBytes);
+    assert.deepEqual(await hashTree(publicRoot), beforeFailure);
+    const manifestFile = path.join(path.dirname(app), "manifest.json");
+    const manifestBytes = await fs.readFile(manifestFile);
+    await fs.writeFile(manifestFile, "invalid");
+    assert.match(local(COMMAND_PROMPT_PACKAGE_NAME).stderr, /Invalid JSON/);
+    await fs.writeFile(manifestFile, manifestBytes);
+    assert.deepEqual(await hashTree(publicRoot), beforeFailure);
+    const catalogFile = path.join(publicRoot, "system-packages.json");
+    const signedBytes = await fs.readFile(catalogFile);
+    await fs.writeFile(catalogFile, JSON.stringify({ ...second, signature: "invalid" }));
+    assert.match(local(future).stderr, /signature is invalid/);
+    await fs.writeFile(catalogFile, signedBytes);
+    assert.deepEqual(await hashTree(publicRoot), beforeFailure);
+    const archiveFile = path.join(publicRoot, future, `${future}.zip`);
+    const archiveBytes = await fs.readFile(archiveFile);
+    await fs.appendFile(archiveFile, "tamper");
+    assert.match(local(future).stderr, /hash\/size mismatch/);
+    await fs.writeFile(archiveFile, archiveBytes);
+    assert.deepEqual(await hashTree(publicRoot), beforeFailure);
+
+    const beforeBatch = await verifyLocal();
+    for (const name of fixtureNames) {
+        const dir = path.join(fixture, "src/packages", isSystemPackage(name) ? "system-apps" : "apps", name);
+        await fs.appendFile(path.join(dir, "app.wrt"), "\n// batch");
     }
-    try {
-        await waitForWatch("Watching");
-        await delay(350);
-        await fs.writeFile(app, "changed through development watch");
-        await waitForWatch("Rebuilt");
-        assert.deepEqual(await fs.readFile(history), beforeDev);
-    } finally {
-        if (watcher.exitCode === null && watcher.signalCode === null) {
-            const exited = once(watcher, "exit");
-            watcher.kill();
-            await exited;
+    const ignore = path.join(ordinarySource, ".winbowsignore");
+    await fs.writeFile(ignore, "app.wrt\n");
+    const failed = run("build-packages.js", "--local");
+    assert.match(failed.stdout, /Built Microhard\.Winbows\./);
+    assert.match(failed.stderr, /Required package file cannot be ignored/);
+    await fs.unlink(ignore);
+    assert.deepEqual(await hashTree(publicRoot), beforeFailure);
+    await fs.copyFile(path.join(keys, "winbows-system-private.pem"), keyPath);
+    assert.match(run("build-packages.js", "--local").stderr, /does not match/);
+    await fs.writeFile(keyPath, keyBytes);
+    assert.deepEqual(await hashTree(publicRoot), beforeFailure);
+
+    // Count actual operations inside the isolated builder process.
+    const measure = `
+        import crypto from "node:crypto";
+        import fs from "node:fs/promises";
+        import path from "node:path";
+        const active = path.resolve("public/packages");
+        let signatures = 0, promotions = 0, copies = 0;
+        const sign = crypto.sign;
+        crypto.sign = (algorithm, data, ...args) => {
+            if (Buffer.from(data).toString().startsWith('["winbows-system-catalog-v2"')) signatures++;
+            return sign(algorithm, data, ...args);
+        };
+        const rename = fs.rename;
+        fs.rename = (from, to) => {
+            if (to === active) promotions++;
+            return rename(from, to);
+        };
+        const cp = fs.cp;
+        fs.cp = (from, ...args) => {
+            if (from === active) copies++;
+            return cp(from, ...args);
+        };
+        process.on("exit", () => console.log("Batch operations", signatures, promotions, copies));
+    `;
+    const batch = spawnSync(process.execPath, [
+        "--import", "data:text/javascript," + encodeURIComponent(measure),
+        path.join(fixture, "scripts/build-packages.js"), "--local"
+    ], { cwd: fixture, encoding: "utf8", env: isolatedSigningEnvironment() });
+    success(batch);
+    assert.match(batch.stdout, /Batch operations 1 1 0/);
+    const afterBatch = await verifyLocal();
+    assert.deepEqual(afterBatch.map(pkg => pkg.name).sort(), [...fixtureNames].sort());
+    for (const pkg of afterBatch) {
+        assert.notEqual(pkg.archiveSha256, beforeBatch.find(old => old.name === pkg.name).archiveSha256);
+        if (!isSystemPackage(pkg.name)) {
+            assert.deepEqual(await packageFiles(pkg.name), await hashTree(path.join(candidateRoot, pkg.name)));
         }
     }
+    assert.deepEqual(await appIndex(publicRoot), await appIndex(candidateRoot));
+    assert.equal((await catalog()).releaseSequence, existing.releaseSequence);
+    assert.deepEqual(await fs.readFile(history), beforeDev);
+    assert.deepEqual(await keyHashes(), keysBefore);
+    assert.deepEqual(await hashTree(path.join(fixture, "dev/releases")), releasesBefore);
 
+    async function watchAndEdit(args, contents, output) {
+        const watcher = spawn(process.execPath, [path.join(fixture, "scripts/build-packages.js"), COMMAND_PROMPT_PACKAGE_NAME, ...args, "--watch"], { cwd: fixture, windowsHide: true, env: isolatedSigningEnvironment() });
+        let watchOutput = "";
+        watcher.stdout.setEncoding("utf8").on("data", chunk => { watchOutput += chunk; });
+        watcher.stderr.setEncoding("utf8").on("data", chunk => { watchOutput += chunk; });
+        async function waitForWatch(text) {
+            const until = Date.now() + 10_000;
+            while (!watchOutput.includes(text) && Date.now() < until && watcher.exitCode === null) await delay(100);
+            assert.match(watchOutput, new RegExp(text));
+        }
+        const previous = await hashTree(output);
+        try {
+            await waitForWatch("Watching");
+            await delay(350);
+            await fs.writeFile(app, contents);
+            await waitForWatch("Rebuilt");
+            assert.notDeepEqual(await hashTree(output), previous);
+            assert.equal((await catalog()).releaseSequence, 8);
+            await verifyLocal();
+            assert.deepEqual(await fs.readFile(history), beforeDev);
+            assert.deepEqual(await keyHashes(), keysBefore);
+            assert.deepEqual(await hashTree(path.join(fixture, "dev/releases")), releasesBefore);
+        } finally {
+            if (watcher.exitCode === null && watcher.signalCode === null) {
+                const exited = once(watcher, "exit");
+                watcher.kill();
+                await exited;
+            }
+        }
+    }
+    const publicBeforeWatch = await hashTree(publicRoot);
+    await watchAndEdit([], "candidate watch", path.join(candidateRoot, COMMAND_PROMPT_PACKAGE_NAME));
+    assert.deepEqual(await hashTree(publicRoot), publicBeforeWatch);
+    await watchAndEdit(["--local"], "changed through development watch", publicRoot);
+
+    // Release uses the source tree even when the working catalog has the same
+    // sequence as history but a different payload and different package bytes.
+    const publicBeforeRelease = await hashTree(publicRoot);
+    await fs.writeFile(app, "official source after local watch");
     success(official());
+    assert.deepEqual(await hashTree(publicRoot), publicBeforeRelease);
     current = await readHistory();
+    assert.notEqual(current.catalogs.at(-1).packages.find(p => p.name === COMMAND_PROMPT_PACKAGE_NAME).archiveSha256,
+        (await catalog()).packages.find(p => p.name === COMMAND_PROMPT_PACKAGE_NAME).archiveSha256);
     assert.equal(current.catalogs.at(-1).releaseSequence, 9);
     const beforeRetry = await fs.readFile(history);
     const snapshot = path.join(fixture, "dev/releases/packages", current.latestPackageArtifact);
     await fs.access(path.join(snapshot, "system-packages.json"));
+    const retainedArchive = path.join(snapshot, future, `${future}.zip`);
+    const retainedBytes = await fs.readFile(retainedArchive);
+    await fs.appendFile(retainedArchive, "corrupt");
+    assert.match(official().stderr, /Archive hash\/size mismatch/i);
+    assert.deepEqual(await fs.readFile(history), beforeRetry);
+    await fs.writeFile(retainedArchive, retainedBytes);
     success(official());
     assert.deepEqual(await fs.readFile(history), beforeRetry);
     await fs.writeFile(app, "another change");

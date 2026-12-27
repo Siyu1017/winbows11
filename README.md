@@ -251,6 +251,20 @@ Winbows11 is still under active development. Current plans include:
 
 ## Development
 
+### Updating a local package
+
+With verified packages in `public/packages/` and the matching keys, keep the desktop open and run the following after editing Settings. Official maintainers can use their existing keys. For a new checkout with independent keys, follow the bootstrap steps below.
+
+```bash
+npm run packages:build-app -- Microhard.Winbows.Settings --local
+```
+
+To rebuild all local packages in one batch, run `npm run packages:build-app -- --local`. Watch mode requires a single package name.
+
+In Store, select **Check for updates**, **Update** and **Open**. A reload can install the system package automatically. Local signing keeps the current catalog sequence and leaves release history and snapshots untouched. Initialize official history from a verified published baseline before local changes.
+
+### Independent development keys
+
 Use Node.js 24 in a separate development checkout. Git ignores generated HTML pages, packages, build metadata, scripts and styles. Install dependencies and generate two independent Ed25519 key pairs:
 
 Use the default private key paths in `.env`, or set `WINBOWS_SYSTEM_PRIVATE_KEY_PATH` and `WINBOWS_CATALOG_PRIVATE_KEY_PATH` in `.env.local` before generating keys. Each public PEM is written next to its private key. The default paths are shown below.

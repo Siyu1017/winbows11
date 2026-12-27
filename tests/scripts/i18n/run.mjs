@@ -1,4 +1,7 @@
 import { testWinbowsUpdate } from "./update.mjs";
+import { testLocalPackages } from "./local-packages.mjs";
+import { copyFile } from "node:fs/promises";
+import { pathToFileURL } from "node:url";
 import { generateFileTable } from "../../../scripts/resource-table.js";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -13,7 +16,8 @@ import webpackConfig from "../../../webpack.config.js";
 
 const browserPath = process.argv[2] ?? "chrome";
 const updateTest = process.argv.includes("--update");
-const production = updateTest || process.argv.includes("--production");
+const localTest = process.argv.includes("--local-package");
+const production = localTest || updateTest || process.argv.includes("--production");
 const testDirectory = path.resolve("tests/scripts/i18n");
 const root = await mkdtemp(path.join(testDirectory, ".browser-"));
 let server;
@@ -31,7 +35,7 @@ async function waitFor(operation, name) {
 }
 
 try {
-    const { packages, identity, publicKeys } = await buildCandidateFixture(root);
+    const { fixture, packages, identity, publicKeys } = await buildCandidateFixture(root);
     const { fileTable, totalSize } = generateFileTable(path.resolve("public"));
     const build = { build_id: "ffffffffffffffff", table: fileTable, size: totalSize };
     const app = express();
@@ -48,7 +52,7 @@ try {
             kernel.entry = "./tests/scripts/i18n/suite.js";
             kernel.optimization.minimize = false;
         }
-        if (updateTest) kernel.entry = "./tests/scripts/i18n/update-entry.js";
+        if (updateTest || localTest) kernel.entry = "./tests/scripts/i18n/update-entry.js";
         await new Promise((resolve, reject) => webpack(configs, (error, stats) => {
             if (error) reject(error);
             else if (stats.hasErrors()) reject(new Error(stats.toString({ all: false, errors: true })));
@@ -77,7 +81,14 @@ try {
         }
         return original(req, res, next);
     });
-    app.use("/packages", express.static(packages, { fallthrough: false }));
+    if (localTest) {
+        const file = path.join(fixture, "dev-server.js");
+        await copyFile("dev-server.js", file);
+        const { app: devServer } = await import(pathToFileURL(file).href);
+        app.use((req, res, next) => req.path.startsWith('/packages/') ? devServer(req, res, next) : next());
+    } else {
+        app.use("/packages", express.static(packages, { fallthrough: false }));
+    }
     app.use(express.static(path.resolve("public")));
 
     server = app.listen(0, "127.0.0.1");
@@ -115,7 +126,8 @@ try {
     }
     await request("Page.enable");
     await request("Page.addScriptToEvaluateOnNewDocument", {
-        source: 'Object.defineProperty(navigator, "languages", { value: ["fr-FR", "zh-Hant-HK", "en-US"] });'
+        source: localTest ? 'localStorage.setItem("WINBOWS_LANGUAGE", "en-US");' :
+            'Object.defineProperty(navigator, "languages", { value: ["fr-FR", "zh-Hant-HK", "en-US"] });'
     });
     const url = `http://127.0.0.1:${server.address().port}/`;
     async function evaluate(expression) {
@@ -131,7 +143,9 @@ try {
         if (navigation.errorText) throw new Error(navigation.errorText);
     }
 
-    if (updateTest) {
+    if (localTest) {
+        await testLocalPackages({ fixture, publicKeys, url, navigate, waitFor, evaluate });
+    } else if (updateTest) {
         await testWinbowsUpdate({ build, nextBuild, remote, url, navigate, waitFor, evaluate, request }).catch(async error => {
             console.error(await evaluate("document.body.innerText.slice(0, 500)").catch(() => 'Page unavailable'));
             throw error;

@@ -36,9 +36,10 @@ const REPRODUCIBLE_ENTRY_DATE = new Date("1980-01-01T00:00:00.000Z");
 function usage() {
     console.log(`Usage:
   node scripts/build-packages.js
-  node scripts/build-packages.js <package-name> [options]
+  node scripts/build-packages.js [<package-name>] [options]
 
 Options:
+  --local          Update all packages or the named package in public/packages
   --catalog-only   Regenerate development indexes from existing candidate metadata
   -w, --watch    Watch the specified package
   -h, --help     Show this help
@@ -55,7 +56,8 @@ function parseArgs(argv) {
     const options = {
         packageName: null,
         watch: false,
-        catalogOnly: false
+        catalogOnly: false,
+        local: false
     };
     for (const arg of args) {
         if (arg === "-h" || arg === "--help") {
@@ -66,11 +68,13 @@ function parseArgs(argv) {
             options.watch = true;
             continue;
         }
+        if (arg === "--local") { options.local = true; continue; }
         if (arg === "--catalog-only") { options.catalogOnly = true; continue; }
         if (arg.startsWith("-")) throw new Error(`Unknown option: ${arg}`);
         if (options.packageName !== null) throw new Error(`Unexpected argument: ${arg}`);
         options.packageName = arg;
     }
+    if (options.local && options.catalogOnly) throw new Error("--local cannot be combined with --catalog-only");
     if (options.watch && !options.packageName) throw new Error("--watch requires a package name");
     if (options.packageName && !PACKAGE_NAME_RE.test(options.packageName)) {
         throw new Error(`Invalid package name: ${options.packageName}`);
@@ -303,6 +307,24 @@ async function createContentManifest(files) {
     return content;
 }
 
+function storeEntry(metadata) {
+    const baseUrl = `/packages/${metadata.name}`;
+    const release = {
+        name: metadata.name,
+        version: metadata.version,
+        url: `${baseUrl}/package.json`,
+        archiveSha256: metadata.archive.sha256
+    };
+    const system = isSystemPackage(metadata.name);
+    const iconPath = normalizePackagePath(metadata.icon).split("/").map(encodeURIComponent).join("/");
+    return {
+        ...release,
+        displayName: metadata.displayName,
+        packageType: system ? "system" : "application",
+        iconUrl: `${baseUrl}/${iconPath}`
+    };
+}
+
 async function writePackageIndex(outputRoot, config) {
     const packages = await discoverPackages();
     const entries = [];
@@ -331,25 +353,14 @@ async function writePackageIndex(outputRoot, config) {
             throw new Error(`Invalid built package archive hash: ${pkg.name}`);
         }
 
-        const baseUrl = `/packages/${metadata.name}`;
-        const release = {
-            name: metadata.name,
-            version: metadata.version,
-            url: `${baseUrl}/package.json`,
-            archiveSha256: metadata.archive.sha256
-        };
-        const system = isSystemPackage(metadata.name);
-        const iconPath = normalizePackagePath(metadata.icon).split("/").map(encodeURIComponent).join("/");
-        if (system) {
+        const entry = storeEntry(metadata);
+        const { name, version, url, archiveSha256 } = entry;
+        const release = { name, version, url, archiveSha256 };
+        if (entry.packageType === "system") {
             const archivePath = officialArchivePath(metadata.name);
             systemEntries.push({ ...release, archiveUrl: archiveBase ? new URL(archivePath.slice(1), archiveBase).href : archivePath });
         }
-        entries.push({
-            ...release,
-            displayName: metadata.displayName,
-            packageType: system ? "system" : "application",
-            iconUrl: `${baseUrl}/${iconPath}`
-        });
+        entries.push(entry);
     }
 
     await Promise.all([
@@ -396,6 +407,7 @@ async function buildPackage(packageDir, outputRoot, config) {
     return {
         name: manifest.name,
         version: manifest.version,
+        entry: storeEntry(packageMetadata),
         size: stat.size,
         sha256
     };
@@ -440,7 +452,7 @@ function isBuilderWatchIgnored(packageDir, filePath) {
     return segments.includes(".git") || segments.includes("node_modules");
 }
 
-async function watchPackage(packageDir, outputRoot, config) {
+async function watchPackage(packageDir, rebuild) {
     let matcher = await createIgnoreMatcher(packageDir);
     let timer = null;
     let building = false;
@@ -453,8 +465,7 @@ async function watchPackage(packageDir, outputRoot, config) {
         }
         building = true;
         try {
-            const result = await buildPackage(packageDir, outputRoot, config);
-            await writePackageIndex(outputRoot, config);
+            const result = await rebuild();
             console.log(`Rebuilt ${result.name}@${result.version} (${result.size} bytes)`);
         } catch (error) {
             console.error(`Build failed: ${error instanceof Error ? error.message : String(error)}`);
@@ -503,6 +514,18 @@ async function watchPackage(packageDir, outputRoot, config) {
     return watcher;
 }
 
+async function buildPackageBatch(selected, outputRoot, config) {
+    const results = [];
+    console.log(`Building ${selected.length} package(s)...`);
+    for (const pkg of selected) {
+        const result = await buildPackage(pkg.packageDir, outputRoot, config);
+        results.push(result);
+        console.log(`Built ${result.name}@${result.version} (${result.size} bytes)`);
+    }
+
+    return results;
+}
+
 export async function buildAllPackages(outputRoot, { config = loadProjectConfig(), packageName } = {}) {
     outputRoot = path.resolve(outputRoot);
     const candidateRoot = path.join(config.releaseRoot, "packages");
@@ -530,11 +553,7 @@ export async function buildAllPackages(outputRoot, { config = loadProjectConfig(
     if (packageName) for (const pkg of packages) {
         if (pkg.name !== packageName && !await exists(path.join(outputRoot, pkg.name, "package.json"))) throw new Error(`Cannot reuse missing package ${pkg.name}. Bootstrap all packages first.`);
     }
-    console.log(`Building ${selected.length} package(s)...`);
-    for (const pkg of selected) {
-        const result = await buildPackage(pkg.packageDir, outputRoot, config);
-        console.log(`Built ${result.name}@${result.version} (${result.size} bytes)`);
-    }
+    await buildPackageBatch(selected, outputRoot, config);
 
     const catalogEntries = await writePackageIndex(outputRoot, config);
 
@@ -542,12 +561,25 @@ export async function buildAllPackages(outputRoot, { config = loadProjectConfig(
     return catalogEntries;
 }
 
+async function buildSelected(pkg, rebuild, watch) {
+    const result = await rebuild();
+    console.log(`Built ${result.name}@${result.version} (${result.size} bytes)`);
+    if (watch) {
+        await watchPackage(pkg.packageDir, rebuild);
+        console.log(`Watching ${result.name}...`);
+    }
+}
+
 async function main() {
     const options = parseArgs(process.argv);
     const config = loadProjectConfig();
     const outputRoot = config.candidateRoot;
-    await fsp.mkdir(outputRoot, { recursive: true });
-    if (!(await fsp.realpath(outputRoot)).startsWith(path.resolve(await fsp.realpath(projectRoot)) + path.sep)) throw new Error("Package output resolved outside the project");
+    if (!options.local) {
+        await fsp.mkdir(outputRoot, { recursive: true });
+        if (!(await fsp.realpath(outputRoot)).startsWith(path.resolve(await fsp.realpath(projectRoot)) + path.sep)) {
+            throw new Error("Package output resolved outside the project");
+        }
+    }
     if (options.catalogOnly) {
         if (options.packageName || options.watch) throw new Error("--catalog-only cannot be combined with a package name or watch mode");
         await writePackageIndex(outputRoot, config);
@@ -555,15 +587,33 @@ async function main() {
     }
 
     if (options.packageName) {
-        const pkg = await findPackage(options.packageName);
-        if (!pkg) throw new Error(`Package not found: ${options.packageName}`);
-        const result = await buildPackage(pkg.packageDir, outputRoot, config);
-        await writePackageIndex(outputRoot, config);
-        console.log(`Built ${result.name}@${result.version} (${result.size} bytes)`);
-        if (options.watch) {
-            await watchPackage(pkg.packageDir, outputRoot, config);
-            console.log(`Watching ${result.name}...`);
-        }
+        // A local update only needs the selected source and the verified active
+        // packages. Unfinished manifests in unrelated apps can be ignored.
+        const pkg = options.local
+            ? { name: options.packageName, packageDir: path.join(isSystemPackage(options.packageName) ? systemAppsRoot : appsRoot, options.packageName) }
+            : await findPackage(options.packageName);
+        if (!pkg || !await exists(pkg.packageDir)) throw new Error(`Package not found: ${options.packageName}`);
+        const rebuild = async () => {
+            if (options.local) {
+                const { updateLocalPackages } = await import("./packages/local-update.js");
+                const [result] = await updateLocalPackages(config, pkg.name, async stage => [
+                    await buildPackage(pkg.packageDir, stage, config)
+                ]);
+                return result;
+            }
+            const result = await buildPackage(pkg.packageDir, outputRoot, config);
+            await writePackageIndex(outputRoot, config);
+            return result;
+        };
+        await buildSelected(pkg, rebuild, options.watch);
+        return;
+    }
+
+    if (options.local) {
+        const selected = await discoverPackages();
+        if (!selected.length) throw new Error("No packages found");
+        const { updateLocalPackages } = await import("./packages/local-update.js");
+        await updateLocalPackages(config, null, stage => buildPackageBatch(selected, stage, config));
         return;
     }
 

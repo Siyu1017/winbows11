@@ -249,6 +249,20 @@ Winbows11 仍在持續開發中，目前主要規劃包括：
 
 ## 開發
 
+### 更新本機套件
+
+若 `public/packages/` 已有驗證通過的套件，且金鑰相符，修改 Settings 後可保留桌面並執行下方指令。官方維護者可使用現有金鑰。使用獨立金鑰的新工作目錄請先依下方步驟執行 Bootstrap。
+
+```bash
+npm run packages:build-app -- Microhard.Winbows.Settings --local
+```
+
+執行 `npm run packages:build-app -- --local` 可一次建置並更新全部本機套件。使用 `--watch` 時仍須指定一個套件名稱。
+
+在 Store 依序選擇「檢查更新」、「更新」及「開啟」。重新載入可能會自動安裝系統套件。本機簽署沿用目前的 Catalog Sequence，發行歷史與快照保持原樣。首次初始化正式歷史時，請先確認使用的是已驗證的正式發行基準，再進行本機更新。
+
+### 獨立開發金鑰
+
 請在獨立的開發工作目錄使用 Node.js 24。Git 會忽略生成的 HTML 頁面、套件、建置資訊、Scripts 和 Styles。先安裝相依套件並生成兩組獨立的 Ed25519 金鑰。
 
 生成前可在 `.env.local` 指定 `WINBOWS_SYSTEM_PRIVATE_KEY_PATH` 和 `WINBOWS_CATALOG_PRIVATE_KEY_PATH`。預設使用 `.env` 的路徑，公鑰會寫入對應私鑰的目錄。以下為預設路徑。

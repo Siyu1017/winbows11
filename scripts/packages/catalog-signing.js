@@ -46,6 +46,14 @@ export function signInitialSystemCatalog(packages, privateKey, publicKey) {
     return createSignedCatalog(packages, MIN_SYSTEM_CATALOG_SEQUENCE, privateKey, publicKey);
 }
 
+/** Re-sign only the working catalog, preserving its existing sequence. */
+export function signLocalSystemCatalog(packages, privateKey, previous, publicKey = SYSTEM_CATALOG_PUBLIC_KEY) {
+    const payload = verifySystemCatalog(previous, publicKey);
+    if (previous.releaseSequence < MIN_SYSTEM_CATALOG_SEQUENCE) throw new Error("Local catalog is below the client release floor");
+    if (Buffer.from(payload).equals(Buffer.from(createSystemCatalogPayloadBytes({ ...previous, packages })))) return previous;
+    return createSignedCatalog(packages, previous.releaseSequence, privateKey, publicKey);
+}
+
 /** Official release signing. Its caller must hold the local release lock and supply verified history. */
 export function signSystemCatalog(packages, privateKey, previous, publicKey = SYSTEM_CATALOG_PUBLIC_KEY) {
     if (!previous) throw new Error("Official catalog release history is required");

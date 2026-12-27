@@ -137,24 +137,30 @@ export async function releasePackages(ownership, { config = loadProjectConfig(),
     const packageRoot = path.join(releaseRoot, "packages");
     let previous = history?.catalogs.at(-1);
     await verifyRetainedReleases(releaseRoot, history, publicKeys);
-    // The working tree is not authoritative, but must never silently supersede history.
-    try {
-        const local = await readJson(path.join(projectRoot, "public/packages/system-packages.json"));
-        let localPayload;
-        try { localPayload = verifySystemCatalog(local, publicKeys.catalogPublicKey); }
-        catch (error) {
-            if (!allowInitial || !replacePublishedBaseline) throw error;
-            await verifyPackageArtifacts(path.join(projectRoot, "public/packages"), officialPublicKeys);
-        }
-        if (localPayload) {
-            if (!previous) throw new Error("An existing signed catalog requires its original release history. Restore the history backup.");
-            if (local.releaseSequence > previous.releaseSequence || (local.releaseSequence === previous.releaseSequence &&
-                !Buffer.from(localPayload).equals(Buffer.from(verifySystemCatalog(previous, publicKeys.catalogPublicKey))))) {
-                throw new Error("Local catalog conflicts with release history. Restore the latest history backup.");
+    // Bootstrap still checks its active checkout. Official releases use only the
+    // authoritative history and retained snapshots, even after a local rebuild.
+    if (allowInitial) {
+        try {
+            const local = await readJson(path.join(projectRoot, "public/packages/system-packages.json"));
+            let localPayload;
+            try { localPayload = verifySystemCatalog(local, publicKeys.catalogPublicKey); }
+            catch (error) {
+                if (!replacePublishedBaseline) throw error;
+                await verifyPackageArtifacts(path.join(projectRoot, "public/packages"), officialPublicKeys);
             }
+            if (localPayload) {
+                if (!previous) throw new Error("An existing signed catalog requires its original release history. Restore the history backup.");
+                if (local.releaseSequence > previous.releaseSequence || (local.releaseSequence === previous.releaseSequence &&
+                    !Buffer.from(localPayload).equals(Buffer.from(verifySystemCatalog(previous, publicKeys.catalogPublicKey))))) {
+                    throw new Error("Local catalog conflicts with release history. Restore the latest history backup.");
+                }
+            }
+        } catch (error) {
+            if (error.code !== "ENOENT") throw error;
         }
-    } catch (error) {
-        if (error.code !== "ENOENT") throw error;
+    }
+    if (history?.latestPackageArtifact) {
+        await verifySnapshot(path.join(packageRoot, history.latestPackageArtifact), history.latestPackageArtifact, previous, publicKeys);
     }
     if (history?.pending) {
         const recovered = await finishPendingPackageRelease(history, packageRoot, config, publicKeys);
@@ -168,7 +174,6 @@ export async function releasePackages(ownership, { config = loadProjectConfig(),
     if (packageName) {
         if (!history?.latestPackageArtifact) throw new Error("Bootstrap all packages before updating a specific package");
         base = path.join(packageRoot, history.latestPackageArtifact);
-        await verifySnapshot(base, history.latestPackageArtifact, previous, publicKeys);
     }
     const candidate = await fs.mkdtemp(path.join(packageRoot, "pending-"));
     let journaled = false;
