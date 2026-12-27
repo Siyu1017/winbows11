@@ -54,6 +54,8 @@ async function test() {
     equal(document.querySelector('.lock-screen-signin-username')?.textContent, defaultUser.displayName, 'Lock screen account display');
     completed.push('Default account and boot directory initialization');
 
+    equal(window.installDocument === document, true, 'Installation and legacy migration stayed in the same page');
+    equal(localStorage.getItem('WINBOWS_BUILD_ID'), __BUILD_ID__, 'Installed update Build ID');
     const migrationFile = `${getProfileMigrationDirectory(defaultUser, 1, 'legacy-profile')}/record.json`;
     const migration = JSON.parse(await fs.readFile(migrationFile, 'utf8'));
     equal(migration.status, 'completed', 'Persistent migration record');
@@ -215,7 +217,9 @@ try {
     if (!sessionStorage.getItem('profile-migration-seeded')) {
         await seedOldInstallation();
         sessionStorage.setItem('profile-migration-seeded', '1');
-        location.reload();
+        localStorage.setItem('WINBOWS_BUILD_ID', 'af00000000000000');
+        localStorage.setItem('WINBOWS_LANGUAGE', 'en-US');
+        location.replace('/?no-devtool');
     } else {
         await import('../../../src/os/startup/boot.js');
         const completed = await test();

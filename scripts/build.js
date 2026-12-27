@@ -59,6 +59,7 @@ async function clean() {
     await Promise.all([
         fs.promises.rm(scriptsDir, { recursive: true, force: true }),
         fs.promises.rm(styleDir, { recursive: true, force: true }),
+        fs.promises.rm(path.join(publicDir, "install.html"), { force: true }),
         fs.promises.rm(buildJson, { force: true }),
         fs.promises.rm(buildFetchJson, { force: true })
     ]);

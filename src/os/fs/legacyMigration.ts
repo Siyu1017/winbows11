@@ -73,7 +73,7 @@ export async function migrateLegacyFilesystem(target: NodeFS, update: MigrationU
 }
 
 /** A deliberately blocking pre-boot UI. No kernel code runs behind this screen. */
-export async function showMigrationUI(i18n: Pick<LocalizationService, 't'>, runMigration: (update: MigrationUpdate) => Promise<void>): Promise<void> {
+export async function showMigrationUI(i18n: Pick<LocalizationService, 't'>, runMigration: (update: MigrationUpdate) => Promise<void>, reloadOnContinue = true): Promise<void> {
     await showMigrationDialog({
         title: i18n.t('migration.title'),
         paragraphs: [i18n.t('migration.description'), i18n.t('migration.details')],
@@ -83,7 +83,7 @@ export async function showMigrationUI(i18n: Pick<LocalizationService, 't'>, runM
         })),
         allowDefer: true,
         deferLabel: i18n.t('migration.later'),
-        reloadOnContinue: true,
+        reloadOnContinue,
         onFailure(key, error) {
             logMigration('failed', { phase: key }, serializeLogValue(error, { errorMessage: `Legacy migration failed during ${key}` }));
         },

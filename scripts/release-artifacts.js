@@ -75,20 +75,19 @@ export async function verifyBuildArtifacts(publicDir, publicKeys = readPublicKey
     } else if (!isDeepStrictEqual(fingerprints, trustFingerprints(officialPublicKeys))) {
         throw new Error("Legacy release metadata is supported only for the official trust root");
     }
-    for (const page of ["index.html", "install.html"]) {
-        const html = await fs.readFile(path.join(publicDir, page), "utf8");
-        let scripts = 0;
-        for (const match of html.matchAll(/(?:src|href)=["']\/?(assets\/(?:scripts|styles)\/[^"']+)["']/g)) {
-            const relative = match[1];
-            if (relative.includes("..") || relative.includes("\\")) throw new Error(`Unsafe HTML asset reference: ${relative}`);
-            const bytes = await fs.readFile(path.join(publicDir, relative));
-            if (relative.endsWith(".js")) {
-                scripts++;
-                if (page === "index.html" && !bytes.toString("utf8").includes(build.build_id)) throw new Error("Index script Build ID mismatch");
-            }
+    const page = "index.html";
+    const html = await fs.readFile(path.join(publicDir, page), "utf8");
+    let scripts = 0;
+    for (const match of html.matchAll(/(?:src|href)=["']\/?(assets\/(?:scripts|styles)\/[^"']+)["']/g)) {
+        const relative = match[1];
+        if (relative.includes("..") || relative.includes("\\")) throw new Error(`Unsafe HTML asset reference: ${relative}`);
+        const bytes = await fs.readFile(path.join(publicDir, relative));
+        if (relative.endsWith(".js")) {
+            scripts++;
+            if (!bytes.toString("utf8").includes(build.build_id)) throw new Error("Index script Build ID mismatch");
         }
-        if (!scripts) throw new Error(`No generated script reference in ${page}`);
     }
+    if (!scripts) throw new Error(`No generated script reference in ${page}`);
     return { buildId: build.build_id, catalogReleaseSequence: identity.catalog_release_sequence, catalogFingerprint: identity.catalog_fingerprint,
         catalogSha256: identity.catalog_sha256, resourceManifestSha256: hashBytes(await fs.readFile(buildPath)), packages,
         ...(hasFingerprints && { trustRoot: fingerprints }) };

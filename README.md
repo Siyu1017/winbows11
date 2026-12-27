@@ -251,7 +251,7 @@ Winbows11 is still under active development. Current plans include:
 
 ## Development
 
-Use Node.js 24 in a separate development checkout. Git tracks the generated HTML pages and ignores generated packages, build metadata, scripts and styles. Install dependencies and generate two independent Ed25519 key pairs:
+Use Node.js 24 in a separate development checkout. Git ignores generated HTML pages, packages, build metadata, scripts and styles. Install dependencies and generate two independent Ed25519 key pairs:
 
 Use the default private key paths in `.env`, or set `WINBOWS_SYSTEM_PRIVATE_KEY_PATH` and `WINBOWS_CATALOG_PRIVATE_KEY_PATH` in `.env.local` before generating keys. Each public PEM is written next to its private key. The default paths are shown below.
 

@@ -23,7 +23,7 @@ const SystemInformation = Object.freeze({
     catalogSha256: __CATALOG_SHA256__,
     systemKeyFingerprint: __WINBOWS_SYSTEM_KEY_FINGERPRINT__,
     catalogKeyFingerprint: __WINBOWS_CATALOG_KEY_FINGERPRINT__,
-    localBuildId: readLocalBuildId(),
+    get localBuildId() { return readLocalBuildId(); },
     version: __VERSION__,
     mode: __MODE__,
     startTime: Date.now()

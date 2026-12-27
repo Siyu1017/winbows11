@@ -27,25 +27,27 @@ async function waitFor(operation, description) {
 
 try {
     const candidate = audit ? null : await buildCandidateFixture(scratch);
-    const [kernel] = webpackConfig({ BUILD_ID: 'user-profile-test', CATALOG_IDENTITY: candidate?.identity }, { mode: 'development' });
+    const generated = path.join(scratch, 'public');
+    const buildId = 'af00000000000001';
+    const configs = webpackConfig({ BUILD_ID: buildId, PUBLIC_DIR: generated, CATALOG_IDENTITY: candidate?.identity }, { mode: 'development' });
+    const [kernel] = configs;
     if (candidate) useTestPublicKeys(kernel, scratch, candidate?.publicKeys);
     kernel.entry = audit ? './tests/scripts/user-profile/audit-browser.js' : './tests/scripts/user-profile/suite.js';
-    kernel.output.path = path.join(scratch, 'scripts');
+    for (const config of configs) config.mode = 'development';
     kernel.optimization.minimize = false;
-    await new Promise((resolve, reject) => webpack(kernel, (error, stats) => {
+    await new Promise((resolve, reject) => webpack(configs, (error, stats) => {
         if (error) reject(error);
         else if (stats.hasErrors()) reject(new Error(stats.toString({ all: false, errors: true })));
         else resolve();
     }));
 
     const app = express();
-    const build = JSON.parse(await readFile('public/build.json', 'utf8'));
     const table = ['C:/User/Documents/sdk-v1/examples/zip-folder.wrt', 'C:/User/Documents/sdk-v1/examples/calculator.wrt'];
     const sizes = await Promise.all(table.map(file => stat(path.join('public', file.slice(3)))));
-    app.get('/build.json', (_request, response) => response.json({
-        build_id: build.build_id, table, size: sizes.reduce((sum, info) => sum + info.size, 0)
-    }));
-    app.use('/assets/scripts', express.static(kernel.output.path));
+    const size = sizes.reduce((sum, info) => sum + info.size, 0);
+    app.get('/build.json', (_request, response) => response.json({ build_id: buildId, table, size }));
+    app.get('/build-fetch.json', (_request, response) => response.json({ build_id: buildId, size }));
+    app.use(express.static(generated));
     if (candidate) app.use('/packages', express.static(candidate.packages, { fallthrough: false }));
     app.use(express.static(path.resolve('public')));
     server = app.listen(0, '127.0.0.1');
@@ -99,8 +101,13 @@ try {
     if (navigation.errorText) throw new Error(navigation.errorText);
 
     const checkMigration = `(() => {
+        const install = document.querySelector('.confirm-button:not(.outline)');
+        if (install) {
+            window.installDocument = document;
+            install.click();
+        }
         const button = [...document.querySelectorAll('button')].find(item => item.textContent === 'Continue');
-        if (button && document.body.innerText.includes('filesystem')) button.click();
+        if (button && (document.body.innerText.includes('filesystem') || document.querySelector('.migrate-progress'))) button.click();
         return window.userProfileTestResult;
     })()`;
     const result = await waitFor(() => evaluate(checkMigration), 'profile suite').catch(async error => {
@@ -115,8 +122,8 @@ try {
         for (const finding of result.findings) console.error(`FAIL ${finding.id} ${finding.evidence}`);
         if (result.findings.length) throw new Error(`${result.findings.length} browser safety regressions failed`);
     } else {
-        await evaluate(`sessionStorage.setItem('user-profile-install-test', '1'); localStorage.setItem('WINBOWS_LANGUAGE', 'en-US');`);
-        await request('Page.navigate', { url: base + 'install.html' });
+        await evaluate(`localStorage.setItem('WINBOWS_BUILD_ID', 'af00000000000000'); sessionStorage.setItem('user-profile-install-test', '1'); localStorage.setItem('WINBOWS_LANGUAGE', 'en-US');`);
+        await request('Page.navigate', { url: base + '?no-devtool' });
         const installed = await waitFor(async () => {
             const result = await evaluate(checkMigration);
             return result?.error || result?.installed ? result : null;

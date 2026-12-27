@@ -249,7 +249,7 @@ Winbows11 仍在持續開發中，目前主要規劃包括：
 
 ## 開發
 
-請在獨立的開發工作目錄使用 Node.js 24。Git 會追蹤生成的 HTML 頁面，並忽略生成的套件、建置資訊、Scripts 和 Styles。先安裝相依套件並生成兩組獨立的 Ed25519 金鑰。
+請在獨立的開發工作目錄使用 Node.js 24。Git 會忽略生成的 HTML 頁面、套件、建置資訊、Scripts 和 Styles。先安裝相依套件並生成兩組獨立的 Ed25519 金鑰。
 
 生成前可在 `.env.local` 指定 `WINBOWS_SYSTEM_PRIVATE_KEY_PATH` 和 `WINBOWS_CATALOG_PRIVATE_KEY_PATH`。預設使用 `.env` 的路徑，公鑰會寫入對應私鑰的目錄。以下為預設路徑。
 

@@ -136,10 +136,6 @@ export default (env = {}, argv = {}) => {
             index: [
                 "./src/pages/index.css",
                 "./src/pages/index.js"
-            ],
-            install: [
-                "./src/pages/install.js",
-                "./src/pages/install.css"
             ]
         },
         output: {
@@ -193,30 +189,6 @@ export default (env = {}, argv = {}) => {
                         description: "Winbows11 is a Windows 11-inspired web desktop with apps, a virtual filesystem, terminal, process management, and a browser-based application runtime.",
                         image: `${SITE_URL}/assets/images/banner.png`,
                         url: SITE_URL
-                    }
-                },
-                minify: {
-                    collapseWhitespace: true,
-                    removeComments: true,
-                    removeRedundantAttributes: true,
-                    removeScriptTypeAttributes: true,
-                    removeStyleLinkTypeAttributes: true,
-                    useShortDoctype: true,
-                    minifyCSS: true,
-                    minifyJS: true
-                }
-            }),
-            new HtmlWebpackPlugin({
-                template: "./src/pages/install.html",
-                filename: "install.html",
-                chunks: ["install"],
-                inject: "head",
-                templateParameters: {
-                    site: {
-                        title: "Install Winbows11",
-                        description: "Install Winbows11.",
-                        image: `${SITE_URL}/assets/images/banner.png`,
-                        url: `${SITE_URL}/install.html`
                     }
                 },
                 minify: {

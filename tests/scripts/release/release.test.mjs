@@ -385,6 +385,7 @@ test("Vercel prebuilt preparation preserves verified files, routing and project 
     await fs.writeFile(path.join(publicSource, "Winbows/resource.txt"), "winbows");
     await fs.writeFile(path.join(publicSource, "User/resource.txt"), "user");
     await fs.writeFile(path.join(publicSource, "404.html"), "Not found");
+    await fs.writeFile(path.join(publicSource, "install.html"), "Stale installer");
     const fingerprints = trustFingerprints(testPublicKeys);
     const build = { build_id: buildId, build_time: 1, size: 11, table, ...identity, system_key_fingerprint: fingerprints.systemKeyFingerprint, catalog_key_fingerprint: fingerprints.catalogKeyFingerprint };
     const runRelease = await fixtureRelease(fixture);
@@ -400,7 +401,6 @@ test("Vercel prebuilt preparation preserves verified files, routing and project 
             await fs.writeFile(path.join(publicDir, "assets/scripts/kernel.js"), `${buildId};${identity.catalog_fingerprint};${identity.catalog_sha256};catalogReleaseSequence:${identity.catalog_release_sequence};${Object.values(fingerprints).join(";")};${keyBytes.join(";")}`);
             await fs.writeFile(path.join(publicDir, "assets/scripts/index.js"), buildId);
             await fs.writeFile(path.join(publicDir, "index.html"), '<script src="/assets/scripts/index.js"></script>');
-            await fs.writeFile(path.join(publicDir, "install.html"), '<script src="/assets/scripts/index.js"></script>');
         }
     });
     assert.equal(ready, path.join(releaseRoot, "ready", buildId));
@@ -417,6 +417,7 @@ test("Vercel prebuilt preparation preserves verified files, routing and project 
     const workspace = await prepareVercel(undefined, options);
     const output = path.join(workspace, ".vercel", "output");
     assert.deepEqual(await hashTree(path.join(output, "static")), await hashTree(publicDir));
+    await assert.rejects(fs.access(path.join(output, "static/install.html")), { code: "ENOENT" });
     assert.deepEqual(await fs.readFile(path.join(output, "config.json")), config);
     assert.deepEqual(JSON.parse(await fs.readFile(path.join(workspace, ".vercel/project.json"), "utf8")),
         { projectId: "prj_test", orgId: "team_test", projectName: "winbows-test" });

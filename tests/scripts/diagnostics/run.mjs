@@ -60,14 +60,15 @@ async function waitFor(label, run, timeout = 40_000) {
 }
 
 async function buildKernel() {
-    const [config] = webpackConfig({
-        BUILD_ID, PRIVATE_SOURCE_MAPS: path.join(mapRoot, BUILD_ID)
+    const generated = path.join(scratch, 'public');
+    const configs = webpackConfig({
+        BUILD_ID, PUBLIC_DIR: generated, PRIVATE_SOURCE_MAPS: path.join(mapRoot, BUILD_ID)
     }, { mode: 'production' });
+    const [config] = configs;
     useTestPublicKeys(config, scratch, { ...testPublicKeys, catalogPublicKey: catalogKey.publicKey.export({type:'spki', format:'pem'}) });
-    config.mode = 'production';
+    for (const item of configs) item.mode = 'production';
     config.entry = './tests/scripts/diagnostics/browser-entry.js';
-    config.output.path = path.join(scratch, 'assets');
-    const compiler = webpack(config);
+    const compiler = webpack(configs);
     try {
         await new Promise((resolve, reject) => compiler.run((error, stats) => {
             if (error) reject(error);
@@ -84,10 +85,10 @@ async function buildKernel() {
     const map = JSON.parse(await readFile(path.join(mapRoot, BUILD_ID, 'kernel.js.map'), 'utf8'));
     assert.ok(map.sources.some(file => file.endsWith('/packages/loader.ts')));
     assert.equal(map.sourcesContent, undefined);
-    return config.output.path;
+    return generated;
 }
 
-async function startServer(assets) {
+async function startServer(generated) {
     const metadata = JSON.parse(await readFile(path.join(packageDirectory, 'package.json'), 'utf8'));
     const archive = await readFile(path.join(packageDirectory, metadata.archive.file));
     const corruptArchive = Buffer.from(archive);
@@ -95,7 +96,18 @@ async function startServer(assets) {
     const alteredPayload = structuredClone(metadata);
     alteredPayload.content.files['manifest.json'].size++;
     const app = express();
-    const index = await readFile(path.join(publicRoot, 'index.html'), 'utf8');
+    const index = await readFile(path.join(generated, 'index.html'), 'utf8');
+    const build = JSON.parse(await readFile(path.join(publicRoot, 'build.json'), 'utf8'));
+    build.build_id = BUILD_ID;
+    app.get('/build-fetch.json', (_req, res) => res.json({ build_id: BUILD_ID, size: build.size }));
+    app.get('/build.json', (_req, res) => res.json(scenario === 'bad-build' ? { ...build, build_id: 'wrong' } : build));
+    app.get('/assets/scripts/kernel.js', (_req, res, next) => scenario === 'kernel-offline' ? res.sendStatus(503) : next());
+    app.get('/' + build.table[1].slice(3), (_req, res, next) => {
+        if (scenario === 'interrupted') return;
+        if (scenario !== 'download-failure') return next();
+        scenario = '';
+        res.sendStatus(503);
+    });
     app.get('/', (_req, res, next) => {
         if (scenario !== 'storage-fallback') return next();
         return res.type('html').send(index.replace('<head>', `<head><script>
@@ -135,7 +147,7 @@ async function startServer(assets) {
         if (name === 'download') return res.sendStatus(503);
         return res.send(name === 'integrity' ? corruptArchive : archive);
     });
-    app.use('/assets/scripts', express.static(assets));
+    app.use(express.static(generated));
     app.use('/packages', express.static(baselineDirectory, {fallthrough:false}));
     app.use(express.static(publicRoot));
     server = app.listen(0, '127.0.0.1');
@@ -202,42 +214,114 @@ async function boot(origin) {
     });
 }
 
-async function installFromWizard(origin) {
-    // A different loopback origin gives the installer a fresh storage partition.
-    const url = new URL(origin);
-    url.hostname = 'localhost';
-    await cdp('Page.navigate', { url: url.href });
-    const clickWhen = (label, expression, timeout) => waitFor(label, () => evaluate(expression)
-        .catch(error => { if (!/context|navigat/i.test(error.message)) throw error; }), timeout);
-    await clickWhen('install prompt', `(() => {
-        const button = document.querySelector('.confirm-button:not(.outline)');
-        if (location.hostname !== 'localhost' || button?.textContent !== 'Install') return false;
-        button.click();
-        return true;
+async function prompt(origin, choice = 'Install') {
+    const url = origin + '/?no-devtool';
+    await cdp('Page.navigate', { url });
+    await waitFor('installation prompt', () => evaluate(`location.href === '${url}' &&
+        document.querySelector('.confirm-button:not(.outline)')?.textContent === 'Install'`).catch(() => false));
+    assert.equal(await evaluate('window.needsUpdate'), true);
+    await evaluate(`(() => {
+        window.initialDocument = document;
+        const buttons = [...document.querySelectorAll('.confirm-button')];
+        buttons.find(button => button.textContent === '${choice}').click();
+        buttons.forEach(button => button.click());
     })()`);
-    await clickWhen('legacy migration prompt', `(() => {
-        if (!document.body?.innerText.includes('Data migration required')) return false;
-        const button = [...document.querySelectorAll('button')].find(button => button.textContent === 'Continue');
-        if (!button) return false;
-        button.click();
-        return true;
-    })()`, 120_000);
-    await clickWhen('migration completion', `(() => {
-        if (!document.querySelector('.migrate-progress')) return false;
-        if (document.querySelector('.migrate-progress .rejected')) throw new Error('Legacy migration failed');
-        const button = [...document.querySelectorAll('button')].find(button => button.textContent === 'Continue');
-        if (!button) return false;
-        button.click();
-        return true;
-    })()`, 120_000);
-    return clickWhen('first boot after installation and migration', 'window.diagnosticsTest?.log()', 60_000);
+}
+
+async function startupLog() {
+    const log = await waitFor('desktop startup', () => evaluate('window.diagnosticsTest?.log()').catch(() => false), 60000);
+    assert.equal(await evaluate("window.initialDocument === document && !document.querySelector('.confirm, .install')"), true);
+    assert.equal(parseLog(log)[0].detail.state.boot.status, 'completed');
+    return log;
+}
+
+async function installerAction(action) {
+    await waitFor('installer error', () => evaluate("document.querySelector('.install-window button')?.textContent === 'Retry'"));
+    assert.equal(await evaluate("localStorage.getItem('WINBOWS_BUILD_ID')"), '0000000000000001');
+    assert.equal(await evaluate("!!document.querySelector('.root, .winbows-loading')"), false);
+    await evaluate(`[...document.querySelectorAll('.install-window button')].find(button => button.textContent === '${action}').click()`);
+}
+
+async function verifyInstallationRecovery(origin) {
+    const oldId = '0000000000000001';
+    const localId = "localStorage.getItem('WINBOWS_BUILD_ID')";
+    const setOld = "localStorage.setItem('WINBOWS_BUILD_ID', '0000000000000001')";
+    await evaluate(setOld);
+    await prompt(origin, 'Refuse');
+    assert.equal(find(parseLog(await startupLog()), {stage: 'install-system-resources'}), undefined);
+    assert.equal(await evaluate(localId), oldId);
+
+    scenario = 'interrupted';
+    await prompt(origin);
+    await waitFor('first file', () => evaluate("!!document.querySelector('.install-detail-installed')"));
+    assert.equal(await evaluate("!!document.querySelector('.root, .winbows-loading, .confirm')"), false);
+    assert.equal(await evaluate("getComputedStyle(document.querySelector('.install-progress-bar')).backgroundColor"), 'rgb(6, 176, 37)');
+    assert.equal(await evaluate(localId), oldId);
+    await cdp('Page.navigate', { url: 'about:blank' });
+    await waitFor('interruption', () => evaluate("location.href === 'about:blank'").catch(() => false));
+
+    scenario = 'bad-build';
+    await prompt(origin);
+    await installerAction('Continue');
+    await startupLog();
+    assert.equal(await evaluate(localId), oldId);
+    console.log('Update refusal, interrupted installation, invalid metadata and Continue passed');
+
+    scenario = 'download-failure';
+    await prompt(origin);
+    await waitFor('failed download', () => evaluate("!!document.querySelector('.install-window button')"));
+    await evaluate(`(() => {
+        const put = IDBObjectStore.prototype.put;
+        IDBObjectStore.prototype.put = function(...args) {
+            if (this.name === 'volume_C') {
+                IDBObjectStore.prototype.put = put;
+                throw new DOMException('Injected write failure', 'QuotaExceededError');
+            }
+            return put.apply(this, args);
+        };
+    })()`);
+    await installerAction('Retry');
+    await installerAction('Retry');
+    const rows = parseLog(await startupLog());
+    assert.equal(rows[0].detail.system.localBuildId, BUILD_ID);
+    assert.equal(rows.filter(row => row.detail.stage === 'mount-storage' && row.detail.status === 'completed').length, 1);
+    assert.equal(rows.filter(row => row.detail === 'Full resource installation failed').length, 2);
+    console.log('Full retry after download and IndexedDB write failures passed');
+
+    await cdp('Page.navigate', { url: origin + '/?no-devtool' });
+    await waitFor('matching build', () => evaluate("window.diagnosticsTest && !window.needsUpdate").catch(() => false));
+    assert.equal(find(parseLog(await evaluate('diagnosticsTest.log()')), {stage: 'install-system-resources'}), undefined);
+    await evaluate(setOld);
+    await cdp('Page.navigate', { url: origin + '/?bypass-installation&no-devtool' });
+    await waitFor('bypass reload', () => evaluate("window.diagnosticsTest && !window.needsUpdate").catch(() => false));
+    assert.equal(await evaluate(localId), BUILD_ID);
+    assert.equal(find(parseLog(await evaluate('diagnosticsTest.log()')), {stage: 'install-system-resources'}), undefined);
+    console.log('Matching Build ID and bypass-installation passed');
+
+    await cdp('Page.enable');
+    const { identifier } = await cdp('Page.addScriptToEvaluateOnNewDocument', {
+        source: "Object.defineProperty(navigator, 'onLine', { value: false })"
+    });
+    scenario = 'kernel-offline';
+    await cdp('Page.navigate', { url: origin + '/?no-devtool&offline' });
+    await waitFor('offline ROM boot', () => evaluate("window.diagnosticsTest && !navigator.onLine").catch(() => false));
+    await cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier });
+    assert.equal(parseLog(await evaluate('diagnosticsTest.log()'))[0].detail.state.boot.status, 'completed');
+    console.log('Offline ROM kernel boot passed');
+    await cdp('Page.navigate', { url: origin + '/?no-devtool&fallback' });
+    await waitFor('online ROM fallback', () => evaluate("window.diagnosticsTest && navigator.onLine && location.search.includes('fallback')").catch(() => false));
+    assert.equal(parseLog(await evaluate('diagnosticsTest.log()'))[0].detail.state.boot.status, 'completed');
+    console.log('Failed kernel fetch used ROM once');
 }
 
 try {
     await mkdir(output, { recursive: true });
     const origin = await startServer(await buildKernel());
     await connectBrowser(origin);
-    const clean = await boot(origin);
+    await prompt(origin, 'Refuse');
+    const clean = await startupLog();
+    assert.equal(await evaluate("localStorage.getItem('WINBOWS_BUILD_ID')"), null);
+    assert.equal(find(parseLog(clean), { stage: 'install-system-resources' }), undefined);
     let rows = parseLog(clean);
     assert.equal(rows[0].detail.system.buildId, BUILD_ID);
     assert.equal(rows[0].detail.system.mode, 'production');
@@ -300,7 +384,11 @@ try {
     console.log('Concurrent package failures, WRT privacy and bounded error serialization passed');
 
     scenario = 'storage-fallback';
-    const fallback = await boot(origin);
+    await prompt(origin);
+    await waitFor('session-only warning', () => evaluate("document.querySelector('.install-window button')?.textContent === 'Continue'"));
+    await evaluate("document.querySelector('.install-window button').click()");
+    const fallback = await startupLog();
+    assert.equal(await evaluate("localStorage.getItem('WINBOWS_BUILD_ID')"), null);
     rows = parseLog(fallback);
     assert.equal(rows[0].detail.state.storage.driver, 'Memory');
     assert.equal(rows[0].detail.state.storage.persistent, false);
@@ -343,15 +431,23 @@ try {
     console.log('Fatal boot export and private source mapping passed');
 
     scenario = '';
-    const postInstall = await installFromWizard(origin);
+    const fresh = origin.replace('127.0.0.1', 'localhost');
+    await prompt(fresh);
+    const postInstall = await startupLog();
     rows = parseLog(postInstall);
     assert.equal(rows[0].detail.state.boot.status, 'completed');
     assert.equal(rows[0].detail.state.storage.persistent, true);
-    assert.match(rows[0].detail.system.localBuildId, /^[a-f0-9]{16}$/);
+    assert.equal(rows[0].detail.system.localBuildId, BUILD_ID);
+    assert.equal(rows[0].detail.state.migration.status, 'not-detected');
+    assert.equal(rows.filter(row => row.detail.stage === 'mount-storage' && row.detail.status === 'completed').length, 1);
+    assert.ok(find(rows, { stage: 'install-system-resources', status: 'completed' }));
+    assert.equal(await evaluate("indexedDB.databases().then(dbs => dbs.some(db => db.name === 'WINBOWS_STORAGE'))"), false);
+    assert.equal(await evaluate("!!document.querySelector('.install, .confirm')"), false);
     assert.ok(find(rows, { operation: 'install', status: 'completed', packageName }));
     await save('wizard-install-startup', postInstall);
-    console.log('Clean install wizard, legacy migration, and first kernel startup passed');
+    console.log('Full runtime installation and first kernel startup passed');
 
+    await verifyInstallationRecovery(fresh);
     console.log('Representative logs: ' + path.resolve(output));
 } finally {
     socket?.close();

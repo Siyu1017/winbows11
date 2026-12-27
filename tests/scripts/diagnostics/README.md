@@ -31,11 +31,11 @@ node --test tests/scripts/diagnostics/serialization.test.mjs
 node tests/scripts/diagnostics/run.mjs 'C:/Program Files/Google/Chrome/Application/chrome.exe'
 ```
 
-The browser harness compiles a temporary minified kernel, serves the existing signed packages on localhost, and launches a fresh browser profile. It covers first boot on a new volume, reload with retained data, provisioning, simultaneous package failures, storage fallback, WRT privacy, ring retention, crash download, and mapping a generated frame to the original TypeScript source. On a fresh loopback origin it also runs the pre-kernel installation wizard, migrates the files it installed, and verifies the first boot after the migration reload. The second argument can override the default export directory `logs/diagnostics-examples`.
+The browser harness compiles a temporary frontend and minified kernel, serves the existing signed packages on localhost, and launches a fresh browser profile. It covers first boot on a new volume, reload with retained data, provisioning, simultaneous package failures, storage fallback, WRT privacy, ring retention, crash download, and mapping a generated frame to the original TypeScript source. On a fresh loopback origin it also runs the installer on the mounted SystemFS, checks for a single mount and no legacy database, and verifies startup in the same page. It also covers refusal, interruption, retries after network and IndexedDB failures, Continue after a mismatched Build ID, bypass, and ROM startup with simulated offline and failed kernel requests. The second argument can override the default export directory `logs/diagnostics-examples`.
 
 ## Remaining limitations and findings
 
-- The log lives in the current page session. A reload or browser termination discards it. A failure before the kernel executes, including failures in the landing page or installer, cannot reach this logger.
+- The log lives in the current page session. A reload or browser termination discards it. A failure before the kernel executes, including failures in the landing page, cannot reach this logger.
 - IndexedDB can remain blocked by another tab. The log records a blocked event, but the existing open request still waits for the browser to unblock it.
 - Explorer startup waits on a separate readiness promise. A WRT failure before Explorer signals readiness can leave startup waiting. The WRT failure and active stage now appear in the session log.
 - Legacy migration can skip individual failed file copies and proceed with deleting the legacy database. This change records skipped and failed copy counts and makes migration failures exportable. The migration and deletion policy is unchanged.

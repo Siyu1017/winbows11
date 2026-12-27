@@ -192,6 +192,7 @@ Object.defineProperty(window.modes, 'dev', {
     const localBuildId = localStorage.getItem('WINBOWS_BUILD_ID');
     const scriptEl = document.createElement('script');
     let latestBuildData = null;
+    let usingROM = false;
 
     let showed = false;
     function showErrorWindow(e) {
@@ -242,6 +243,7 @@ Object.defineProperty(window.modes, 'dev', {
     } else {
         try {
             const req = await fetch(`/assets/scripts/kernel.js?timestamp=${new Date().getTime()}`);
+            if (!req.ok) throw new Error(`Kernel download failed: HTTP ${req.status}`);
             const kernelContent = await req.text();
             scriptEl.textContent = kernelContent + '\n//# sourceURL=kernel.js';
 
@@ -251,11 +253,7 @@ Object.defineProperty(window.modes, 'dev', {
 
             if (rom.exists('KERNEL.js')) {
                 scriptEl.textContent = rom.read('KERNEL.js');
-                try {
-                    document.head.appendChild(scriptEl);
-                } catch (e) {
-                    showErrorWindow(e);
-                }
+                usingROM = true;
             } else {
                 console.error('Failed to read KERNEL.js from ROM.');
             }
@@ -273,7 +271,7 @@ Object.defineProperty(window.modes, 'dev', {
             }
         }
 
-        if (localBuildId != __BUILD_ID__ && !getJsonFromURL()['skip-installation']) {
+        if (!usingROM && localBuildId != __BUILD_ID__ && !getJsonFromURL()['skip-installation']) {
             document.body.style.backgroundImage = 'linear-gradient(transparent, transparent)'
             document.body.style.transition = 'background-image .2s ease-in-out';
 
@@ -348,7 +346,7 @@ Object.defineProperty(window.modes, 'dev', {
             }
             onlineOption.textContent = i18n.t('install.onlineOption');
             confirmDescription.append(overview, document.createElement('br'), onlineOption);
-            indexedDBLink.href = 'https://developer.mozilla.org/zh-TW/docs/Web/API/IndexedDB_API/Using_IndexedDB';
+            indexedDBLink.href = 'https://developer.mozilla.org/docs/Web/API/IndexedDB_API/Using_IndexedDB';
             indexedDBLink.target = '_blank';
             indexedDBLink.rel = 'noopener';
             indexedDBLink.className = 'confirm-learn-link';
@@ -364,24 +362,28 @@ Object.defineProperty(window.modes, 'dev', {
             document.body.style.backgroundRepeat = 'no-repeat';
             document.body.style.backgroundImage = 'url(./Winbows/Web/Wallpaper/img-low-quality.jpg)';
 
-            var clicked = false;
-            confirmCancel.addEventListener('click', () => {
-                if (clicked == true) {
-                    return;
-                }
+            let clicked = false;
+            function startKernel(install) {
+                if (clicked) return;
                 clicked = true;
-                confirmCancel.classList.add('loading');
-                confirmCancel.innerHTML = '<svg class="winbows-loading-spinner" width="48" height="48" viewBox="0 0 16 16"><circle cx="8px" cy="8px" r="7px"></circle></svg>';
-                confirmCancel.disabled = true;
+                confirmCancel.disabled = confirmInstall.disabled = true;
+                if (install) {
+                    window.installSystemResources = true;
+                    confirm.remove();
+                    document.body.style.background = '#000';
+                    document.body.style.transition = '';
+                } else {
+                    confirmCancel.classList.add('loading');
+                    confirmCancel.innerHTML = '<svg class="winbows-loading-spinner" width="48" height="48" viewBox="0 0 16 16"><circle cx="8px" cy="8px" r="7px"></circle></svg>';
+                }
                 try {
                     document.head.appendChild(scriptEl);
                 } catch (e) {
                     showErrorWindow(e);
                 }
-            })
-            confirmInstall.addEventListener('click', () => {
-                location.href = `/install.html?timestamp=${new Date().getTime()}`;
-            })
+            }
+            confirmCancel.addEventListener('click', () => startKernel(false));
+            confirmInstall.addEventListener('click', () => startKernel(true));
 
             return;
         }

@@ -1,12 +1,11 @@
 import i18n from "../i18n/i18n.ts";
-import { viewport } from "../ui/viewport.js";
 import SystemInformation from "../runtime/systemInformation.ts";
 import { WinbowsDebugLog, getFailureContext } from "../runtime/debugLog.js";
 import { serializeLogValue } from "../runtime/logSerialization.js";
 import { currentBootStage } from "../startup/bootDiagnostics.js";
 
 let crashed = false;
-export default function raiseBSOD(error, context = {}) {
+export default async function raiseBSOD(error, context = {}) {
     if (crashed) return;
     crashed = true;
     const origin = {
@@ -65,6 +64,7 @@ export default function raiseBSOD(error, context = {}) {
         reportEl.style = "margin-top: 2rem;color: rgb(0, 103, 192);padding: .5rem 1rem;background: #fff;border-radius: 0.5rem;font-size: 1rem;text-decoration: none;cursor: pointer;user-select: none;-webkit-user-drag: none;outline: 0px;border: 0;font-family: inherit;font-weight: 600;max-width: 16rem;width: fit-content;display: block;white-space: nowrap;overflow: hidden;text-overflow: ellipsis;";
         downloadEl.style = "margin-top: 2rem;color: rgb(0, 103, 192);padding: .5rem 1rem;background: #fff;border-radius: 0.5rem;font-size: 1rem;text-decoration: none;cursor: pointer;user-select: none;-webkit-user-drag: none;outline: 0px;border: 0;font-family: inherit;font-weight: 600;max-width: 16rem;width: fit-content;display: block;white-space: nowrap;overflow: hidden;text-overflow: ellipsis;";
 
+        const { viewport } = await import(/* webpackMode: "eager" */ "../ui/viewport.js");
         viewport.root.innerHTML = '';
         viewport.root.appendChild(bsodEl);
         bsodEl.appendChild(containerEl);
