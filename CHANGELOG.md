@@ -6,7 +6,15 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- Added `packages:build-app -- --local` to update all local packages in one verified batch for Store testing. Specify a package name to update just that package or use watch mode. Local catalog signing keeps the existing sequence
+- Added Winbows Update to Settings with runtime update checks, an offline system resource presence check, and full resource reinstallation
 - Added a filesystem mount summary to the Debug Log with directory and inode counts, repair results, metadata processing time, and IndexedDB request counts and timings
+
+### Changed
+
+- Official package releases now verify their recorded snapshot and use release history independently of local changes in `public/packages/`
+- Moved full resource installation into startup. Winbows11 now writes resources directly to the mounted system filesystem and continues to the desktop without reloading
+- Added Retry and Continue after installation errors. Only a successful full installation records the new Build ID
 
 ### Improved
 
