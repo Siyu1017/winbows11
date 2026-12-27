@@ -2,6 +2,7 @@ import { startWinbows } from "../../../src/os/startup/boot.js";
 import ModuleManager from "../../../src/os/moduleManager.js";
 import { processes } from "../../../src/os/kernel/wrt/ProcessManager.ts";
 import { testShell } from "./shell-suite.js";
+import { stat } from "../../../src/os/runtime/systemState.js";
 
 const CMD = 'Microhard.Winbows.CommandPrompt';
 const FIXTURE = 'C:/stdio-fixture.wrt';
@@ -50,6 +51,26 @@ async function test() {
         const verified = await manager.requireTrustedSystemPackage(CMD);
         return { version: verified.version, archiveSha256: verified.archiveSha256, optionalRemoved: !await manager.has('Microhard.Winbows.Edge') };
     }
+    const WRT = ModuleManager.get('WRT');
+    const tasks = ModuleManager.get('tasklist');
+    const available = stat.get('Kernel.WRT.available');
+    const processCount = processes.list().length;
+    const taskCount = [...tasks.list()].length;
+    let rejection;
+    let runtime;
+    try {
+        stat.set('Kernel.WRT.available', false);
+        runtime = new WRT({ code: '' });
+    } catch (error) {
+        rejection = error;
+    } finally {
+        stat.set('Kernel.WRT.available', available);
+        runtime?.kill();
+    }
+    check(rejection?.code === 'ERR_WRT_UNAVAILABLE', 'Expected WRT to reject construction while unavailable');
+    check(processes.list().length === processCount, 'Rejected WRT changed the process list');
+    check([...tasks.list()].length === taskCount, 'Rejected WRT changed the tasklist');
+
     window.removeOptionalPackageForTest = () => manager.uninstall('Microhard.Winbows.Edge');
     const terminals = [];
     const Terminal = system.WinUI.Terminal;

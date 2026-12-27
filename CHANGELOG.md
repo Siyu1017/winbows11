@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+### Fixed
+
+- Fixed a freeze during `shutdown` with DevTool open. The Terminal now skips automatic restarts during shutdown, and WRT rejects new processes once shutdown begins, including launches still loading files or packages ([#26](https://github.com/Siyu1017/winbows11/issues/26))
+
 ## v1.2.0-beta.4 (2026-12-27)
 
 ### Added

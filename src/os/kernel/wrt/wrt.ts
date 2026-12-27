@@ -354,6 +354,12 @@ class WRT extends EventEmitter {
 
         const terminalTTY = terminal === 'auto' ? (!this.runInBackground ? true : undefined) :
             terminal && { ...terminal, stdin: !this.runInBackground && terminal.stdin };
+
+        // File and package loads can finish after shutdown has started.
+        if (stat.get("Kernel.WRT.available") !== true) {
+            throw Object.assign(new Error("WRT is unavailable"), { code: "ERR_WRT_UNAVAILABLE" });
+        }
+
         const process = new Process({
             cwd: processOptions.cwd ?? (this.type === 'cli' ? processOptions.shellCwd : undefined) ?? this.__dirname,
             name: processOptions.name ?? path.basename(this.__filename),

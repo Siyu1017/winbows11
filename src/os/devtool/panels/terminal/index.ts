@@ -2,6 +2,7 @@ import WinUI from "../../../../lib/winui/winui.js";
 import { FitAddon } from '@xterm/addon-fit';
 import "xterm/css/xterm.css";
 import SystemInformation from "../../../runtime/systemInformation";
+import { stat } from "../../../runtime/systemState.js";
 import "./index.css";
 import ModuleManager from "../../../moduleManager.js";
 import path from "../../../fs/path";
@@ -358,6 +359,9 @@ function init(type = "normal") {
     })
     shell.on('dispose', async (code: number) => {
         process.exit(0);
+
+        // Shutdown iterates the live task list, including any newly added runtimes.
+        if (!stat.get('Kernel.WRT.available')) return;
 
         try {
             term.reset();
