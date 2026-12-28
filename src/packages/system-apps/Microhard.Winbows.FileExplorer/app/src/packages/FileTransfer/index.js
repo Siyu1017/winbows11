@@ -5,7 +5,7 @@ process.title = Localization.t('transfer.title');
 import './index.css';
 
 let lastTime = Date.now();
-const startTime = lastTime;
+const internal = process.env.internal === 'true';
 
 let state = {
     title: null,
@@ -14,15 +14,15 @@ let state = {
     total: 0
 };
 
-console.log(process.env)
 const channel = IPC.connect(process.env.pipe);
 channel.on('data', (e) => {
-    console.log(e)
     const dt = e.data;
     if (dt.type === 'update') {
         state = dt.data;
         lastTime = Date.now();
         update();
+    } else if (dt.type === 'conflict' && internal) {
+        showConflict(dt.data);
     }
 })
 
@@ -60,16 +60,48 @@ document.body.appendChild(progressElement);
 document.body.appendChild(infoElement);
 document.body.classList.add('winui');
 
+function showConflict({ name, canReplace }) {
+    const panel = document.createElement('div');
+    panel.className = 'conflict';
+    const heading = document.createElement('div');
+    heading.className = 'conflict-heading';
+    heading.append(WinUI.createIcon('copy', 20), Localization.t('transfer.conflict'));
+    const filename = document.createElement('div');
+    filename.className = 'conflict-name';
+    filename.textContent = filename.title = name;
+    const message = document.createElement('div');
+    message.textContent = Localization.t(canReplace ? 'transfer.choose' : 'transfer.unsafe');
+    const actions = document.createElement('div');
+    actions.className = 'conflict-actions';
+    for (const choice of ['replace', 'skip', 'keepBoth']) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.disabled = choice === 'replace' && !canReplace;
+        button.textContent = Localization.t('transfer.' + choice);
+        button.addEventListener('click', () => {
+            panel.remove();
+            channel.send({ type: 'choice', choice });
+        });
+        actions.append(button);
+    }
+    panel.append(heading, filename, message, actions);
+    document.body.append(panel);
+    actions.lastElementChild.focus();
+}
+
 function updateItems() {
     const percent = state.total ? Math.floor(state.processed / state.total * 100) : 0;
     percentElement.textContent = Localization.t('transfer.percent', { percent });
     progressBar.style.width = percent + '%';
-    titleElement.textContent = state.title ?? Localization.t('transfer.loading');
+    titleElement.textContent = state.operation
+        ? Localization.t(state.operation === 'cut' ? 'transfer.moving' : 'transfer.copying', { count: state.total })
+        : state.title ?? Localization.t('transfer.loading');
     nameElement.textContent = Localization.t('transfer.name', { name: state.current ?? Localization.t('transfer.unknown') });
     lastElement.textContent = Localization.t('transfer.remainingItems', { count: state.total - state.processed });
 }
 
 function updateTime() {
+    if (internal) return;
     timeElement.textContent = Localization.t('transfer.remainingTime', { time: predictTime() });
 }
 
@@ -93,7 +125,7 @@ function predictTime() {
 updateTime();
 updateItems();
 
-const intervalId = setInterval(update, 1000);
+const intervalId = internal ? null : setInterval(update, 1000);
 Localization.onChange(() => {
     process.title = Localization.t('transfer.title');
     updateTime();
@@ -104,8 +136,10 @@ function update() {
     updateTime();
     updateItems();
 
-    if (state.processed == state.total && state.total != 0) {
+    if (!internal && state.processed == state.total && state.total != 0) {
         clearInterval(intervalId);
         process.exit(0);
     }
 }
+
+if (internal) channel.send({ type: 'ready' });

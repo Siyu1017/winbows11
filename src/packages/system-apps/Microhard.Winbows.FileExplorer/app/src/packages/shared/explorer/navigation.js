@@ -1,4 +1,4 @@
-import { appPath, driveIcon, formatBytes, getImageURL, iconRoot } from './file-system.js';
+import { appPath, driveIcon, getImageURL, iconRoot, setSizeText } from './file-system.js';
 import { localize } from './localize.js';
 
 const thisPC = 'pages://this_pc';
@@ -113,7 +113,6 @@ export async function renderVolumes(router, footerPageItems, footerPageSize) {
     }
 
     for (const volume of volumes) {
-        const stat = await fs.stat(volume.mountPath);
         const item = document.createElement('div');
         const icon = document.createElement('div');
         const info = document.createElement('div');
@@ -134,29 +133,29 @@ export async function renderVolumes(router, footerPageItems, footerPageSize) {
         });
 
         name.textContent = volume.label || `${volume.id}:`;
+        usedText.textContent = 'Loading...';
         item.append(icon, info);
         info.append(name, totalBar, usedText);
         totalBar.appendChild(usedBar);
         viewer.appendChild(item);
         item.addEventListener('click', () => router.push(volume.mountPath));
 
-        const size = volume.capacity?.used ?? stat.size ?? 0;
-        let total = volume.capacity?.total;
-        if (total == null || total <= 0) {
-            try {
-                total = (await navigator?.storage?.estimate?.())?.quota ?? 0;
-            } catch (error) {
-                total = 0;
-                console.warn('Storage estimate failed:', error);
+        fs.stat(volume.mountPath).then(async stat => {
+            const size = volume.capacity?.used ?? stat.size ?? 0;
+            let total = volume.capacity?.total;
+            if (total == null || total <= 0) {
+                try {
+                    total = (await navigator?.storage?.estimate?.())?.quota ?? 0;
+                } catch (error) {
+                    total = 0;
+                    console.warn('Storage estimate failed:', error);
+                }
             }
-        }
-        const hasTotal = Number.isFinite(total) && total >= 0;
-        usedBar.style.width = hasTotal ? Math.min(size / total * 100, 100) + '%' : '0%';
-        usedText.textContent = hasTotal ? `${formatBytes(size)} / ${formatBytes(total)}` : formatBytes(size);
-        if (footerPageSize) {
-            delete footerPageSize.dataset.explorerText;
-            footerPageSize.textContent = formatBytes(size);
-        }
+            const hasTotal = Number.isFinite(total) && total >= 0;
+            usedBar.style.width = hasTotal ? Math.min(size / total * 100, 100) + '%' : '0%';
+            setSizeText(usedText, size, hasTotal ? total : undefined);
+            if (footerPageSize) setSizeText(footerPageSize, size);
+        })
     }
     return viewer;
 }

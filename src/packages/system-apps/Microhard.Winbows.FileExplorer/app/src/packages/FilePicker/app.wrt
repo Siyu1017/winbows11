@@ -18,7 +18,8 @@ async function main() {
             title: Localization.t('picker.titleEllipsis')
         }, {
             env: {
-                pipe: process.env.pipe
+                pipe: process.env.pipe,
+                multiple: process.env.multiple
             }
         });
         mainWindow.load('../dist/FilePicker.js');

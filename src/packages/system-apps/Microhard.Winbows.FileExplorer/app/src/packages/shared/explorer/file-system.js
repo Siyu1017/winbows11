@@ -17,6 +17,19 @@ const mimeTypes = {
 };
 const imageURLs = new Map();
 
+const fileExtensions = {
+    images: ['.tif', '.tiff', '.heic', '.heif'],
+    documents: ['.txt', '.md', '.rtf', '.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx', '.csv', '.odt', '.ods', '.odp'],
+    audio: ['.mp3', '.wav', '.ogg', '.flac', '.aac', '.m4a', '.opus', '.wma'],
+    videos: ['.mp4', '.webm', '.avi', '.mov', '.mkv', '.m4v', '.wmv', '.mpg', '.mpeg'],
+    archives: ['.zip', '.tar', '.gz', '.tgz', '.7z', '.rar', '.bz2', '.xz']
+};
+
+function fileCategory(extension) {
+    if (mimeTypes[extension]?.startsWith('image/')) return 'images';
+    return Object.keys(fileExtensions).find(category => fileExtensions[category].includes(extension));
+}
+
 export async function getImageURL(image) {
     if (!imageURLs.has(image)) {
         const url = URL.createObjectURL(new Blob([await fs.readFile(image)]));
@@ -33,13 +46,32 @@ export async function removePath(target) {
     return fs.rm(target);
 }
 
-export function formatBytes(bytes, decimals = 2) {
-    if (bytes === 0) return '0 Bytes';
+export function formatByteCount(bytes, value = bytes) {
+    return Localization.t(bytes === 1 ? 'size.byte' : 'size.bytes', { bytes: value });
+}
 
-    const k = 1024;
-    const sizes = ['Bytes', 'KB', 'MB', 'GB', 'TB', 'PB', 'EB', 'ZB', 'YB'];
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return parseFloat((bytes / Math.pow(k, i)).toFixed(decimals)) + ' ' + sizes[i];
+export function formatBytes(bytes) {
+    if (bytes < 1024) return formatByteCount(bytes);
+    const sizes = ['', 'KB', 'MB', 'GB', 'TB', 'PB', 'EB', 'ZB', 'YB'];
+    let unit = 1;
+    let value = bytes / 1024;
+    while (unit < sizes.length - 1 && Math.round(value) >= 1000) {
+        value /= 1024;
+        unit++;
+    }
+    // Use the precision below each boundary to decide whether rounding crosses it.
+    const decimals = Math.round(value * 10) >= 1000 ? 0 : Math.round(value * 100) >= 1000 ? 1 : 2;
+    return value.toFixed(decimals) + ' ' + sizes[unit];
+}
+
+export function setSizeText(element, bytes, total) {
+    delete element.dataset.explorerText;
+    element.dataset.byteCount = bytes;
+    element.textContent = formatBytes(bytes);
+    if (total != null) {
+        element.dataset.totalBytes = total;
+        element.textContent += ' / ' + formatBytes(Number(total));
+    }
 }
 
 function folderMessage(key) {
@@ -58,6 +90,7 @@ export async function renderDirectory(directory, {
     updateSummary,
     createFolderItem,
     createFileItem,
+    metadata,
     directorySummary = true
 }) {
     if (!directory.endsWith('/')) directory += '/';
@@ -73,6 +106,10 @@ export async function renderDirectory(directory, {
         if (excludedNames.includes(name)) continue;
         const entryPath = path.resolve(directory, name);
         const stat = await fs.stat(entryPath);
+        if (metadata) {
+            const category = stat.type === 'dir' ? 'folders' : fileCategory(path.extname(entryPath).toLowerCase());
+            metadata.set(entryPath, { modified: stat.mtimeMs, size: stat.size, category });
+        }
         (stat.type === 'dir' ? folders : files).push(entryPath);
     }
 
@@ -83,10 +120,14 @@ export async function renderDirectory(directory, {
 
     const viewer = document.createElement('div');
     viewer.className = 'explorer-item-viewer';
-    for (const folderPath of folders.sort(compareEntryPaths)) {
+    if (!metadata) {
+        folders.sort(compareEntryPaths);
+        files.sort(compareEntryPaths);
+    }
+    for (const folderPath of folders) {
         createFolderItem(viewer, { name: path.basename(folderPath) }, folderPath);
     }
-    for (const filePath of files.sort(compareEntryPaths)) {
+    for (const filePath of files) {
         const extension = path.extname(filePath).toLowerCase();
         await createFileItem(viewer, {
             name: path.basename(filePath),

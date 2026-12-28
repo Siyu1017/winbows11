@@ -16,6 +16,86 @@ body {
     overflow: hidden;
 }
 
+.window[data-theme="dark"] {
+    background: #202020;
+    color: #f5f5f5;
+}
+
+[data-theme="dark"] .info {
+    color: #ddd;
+}
+
+[data-theme="dark"] .progress {
+    background: #404040;
+}
+
+.conflict {
+    position: absolute;
+    inset: 0;
+    padding: 1.25rem 2rem;
+    display: flex;
+    flex-direction: column;
+    gap: .625rem;
+    background: #fff;
+    font-size: .875rem;
+    line-height: 1.4;
+}
+
+.window-content:has(.conflict) {
+    position: relative;
+    flex: 1;
+}
+
+.conflict-heading, .conflict-actions {
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+}
+
+.conflict-heading {
+    font-size: 1rem;
+    font-weight: 600;
+}
+
+.conflict-name {
+    text-overflow: ellipsis;
+    overflow: hidden;
+    white-space: nowrap;
+    font-weight: 600;
+}
+
+.conflict-actions {
+    margin-top: auto;
+    justify-content: flex-end;
+}
+
+.conflict-actions button {
+    font: inherit;
+    color: inherit;
+    padding: .375rem 1rem;
+    background: #f6f6f6;
+    border: 1px solid #d1d1d1;
+    border-radius: .25rem;
+}
+
+[data-theme="dark"] .conflict {
+    background: #202020;
+}
+
+[data-theme="dark"] .conflict-actions button {
+    background: #333;
+    border-color: #555;
+}
+
+.conflict-actions button:disabled {
+    opacity: .5;
+}
+
+.conflict-actions button:enabled:hover {
+    background: #0078d4;
+    color: #fff;
+}
+
 .title {
     overflow: hidden;
     text-overflow: ellipsis;

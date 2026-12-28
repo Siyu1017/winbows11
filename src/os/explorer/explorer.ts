@@ -1,6 +1,7 @@
 import backgroundImage from "./desktop/backgroundImage";
 import ModuleManager from "../moduleManager.js";
 import { getSystemFS } from "../fs/systemFs";
+import path from "../fs/path";
 import { createFileURL } from "../fs/fileUrl";
 import Taskbar from "./taskbar/taskbar";
 import { loading, viewport, winbowsIcon } from "../ui/viewport.js";
@@ -9,7 +10,7 @@ import Logger, { WinbowsDebugLog } from "../runtime/logger.js";
 import { desktopEl } from "./desktop/init";
 import timer from "../runtime/timer.js";
 import desktop from "./desktop/desktop";
-import { delay, getJsonFromURL, randomID } from "../../shared/utils";
+import { delay, EventEmitter, getJsonFromURL, randomID } from "../../shared/utils";
 import i18n from "../i18n/i18n";
 import SystemInformation from "../runtime/systemInformation";
 import { randomUUID } from "../../shared/crypto/random";
@@ -33,7 +34,61 @@ export default async function init() {
     const explorerReady = new Promise<void>(resolve => {
         markExplorerReady = resolve;
     });
+    type FileClipboard = { operation: 'cut' | 'copy'; paths: readonly string[] };
+    let clipboard: FileClipboard | null = null;
+    let hasFiles = false;
+    let watchers: { close(): void }[] = [];
+    const fileEvents = new EventEmitter();
+    async function checkClipboard() {
+        const current = clipboard;
+        if (!current) return;
+        let available = false;
+        for (const source of current.paths) {
+            if (await fs.exists(source)) {
+                available = true;
+                break;
+            }
+        }
+        if (clipboard !== current || hasFiles === available) return;
+        hasFiles = available;
+        fileEvents.emit('clipboard');
+    }
+    const fileClipboard = {
+        get: () => clipboard,
+        hasFiles: () => hasFiles,
+        set(operation: FileClipboard['operation'], paths: readonly string[]) {
+            for (const watcher of watchers) watcher.close();
+            watchers = [];
+            clipboard = paths.length ? Object.freeze({ operation, paths: Object.freeze([...paths]) }) : null;
+            hasFiles = false;
+            if (clipboard) {
+                const sources = new Set(paths);
+                for (const parent of new Set(paths.map(source => path.dirname(source)))) {
+                    watchers.push(fs.watch(parent, (_event: string, name: string) => {
+                        if (sources.has(path.join(parent, name)) || name === path.basename(parent)) {
+                            void checkClipboard().catch(console.error);
+                        }
+                    }));
+                }
+                void checkClipboard().catch(console.error);
+            }
+            fileEvents.emit('clipboard');
+        },
+        onChange(listener: () => void) {
+            fileEvents.on('clipboard', listener);
+            return () => fileEvents.off('clipboard', listener);
+        }
+    };
     const Explorer = {
+        fileClipboard,
+        notifyTransfer(directories: string[]) {
+            void checkClipboard().catch(console.error);
+            fileEvents.emit('transfer', directories);
+        },
+        onTransfer(listener: (directories: string[]) => void) {
+            fileEvents.on('transfer', listener);
+            return () => fileEvents.off('transfer', listener);
+        },
         backgroundImage,
         taskbar: null as ExplorerTaskbar | null,
         FilePicker: function (wrt: WRT) {
@@ -70,7 +125,8 @@ export default async function init() {
                     title: i18n.t('explorer.filePicker')
                 }, {
                     env: {
-                        pipe: id
+                        pipe: id,
+                        multiple: String(multiple)
                     }
                 });
                 win.load('C:/Winbows/SystemApps/Microhard.Winbows.FileExplorer/app/dist/FilePicker.js');
@@ -105,6 +161,9 @@ export default async function init() {
                 name: 'Explorer',
                 api: {
                     backgroundImage: Explorer.backgroundImage,
+                    fileClipboard,
+                    notifyTransfer: Explorer.notifyTransfer,
+                    onTransfer: Explorer.onTransfer,
                     get taskbar() {
                         return Explorer.taskbar;
                     },

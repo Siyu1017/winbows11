@@ -1,3 +1,5 @@
+import { formatByteCount, formatBytes } from '../shared/explorer/file-system.js';
+
 let theme = System.theme.get();
 browserWindow.setTheme(theme);
 if (theme == 'dark') {
@@ -20,17 +22,10 @@ function formatDate(date) {
 }
 
 function formatSize(size) {
-    return Localization.t('properties.bytes', { size: formatBytes(size), bytes: size.toLocaleString(Localization.locale) });
-}
-
-function formatBytes(bytes, decimals = 2) {
-    if (bytes === 0) return '0Bytes';
-    const k = 1024;
-    const dm = decimals < 0 ? 0 : decimals;
-    const sizes = ['Bytes', 'KB', 'MB', 'GB', 'TB', 'PB', 'EB', 'ZB', 'YB'];
-
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return parseFloat((bytes / Math.pow(k, i)).toFixed(dm)) + ' ' + sizes[i];
+    return Localization.t('properties.bytes', {
+        size: formatBytes(size),
+        bytes: formatByteCount(size, size.toLocaleString(Localization.locale))
+    });
 }
 
 function getFileSlots(entry, stat) {
@@ -42,8 +37,8 @@ function getFileSlots(entry, stat) {
                 { type: 'row', name: 'properties.fileType', value: path.extname(entry) || Localization.t('transfer.unknown') },
                 { type: 'separator' },
                 { type: 'row', name: 'properties.location', value: path.dirname(entry) },
-                { type: 'row', name: 'properties.size', value: formatSize(stat.size) },
-                { type: 'row', name: 'properties.diskSize', value: formatSize(stat.size) },
+                { type: 'row', id: 'size', name: 'properties.size', value: formatSize(stat.size) },
+                { type: 'row', id: 'size-on-disk', name: 'properties.diskSize', value: formatSize(stat.size) },
                 { type: 'separator' },
                 { type: 'row', name: 'properties.created', value: formatDate(stat.birthtime) },
                 { type: 'row', name: 'properties.modified', value: formatDate(stat.mtime) },
@@ -203,19 +198,30 @@ document.head.append(style);
 document.body.innerHTML = '';
 document.body.append(container);
 
-if (isDirectory) {
-    const contains = container.querySelector('[data-id="contains"] .row-cell:last-child');
+let currentSize = isDirectory ? null : stat.size;
+function updateSize(size) {
+    currentSize = size;
     const sizeEl = container.querySelector('[data-id="size"] .row-cell:last-child');
     const sizeOnDisk = container.querySelector('[data-id="size-on-disk"] .row-cell:last-child');
+    sizeEl.textContent = sizeOnDisk.textContent = formatSize(size);
+}
+
+Localization.onChange(() => {
+    if (currentSize !== null) updateSize(currentSize);
+});
+
+if (isDirectory) {
+    const contains = container.querySelector('[data-id="contains"] .row-cell:last-child');
 
     getFolderInfo(entry, ({ files, folders, size }) => {
         if (contains) contains.textContent = Localization.t('properties.itemCount', { files, folders });
-        if (sizeEl) sizeEl.textContent = formatSize(size);
-        if (sizeOnDisk) sizeOnDisk.textContent = formatSize(size);
+        updateSize(size);
     }).catch(error => {
         if (contains) contains.textContent = Localization.t('properties.calculationFailed');
-        if (sizeEl) sizeEl.textContent = Localization.t('properties.calculationFailed');
-        if (sizeOnDisk) sizeOnDisk.textContent = Localization.t('properties.calculationFailed');
+        currentSize = null;
+        for (const value of container.querySelectorAll('[data-id^="size"] .row-cell:last-child')) {
+            value.textContent = Localization.t('properties.calculationFailed');
+        }
         console.error(error);
     });
 }

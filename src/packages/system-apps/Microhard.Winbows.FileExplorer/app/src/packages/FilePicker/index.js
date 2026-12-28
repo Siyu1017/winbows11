@@ -3,7 +3,7 @@ import './index.css';
 import { formatBytes, renderDirectory } from '../shared/explorer/file-system.js';
 import { bindNavigationButtons, loadExplorerPage, mountSidebar, renderVolumes, updateNavigationButtons } from '../shared/explorer/navigation.js';
 import { createDirectoryItemRenderer } from '../shared/explorer/items.js';
-import { bindMarqueeSelection } from '../shared/explorer/selection.js';
+import { bindSelection } from '../shared/explorer/selection.js';
 
 applyExplorerWindowTheme(browserWindow);
 function updateTitle() {
@@ -49,7 +49,7 @@ const itemRenderer = createDirectoryItemRenderer({
     navigate: router.push,
     getSelected: () => selected,
     setSelected,
-    selectOnClick: true
+    isPicker: true
 });
 
 function setSelected(paths) {
@@ -61,6 +61,7 @@ function setSelected(paths) {
 }
 
 async function updatePage(e) {
+    resetSelection();
     const pagePath = e.path.split('?', 1)[0];
     layout.setPath(pagePath);
     updateNavigationButtons(router, pagePath, navigationButtons);
@@ -75,19 +76,22 @@ async function updatePage(e) {
         if (router.getCurrentRoute() != pagePath) return;
     }
 
+    if (router.getCurrentRoute() !== e.path) return;
     sidebarNavigation.activate(pagePath);
-    setSelected([]);
     layout.showPage(pagePath, pageContent);
 }
 
 router.on('change', updatePage);
 router.on('reload', updatePage);
 
+const { selectItems: resetSelection } = bindSelection(viewerContainer, canvas, setSelected, {
+    multiple: process.env.multiple === 'true'
+});
+
 // Initialize
 router.push(process.args.path || 'pages://home');
 
 bindNavigationButtons(router, navigationButtons);
-bindMarqueeSelection(viewerContainer, canvas, setSelected, { keepSelectionOnItemPress: true });
 
 function renderLocalDirectory(pagePath) {
     return renderDirectory(pagePath, {

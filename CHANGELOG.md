@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+### Added
+
+- Added a File Explorer command bar that moves actions into More when space is limited. Users can create folders and text files, rename items inline, and cut, copy, paste, or delete selections
+- Added a shared file clipboard across File Explorer tabs and windows, with transfer progress and conflict choices for copies and moves
+- Added per-tab sorting, file type filters, four views, and a resizable Details pane in File Explorer
+
+### Improved
+
+- Unified selection in File Explorer and File Picker, including single-click selection, double-click opening, and multi-selection when allowed. File sizes now use localized byte units and adaptive precision
+- File Explorer now refreshes the active folder when files change, preserves valid selections and scroll position, and waits for inline renaming to finish
+
 ### Fixed
 
 - Fixed a freeze during `shutdown` with DevTool open. The Terminal now skips automatic restarts during shutdown, and WRT rejects new processes once shutdown begins, including launches still loading files or packages ([#26](https://github.com/Siyu1017/winbows11/issues/26))
