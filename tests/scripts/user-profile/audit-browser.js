@@ -35,16 +35,75 @@ async function mount(driver) {
 
 function interceptWrites(driver, intercept) {
     const transact = driver.transact.bind(driver);
-    driver.transact = (mode, operation) => transact(mode, storage => operation({
-        ...storage,
-        write: (key, bytes) => intercept(key, bytes, () => storage.write(key, bytes))
-    }));
+    driver.transact = (mode, operation) => transact(mode, storage => {
+        // MemoryDriver exposes its transaction methods on the prototype.
+        const view = Object.create(storage);
+        view.write = (key, bytes) => intercept(key, bytes, () => storage.write(key, bytes));
+        return operation(view);
+    });
     return () => { driver.transact = transact; };
 }
 
 async function rejects(operation, message) {
     try { await operation; } catch (error) { return error; }
     throw new Error(message);
+}
+
+async function auditAtomicRename() {
+    const volume = { id: 'C', storeName: 'audit_atomic_rename' };
+    for (const driver of [new MemoryDriver(volume), new IndexedDBDriver(volume)]) {
+        const peer = driver.capabilities.persistent ? new IndexedDBDriver(volume) : driver;
+        try {
+            await driver.init();
+            const vfs = new VFS(driver);
+            await vfs.init();
+            const fs = new NodeFS(new FS(vfs, 'C:/', 'C'));
+            const other = peer === driver ? fs.fork() : await mount(peer);
+            await fs.mkdir('/to');
+            await fs.writeFile('/source', 'source');
+            await fs.writeFile('/to/target', 'target');
+            const source = await fs.stat('/source');
+            const target = await fs.stat('/to/target');
+            const events = [];
+            const watcher = fs.watch('/', (event, name) => events.push([event, name]));
+            const restore = interceptWrites(driver, async (key, bytes, write) => {
+                await write();
+                if (key === `inode:${source.ino}`) throw new Error('interrupted rename');
+            });
+            try {
+                const failure = await rejects(fs.rename('/source', '/to/target'), 'Interrupted rename succeeded');
+                check(failure.message === 'interrupted rename', 'Rename did not reach the final inode write');
+            } finally {
+                restore();
+            }
+            check(!events.length && (await other.stat('/source')).ino === source.ino &&
+                (await other.stat('/to/target')).ino === target.ino &&
+                await read(other, '/source') === 'source' && await read(other, '/to/target') === 'target',
+                'Rename rollback changed entries, bytes or notifications');
+            watcher.close();
+
+            const root = (await fs.stat('/')).ino;
+            await vfs.link(root, 'alias', target.ino);
+            await fs.rename('/source', '/to/target');
+            check((await other.stat('/to/target')).ino === source.ino &&
+                (await other.stat('/alias')).ino === target.ino && await read(other, '/alias') === 'target',
+                'Rename changed source identity or destroyed another destination link');
+
+            const [creation, move] = await Promise.allSettled([
+                other.createFile('/to/race', encode('new')),
+                fs.rename('/to/target', '/to/race', { overwrite: false })
+            ]);
+            check(creation.status !== move.status, 'Exclusive creation and rename must have exactly one winner');
+            const created = creation.status === 'fulfilled';
+            check((created ? move : creation).reason.code === 'EEXIST' &&
+                await read(other, '/to/race') === (created ? 'new' : 'source') &&
+                await other.exists('/to/target') === created, 'Exclusive rename lost a concurrent entry');
+        } finally {
+            if (peer !== driver) await peer.dispose();
+            await driver.dispose();
+        }
+    }
+    completed.push('Atomic rename rollback, hard links and exclusive creation races on Memory and IndexedDB');
 }
 
 async function auditVolumeUsage() {
@@ -54,23 +113,88 @@ async function auditVolumeUsage() {
         try {
             const vfs = new VFS(driver);
             await vfs.init();
-            await vfs.mkdir('/folder');
+            const fs = new NodeFS(new FS(vfs, 'C:/', 'C'));
+            await vfs.mkdir('/folder/sub', { recursive: true });
             await vfs.write('/folder/item', encode('hello'));
-            await vfs.link((await vfs.stat('/')).id, 'alias', (await vfs.stat('/folder/item')).id);
+            const root = (await fs.stat('/')).ino;
+            const folder = (await fs.stat('/folder')).ino;
+            const file = await fs.stat('/folder/item');
+            check(file.nlink === 1, 'New file has the wrong reference count');
+            const legacy = JSON.parse(decode(await driver.read(`inode:${file.ino}`)));
+            await driver.write(`inode:${file.ino}`, encode(JSON.stringify({ ...legacy, links: 0 })));
+            check((await fs.stat('/folder/item')).nlink === 1, 'Legacy zero count did not represent one link');
+            check((await rejects(vfs.link(root, 'directory', folder), 'Linked a directory')).code === 'EPERM',
+                'Directory link returned the wrong error');
+            await vfs.link(root, 'alias', file.ino);
+            await vfs.link(folder, 'second', file.ino);
+            await vfs.link((await fs.stat('/folder/sub')).ino, 'third', file.ino);
+            check((await fs.stat('/alias')).nlink === 4, 'Hard links were not counted');
+            for (const operation of [
+                () => fs.copyFile('/folder/item', '/alias'),
+                () => fs.cp('/folder', '/folder/sub/missing/copy', { recursive: true })
+            ]) {
+                check((await rejects(operation(), 'Copied an entry into itself')).code === 'EINVAL',
+                    'Self-copy did not report an invalid destination');
+            }
+            check(!await fs.exists('/folder/sub/missing'), 'Invalid copy created parent directories');
+            const before = await fs.stat('/alias');
+            const stop = interceptWrites(driver, async (key, bytes, write) => {
+                await write();
+                if (key.startsWith('data:')) throw new Error('interrupted copy');
+            });
+            try {
+                const failure = await rejects(fs.copyFile('/alias', '/copy'), 'Interrupted copy succeeded');
+                check(failure.message === 'interrupted copy', 'Copy did not reach the data write');
+            } finally {
+                stop();
+            }
+            const after = await fs.stat('/alias');
+            check(!await fs.exists('/copy') && before.revision === after.revision && before.atimeMs === after.atimeMs,
+                'Copy rollback left a destination or changed source metadata');
             await driver.write('data:9999', encode('orphan'));
             const { used, total } = await vfs.getCapacity();
             check(used === 5, 'Capacity counted a hard link, metadata or unreachable data');
             if (!driver.capabilities.persistent) check(total === used, 'Memory volume capacity changed');
             await vfs.write('/folder/item', encode('updated'));
             check((await vfs.getCapacity()).used === 7, 'Capacity did not reflect an updated file');
-            await vfs.unlink((await vfs.stat('/')).id, 'alias');
-            await vfs.delete('/folder/item');
+            const restore = interceptWrites(driver, async (key, bytes, write) => {
+                await write();
+                if (key === `inode:${file.ino}`) throw new Error('interrupted unlink');
+            });
+            try {
+                const failure = await rejects(fs.rm('/folder', { recursive: true }), 'Interrupted deletion succeeded');
+                check(failure.message === 'interrupted unlink', 'Did not reach the reference update');
+            } finally {
+                restore();
+            }
+            check((await fs.stat('/alias')).nlink === 4 && await read(fs, '/folder/sub/third') === 'updated',
+                'Recursive deletion did not roll back directory entries and references');
+            await fs.rm('/folder', { recursive: true });
+            check((await fs.stat('/alias')).nlink === 1 && await read(fs, '/alias') === 'updated',
+                'Recursive deletion broke the external link or missed an entry');
+            check((await vfs.getCapacity()).used === 7, 'External link lost its data');
+            await vfs.unlink(root, 'alias');
+            check(!await driver.exists(`inode:${file.ino}`) && !await driver.exists(`data:${file.ino}`),
+                'Last unlink left an inode or data behind');
             check((await vfs.getCapacity()).used === 0, 'Capacity did not reflect deletion');
+
+            // Simulate a directory alias created by the old link implementation.
+            await fs.mkdir('/original');
+            await fs.writeFile('/original/file', 'retained');
+            const id = (await fs.stat('/original')).ino;
+            const inode = JSON.parse(decode(await driver.read(`inode:${id}`)));
+            await driver.write(`inode:${id}`, encode(JSON.stringify({ ...inode, links: 2 })));
+            await driver.write(`dir:${root}`, encode(JSON.stringify({ original: id, alias: id })));
+            check((await rejects(fs.cp('/original', '/alias/new/copy', { recursive: true }), 'Copied into an alias')).code === 'EINVAL' &&
+                !await fs.exists('/alias/new'), 'Directory alias allowed a recursive copy into itself');
+            await fs.rm('/original', { recursive: true });
+            check((await fs.stat('/alias')).nlink === 1 && await read(fs, '/alias/file') === 'retained',
+                'Removing a legacy directory alias destroyed the remaining subtree');
         } finally {
             await driver.dispose();
         }
     }
-    completed.push('IndexedDB and Memory logical usage counts reachable files once');
+    completed.push('IndexedDB and Memory hard links, recursive deletion, rollback and logical usage');
 }
 
 async function auditMountRepair() {
@@ -116,6 +240,9 @@ async function auditMountRepair() {
         const healthy = await init();
         check(!healthy.repairedEntries && healthy.profile.directories === 3 && healthy.profile.entries === 4,
             'Repeated mount did not preserve the repaired tree');
+        const vfs = new VFS(driver);
+        check((await rejects(vfs.rmdir('/first', { recursive: true }), 'Deleted a cyclic directory')).code === 'ELOOP' &&
+            await vfs.exists('/first/cycle/last/file'), 'Cyclic deletion did not preserve the original tree');
         if (driver instanceof IndexedDBDriver) {
             const { requests, firstResponseMs, commitWaitMs } = healthy.profile.transaction;
             check(requests.exists.count === 2 && requests.read.count === 8 && !requests.write.count &&
@@ -541,6 +668,7 @@ async function auditProfileRecovery() {
 }
 
 try {
+    await auditAtomicRename();
     await auditVolumeUsage();
     await auditMountRepair();
     await auditIndexedDBConcurrency();

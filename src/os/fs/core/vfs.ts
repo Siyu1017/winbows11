@@ -70,7 +70,7 @@ function createInode(
         mtime: now,
         ctime: now,
         btime: now,
-        links: 0
+        links: 1
     }
 
     if (type === 'dir') {
@@ -175,6 +175,13 @@ function throwVFSError(code: string, syscall: string, path?: string, message?: s
 }
 
 const MOUNT_INODE_BATCH_SIZE = 32;
+
+type WriteOptions = {
+    append?: boolean;
+    exclusive?: boolean;
+    timestamps?: InodeTimestamps;
+    migration?: MigrationCreation;
+};
 
 function createMountProfile() {
     return {
@@ -411,43 +418,45 @@ export class VFS {
             return;
         }
         const event = { type, path };
-        for (const listener of this.listeners.get(type) ?? []) listener(event);
-        if (type !== 'change') {
-            for (const listener of this.listeners.get('change') ?? []) listener(event);
+        for (const channel of type === 'change' ? [type] : [type, 'change']) {
+            for (const listener of this.listeners.get(channel) ?? []) {
+                try {
+                    listener(event);
+                } catch (error) {
+                    console.error('VFS event listener failed:', error);
+                }
+            }
         }
     }
 
-    private async walkPath(parts: string[]): Promise<{
+    private async walkPath(parts: string[], stopAtMissing = false): Promise<{
         inodeId: number;
         nodes: number[];
+        hasAliases: boolean;
     } | IError> {
         let currentId = this.rootInodeId;
         const nodes: number[] = [currentId];
-
-        if (parts.length === 0) {
-            return { inodeId: currentId, nodes };
-        }
+        let hasAliases = false;
 
         for (const part of parts) {
             const dir = await this.loadDirTable(currentId);
             const nextId = getDirEntry(dir, part);
-            if (nextId === undefined) {
-                return { code: ErrorCodes.PATH_NOT_FOUND };
-            }
             // A dangling entry names nothing; boot repair reclaims it.
-            const inode = await this.tryLoadInode(nextId);
+            const inode = nextId === undefined ? null : await this.tryLoadInode(nextId);
             if (!inode) {
+                if (stopAtMissing) break;
                 return { code: ErrorCodes.PATH_NOT_FOUND };
             }
             if (inode.type !== "dir") {
                 return { code: ErrorCodes.NOT_A_DIRECTORY };
             }
 
-            currentId = nextId;
+            hasAliases ||= inode.links > 1;
+            currentId = inode.id;
             nodes.push(currentId);
         }
 
-        return { inodeId: currentId, nodes };
+        return { inodeId: currentId, nodes, hasAliases };
     }
 
     private async resolveParent(path: string, operation: string): Promise<{
@@ -705,26 +714,33 @@ export class VFS {
         }
     }
 
-    private async writeUnlocked(path: string, data: Uint8Array, options: {
-        append?: boolean; exclusive?: boolean; timestamps?: InodeTimestamps; migration?: MigrationCreation;
-    } = {}) {
-        this.assertWritable('write', path);
-        if (!(data instanceof Uint8Array)) throw new TypeError('VFS.write data must be a Uint8Array');
+    private async resolveWriteTarget(path: string, operation: string, exclusive?: boolean, sourceId?: number) {
         path = '/' + normalizePath(path).join("/");
-
-        const { parentId, name } = await this.resolveParent(path, 'write');
+        const { parentId, name } = await this.resolveParent(path, operation);
         if (!parentId || !name)
-            throwVFSError(ErrorCodes.ALREADY_EXISTS, 'write', path);
+            throwVFSError(ErrorCodes.ALREADY_EXISTS, operation, path);
 
         const dir = await this.loadDirTable(parentId);
         const existingId = getDirEntry(dir, name);
         const existing = existingId === undefined ? null : await this.tryLoadInode(existingId);
+        if (existing) {
+            if (existing.id === sourceId) throwVFSError(ErrorCodes.INVALID_ARGUMENT, operation, path);
+            if (exclusive) throwVFSError(ErrorCodes.ALREADY_EXISTS, operation, path);
+            if (existing.type !== 'file') throwVFSError(ErrorCodes.IS_A_DIRECTORY, operation, path);
+        }
+        return { path, parentId, name, dir, existing };
+    }
+
+    private async writeUnlocked(path: string, data: Uint8Array, options: WriteOptions = {}) {
+        this.assertWritable('write', path);
+        if (!(data instanceof Uint8Array)) throw new TypeError('VFS.write data must be a Uint8Array');
+        return this.writeEntry(await this.resolveWriteTarget(path, 'write', options.exclusive), data, options);
+    }
+
+    private async writeEntry(target: Awaited<ReturnType<VFS['resolveWriteTarget']>>, data: Uint8Array, options: WriteOptions = {}) {
+        const { path, parentId, name, dir, existing } = target;
 
         if (existing) {
-            if (options.exclusive) throwVFSError(ErrorCodes.ALREADY_EXISTS, "write", path);
-            if (existing.type !== "file") {
-                throwVFSError(ErrorCodes.IS_A_DIRECTORY, 'write', path);
-            }
             if (options.append) {
                 if (!data.length) return;
                 const previous = await this.storage.read(`data:${existing.id}`);
@@ -766,16 +782,58 @@ export class VFS {
 
     private async readInTransaction(path: string, noatime?: boolean): Promise<Uint8Array> {
         path = '/' + normalizePath(path).join("/");
-
-        const { inodeId, inode } = await this.resolveExisting(path, 'read');
+        const { inode } = await this.resolveExisting(path, 'read');
         if (inode.type === "dir") throwVFSError(ErrorCodes.IS_A_DIRECTORY, 'read', path);
-        const data = await this.storage.read(`data:${inodeId}`);
+        return (await this.readFileData(inode, path, noatime)).slice();
+    }
+
+    private async readFileData(inode: GenericInode, path: string, noatime?: boolean) {
+        const data = await this.storage.read(`data:${inode.id}`);
         if (!data) throwVFSError(ErrorCodes.PATH_NOT_FOUND, 'read', path);
         if (!noatime) {
             inode.atime = Date.now();
             await this.saveInode(inode);
         }
-        return data.slice();
+        return data;
+    }
+
+    async copyFile(source: string, destination: string, exclusive: boolean) {
+        return this.transact('readwrite', async scope => {
+            const { inode } = await scope.resolveExisting(source, 'copyfile');
+            if (inode.type === 'dir') throwVFSError(ErrorCodes.IS_A_DIRECTORY, 'copyfile', source);
+            const target = await scope.resolveWriteTarget(destination, 'copyfile', exclusive, inode.id);
+            scope.assertWritable('copyfile', target.path);
+            const data = await scope.readFileData(inode, source, scope.options.noatime);
+            await scope.writeEntry(target, data);
+        });
+    }
+
+    async prepareCopyDirectory(source: string, destination: string, root: string, ancestors: ReadonlySet<number>) {
+        return this.transact('readwrite', async scope => {
+            const { inode } = await scope.resolveExisting(source, 'cp');
+            if (inode.type !== 'dir') throwVFSError(ErrorCodes.NOT_A_DIRECTORY, 'cp', source);
+            if (ancestors.has(inode.id)) throwVFSError(ErrorCodes.SYMLINK_LOOP, 'cp', source);
+            const parts = normalizePath(destination);
+            const target = await scope.walkPath(parts, true);
+            if ('code' in target) throwVFSError(target.code, 'cp', destination);
+            if (target.nodes.some(id => id === inode.id || ancestors.has(id)))
+                throwVFSError(ErrorCodes.INVALID_ARGUMENT, 'cp', destination);
+
+            // A legacy alias can enter the source below its root without crossing
+            // the root inode. Only these paths require inspecting the source tree.
+            if (target.hasAliases) {
+                const directories = new Set<number>();
+                await scope.walkInTransaction(root, (path, entry) => {
+                    if (entry.type !== 'dir') return;
+                    if (target.nodes.includes(entry.id)) throwVFSError(ErrorCodes.INVALID_ARGUMENT, 'cp', destination);
+                    if (directories.has(entry.id)) throwVFSError(ErrorCodes.SYMLINK_LOOP, 'cp', path);
+                    directories.add(entry.id);
+                });
+            }
+            if (target.nodes.length <= parts.length)
+                await scope.mkdirUnlocked(destination, { recursive: true });
+            return { id: inode.id, names: Object.keys(await scope.loadDirTable(inode.id)) };
+        });
     }
 
     async ensureDirectory(path: string, guards?: readonly FileVersionGuard[]) {
@@ -785,9 +843,51 @@ export class VFS {
         });
     }
 
-    /**
-     * update_inode=[]
-     */
+    async rename(source: string, destination: string, overwrite = true) {
+        return this.transact('readwrite', async scope => {
+            source = '/' + normalizePath(source).join('/');
+            const from = await scope.resolveExisting(source, 'rename');
+            destination = '/' + normalizePath(destination).join('/');
+            if (source === destination) return;
+            scope.assertWritable('rename', source);
+            const to = await scope.resolveParent(destination, 'rename');
+            if (from.parentId === null || from.name === null)
+                throwVFSError(ErrorCodes.ACCESS_DENIED, 'rename', source);
+            if (to.parentId === null || to.name === null)
+                throwVFSError(ErrorCodes.ACCESS_DENIED, 'rename', destination);
+            if (from.inode.type === 'dir' && to.nodes.includes(from.inodeId))
+                throwVFSError(ErrorCodes.INVALID_ARGUMENT, 'rename', destination);
+
+            const sourceTable = await scope.loadDirTable(from.parentId);
+            const targetTable = from.parentId === to.parentId ? sourceTable : await scope.loadDirTable(to.parentId);
+            const targetId = getDirEntry(targetTable, to.name);
+            const target = targetId === undefined ? null : await scope.tryLoadInode(targetId);
+            if (target) {
+                if (!overwrite) throwVFSError(ErrorCodes.ALREADY_EXISTS, 'rename', destination);
+                if (target.id === from.inodeId) return;
+                if (from.inode.type !== target.type) {
+                    const code = from.inode.type === 'dir' ? ErrorCodes.NOT_A_DIRECTORY : ErrorCodes.IS_A_DIRECTORY;
+                    throwVFSError(code, 'rename', destination);
+                }
+                await scope.releaseEmptyReference(target, 'rename', destination);
+                scope.emit('delete', destination);
+            }
+
+            delete sourceTable[from.name];
+            targetTable[to.name] = from.inodeId;
+            await scope.saveDirTable(from.parentId, sourceTable);
+            await scope.touchDirectory(from.parentId);
+            if (from.parentId !== to.parentId) {
+                await scope.saveDirTable(to.parentId, targetTable);
+                await scope.touchDirectory(to.parentId);
+            }
+            from.inode.ctime = Date.now();
+            await scope.saveInode(from.inode);
+            scope.emit('delete', source);
+            scope.emit('create', destination);
+        });
+    }
+
     async delete(path: string) {
         return this.transact('readwrite', scope => scope.deleteUnlocked(path));
     }
@@ -826,6 +926,9 @@ export class VFS {
 
         if (getDirEntry(parentDir, name) !== undefined) throwVFSError(ErrorCodes.ALREADY_EXISTS, 'internal.link', name);
 
+        const inode = await this.loadInode(targetInodeId);
+        if (inode.type === 'dir') throwVFSError(ErrorCodes.PERMISSION_DENIED, 'link', name);
+
         // Update parent dir table
         const now = Date.now();
         parentDir[name] = targetInodeId;
@@ -836,7 +939,6 @@ export class VFS {
         parentInode.ctime = now;
         await this.saveInode(parentInode);
 
-        const inode = await this.loadInode(targetInodeId);
         inode.links = (inode.links || 1) + 1;
         await this.saveInode(inode);
     }
@@ -855,26 +957,20 @@ export class VFS {
 
         // A dangling entry has no inode left to update; only the name is removed.
         const inode = await this.tryLoadInode(inodeId);
-        if (inode?.type === "dir") {
-            const dirTable = await this.loadDirTable(inodeId);
-            if (Object.keys(dirTable).length > 0) {
-                throwVFSError(ErrorCodes.DIRECTORY_NOT_EMPTY, 'internal.unlink', name);
-            }
-        }
-
-        const parentInode = await this.loadInode(parentInodeId);
-
-        // Update parent dir table
-        const now = Date.now();
+        if (inode) await this.releaseEmptyReference(inode, 'internal.unlink', name);
         delete parentDir[name];
         await this.saveDirTable(parentInodeId, parentDir);
+        await this.touchDirectory(parentInodeId);
+    }
 
-        // Update parent dir inode
-        parentInode.mtime = now;
-        parentInode.ctime = now;
-        await this.saveInode(parentInode);
+    private async releaseEmptyReference(inode: GenericInode, operation: string, path: string) {
+        if (inode.type === 'dir' && Object.keys(await this.loadDirTable(inode.id)).length > 0)
+            throwVFSError(ErrorCodes.DIRECTORY_NOT_EMPTY, operation, path);
+        await this.releaseReference(inode);
+    }
 
-        if (!inode) return;
+    private async releaseReference(inode: GenericInode) {
+        const inodeId = inode.id;
         inode.links = (inode.links || 1) - 1;
         if (inode.links <= 0) {
             await this.storage.delete(`inode:${inodeId}`);
@@ -952,44 +1048,46 @@ export class VFS {
         if (created && !allowExisting) this.emit('create', path);
     }
 
-    private async readDetachedChildren(inodeId: number): Promise<number[]> {
-        const raw = await this.storage.read(`dir:${inodeId}`);
-        if (!raw) return [];
-        try {
-            const table = decodeJSON(raw);
-            if (!table || typeof table !== 'object' || Array.isArray(table)) return [];
-            return Object.values(table).filter(isValidInodeId);
-        } catch {
-            return [];
-        }
-    }
-
-    private async removeInodeRecursive(inodeId: number) {
-        const pending: Array<{ inodeId: number; removeDirectory?: boolean }> = [{ inodeId }];
-        const visited = new Set<number>();
-        while (pending.length > 0) {
-            const next = pending.pop()!;
-            if (next.removeDirectory) {
-                await this.storage.delete(`dir:${next.inodeId}`);
-                await this.storage.delete(`inode:${next.inodeId}`);
-            } else {
-                if (visited.has(next.inodeId)) continue;
-                visited.add(next.inodeId);
-                const raw = await this.storage.read(`inode:${next.inodeId}`);
-                const inode = raw ? this.decodeInode(next.inodeId, raw) : null;
-                if (inode?.type !== "file") {
-                    // Directories, and records too damaged to classify, may own a table.
-                    pending.push({ inodeId: next.inodeId, removeDirectory: true });
-                    for (const child of await this.readDetachedChildren(next.inodeId)) {
-                        pending.push({ inodeId: child });
-                    }
-                    if (!inode) await this.storage.delete(`data:${next.inodeId}`);
-                } else {
-                    await this.storage.delete(`data:${next.inodeId}`);
-                    await this.storage.delete(`inode:${next.inodeId}`);
-                }
+    private async removeInodeRecursive(root: GenericInode, table: DirTable, nodes: number[], path: string) {
+        // Legacy directory aliases retain their children until the last reference.
+        // Inspect shared branches for cycles without releasing their entries.
+        const active = new Set(nodes.slice(0, -1));
+        const checked = new Set<number>();
+        const pending: Array<{ id: number; inspectOnly?: boolean; exit?: GenericInode }> = [{ id: root.id }];
+        while (pending.length) {
+            const { id, inspectOnly, exit } = pending.pop()!;
+            if (exit) {
+                active.delete(id);
+                checked.add(id);
+                if (!inspectOnly) await this.releaseReference(exit);
+                continue;
             }
 
+            if (active.has(id)) throwVFSError(ErrorCodes.SYMLINK_LOOP, 'rmdir', path);
+            const inode = id === root.id ? root : await this.tryLoadInode(id);
+            if (!inode) {
+                // A missing inode cannot safely be treated as an unreferenced directory.
+                if (checked.has(id) || await this.storage.exists(`dir:${id}`))
+                    throwVFSError(ErrorCodes.IO_ERROR, 'rmdir', path);
+                continue;
+            }
+            if (inode.type === 'file') {
+                // Each table entry releases a reference, including repeated file IDs.
+                if (!inspectOnly) await this.releaseReference(inode);
+                continue;
+            }
+
+            const shared = (inode.links || 1) > 1;
+            if (checked.has(id) && (inspectOnly || shared)) {
+                if (!inspectOnly) await this.releaseReference(inode);
+                continue;
+            }
+            active.add(id);
+            const children = id === root.id ? table : await this.loadDirTable(id);
+            pending.push({ id, inspectOnly, exit: inode });
+            for (const child of Object.values(children)) {
+                pending.push({ id: child, inspectOnly: inspectOnly || shared });
+            }
         }
     }
 
@@ -1001,7 +1099,7 @@ export class VFS {
         this.assertWritable('rmdir', path);
         path = '/' + normalizePath(path).join("/");
 
-        const { parentId, name, inodeId, inode: targetInode } = await this.resolveEntry(path, 'rmdir');
+        const { parentId, name, inodeId, nodes, inode: targetInode } = await this.resolveEntry(path, 'rmdir');
         if (parentId === null || name === null) throwVFSError(ErrorCodes.ACCESS_DENIED, 'rmdir', path);
 
         if (!targetInode) {
@@ -1016,7 +1114,8 @@ export class VFS {
             throwVFSError(ErrorCodes.DIRECTORY_NOT_EMPTY, 'rmdir', path);
 
         await this.removeDirEntry(parentId, name, inodeId);
-        await this.removeInodeRecursive(inodeId);
+        if (options?.recursive) await this.removeInodeRecursive(targetInode, dir, nodes, path);
+        else await this.releaseReference(targetInode);
         this.emit('delete', path);
     }
 
@@ -1121,7 +1220,7 @@ export class VFS {
             mtime: inode.mtime,
             ctime: inode.ctime,
             btime: inode.btime,
-            links: inode.links,
+            links: inode.links || 1,
             revision: inode.revision ?? 0,
             migration: inode.migration
         }
@@ -1239,6 +1338,18 @@ export class FS {
         return formatVolumePath(this.volumeId, this.resolveInternal(path, internalCwd));
     }
 
+    async copyFile(source: string, destination: string, exclusive: boolean) {
+        const sourcePath = this.resolveInternal(source);
+        const destinationPath = this.resolveInternal(destination);
+        return this.withVolumePath(() => this.vfs.copyFile(sourcePath, destinationPath, exclusive));
+    }
+
+    async rename(source: string, destination: string, overwrite = true) {
+        const sourcePath = this.resolveInternal(source);
+        const destinationPath = this.resolveInternal(destination);
+        return this.withVolumePath(() => this.vfs.rename(sourcePath, destinationPath, overwrite));
+    }
+
     async delete(path: string) {
         const absolutePath = this.resolveInternal(path);
         return this.withVolumePath(() => this.vfs.delete(absolutePath));
@@ -1248,6 +1359,13 @@ export class FS {
         const absolutePath = this.resolveInternal(path);
         const migration = options?.migration;
         return this.withVolumePath(() => this.vfs.mkdir(absolutePath, migration ? { ...options, migration: { ...migration, guards: this.internalGuards(migration.guards) } } : options));
+    }
+
+    async prepareCopyDirectory(source: string, destination: string, root: string, ancestors: ReadonlySet<number>) {
+        const sourcePath = this.resolveInternal(source);
+        const destinationPath = this.resolveInternal(destination);
+        const rootPath = this.resolveInternal(root);
+        return this.withVolumePath(() => this.vfs.prepareCopyDirectory(sourcePath, destinationPath, rootPath, ancestors));
     }
 
     async ensureDirectory(path: string, guards?: readonly FileVersionGuard[]) {

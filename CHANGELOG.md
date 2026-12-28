@@ -9,6 +9,7 @@ All notable changes to this project will be documented in this file.
 - Added a File Explorer command bar that moves actions into More when space is limited. Users can create folders and text files, rename items inline, and cut, copy, paste, or delete selections
 - Added a shared file clipboard across File Explorer tabs and windows, with transfer progress and conflict choices for copies and moves
 - Added per-tab sorting, file type filters, four views, and a resizable Details pane in File Explorer
+- File Explorer can now replace files when moving them and recursively merge non-empty folders when copying or moving. Merges keep destination-only items and continue past conflicts between files and folders
 
 ### Improved
 
@@ -16,10 +17,15 @@ All notable changes to this project will be documented in this file.
 - File Explorer now refreshes the active folder when files change, preserves valid selections and scroll position, and waits for inline renaming to finish
 - Sped up This PC by calculating volume usage from file metadata without loading file contents from IndexedDB. Each reachable file counts once, even with multiple hard links
 - Reduced style calculation during window startup by applying the shared system icon atlas directly as a CSS mask
+- Renaming or moving items on the same volume now updates directory entries in one transaction, preserving inodes without copying file contents. Inline rename and moves without replacement reject conflicting names at the time of the operation
+- Updated the File Explorer conflict dialog to show the source, destination, and conflicting item, with separate actions for files and folders
 
 ### Fixed
 
 - Fixed a freeze during `shutdown` with DevTool open. The Terminal now skips automatic restarts during shutdown, and WRT rejects new processes once shutdown begins, including launches still loading files or packages ([#26](https://github.com/Siyu1017/winbows11/issues/26))
+- Fixed hard link counts and recursive deletion so removing a folder preserves files still linked elsewhere. New directory hard links are now rejected
+- Reduced `fs.copyFile()` from three transactions to one. The destination check, source read, and destination write now commit together or roll back on failure
+- Prevented copying files or folders onto themselves, including through aliases, and copying folders into their own subtrees
 
 ## v1.2.0-beta.4 (2026-12-27)
 

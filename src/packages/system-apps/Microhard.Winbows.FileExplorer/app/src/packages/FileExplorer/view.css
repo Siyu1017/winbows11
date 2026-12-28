@@ -62,14 +62,14 @@
 }
 
 .explorer-details-content .explorer-viewer-item-icon {
-    margin: 0 auto;
+    margin: 1rem auto 0;
     min-width: 0;
     max-width: 100%;
     background-position: center;
 }
 
 .explorer-details-name {
-    margin: .625rem 0 1rem;
+    margin: .625rem 0 2rem;
     font-size: 1rem;
     font-weight: 600;
     text-align: center;

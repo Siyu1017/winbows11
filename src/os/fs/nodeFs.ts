@@ -8,6 +8,7 @@ type ReadFileTextOptions = string | { encoding: string; noatime?: boolean };
 type Callback<T> = (error: Error | null, value?: T) => void;
 type RmOptions = { recursive?: boolean; force?: boolean };
 type CpOptions = { recursive?: boolean; force?: boolean; errorOnExist?: boolean };
+type RenameOptions = { overwrite?: boolean };
 
 const textEncoder = new TextEncoder();
 
@@ -82,7 +83,7 @@ export class Stats {
         this.ctime = new Date(this.ctimeMs);
         this.birthtime = new Date(this.birthtimeMs);
         this.mode = entry.mode ?? (entry.type === 'dir' ? 0o777 : 0o666);
-        this.nlink = entry.links ?? 1;
+        this.nlink = entry.links || 1;
     }
 
     isFile() { return this.entry.type === 'file'; }
@@ -382,26 +383,8 @@ export class NodeFS {
             flags = 0;
         }
 
-        const resolvedFlags = flags ?? 0;
-
-        return callbackify(async () => {
-            if (resolvedFlags & this.constants.COPYFILE_EXCL) {
-                if (await this.pathExistsStrict(destination)) throw new VFSError('EEXIST', 'copyfile', destination);
-            }
-
-            const sourceStat = new Stats(await this.view.stat(source));
-            if (sourceStat.isDirectory()) throw new VFSError('EISDIR', 'copyfile', source);
-
-            const data = await this.view.read(source);
-            if (resolvedFlags & this.constants.COPYFILE_EXCL) {
-                try {
-                    await this.view.createFile(destination, data);
-                } catch (error) {
-                    if (isVFSError(error, 'EEXIST')) throw new VFSError('EEXIST', 'copyfile', destination);
-                    throw error;
-                }
-            } else await this.view.write(destination, data);
-        }, callback);
+        const exclusive = Boolean((flags ?? 0) & this.constants.COPYFILE_EXCL);
+        return callbackify(() => this.view.copyFile(source, destination, exclusive), callback);
     }
 
     async cp(source: PathLike, destination: PathLike, options: CpOptions = {}) {
@@ -410,70 +393,36 @@ export class NodeFS {
             force: options.force ?? true,
             errorOnExist: options.errorOnExist ?? false
         };
-
-        const sourceStat = new Stats(await this.view.stat(source));
-        const destinationExists = await this.pathExistsStrict(destination);
-
-        if (sourceStat.isFile()) {
-            if (destinationExists && !resolvedOptions.force) {
-                if (resolvedOptions.errorOnExist) throw new VFSError('EEXIST', 'cp', destination);
+        const root = this.view.resolvePath(source);
+        const ancestors = new Set<number>();
+        const copy = async (from: PathLike, to: PathLike): Promise<void> => {
+            const sourceStat = await this.view.stat(from);
+            if (sourceStat.type === 'file') {
+                try {
+                    await this.copyFile(from, to, resolvedOptions.force ? 0 : this.constants.COPYFILE_EXCL);
+                } catch (error) {
+                    if (resolvedOptions.force || !isVFSError(error, 'EEXIST')) throw error;
+                    if (resolvedOptions.errorOnExist) throw new VFSError('EEXIST', 'cp', to);
+                }
                 return;
             }
 
+            if (!resolvedOptions.recursive) throw new VFSError('EISDIR', 'cp', from);
+            const { id, names } = await this.view.prepareCopyDirectory(from, to, root, ancestors);
+            ancestors.add(id);
             try {
-                await this.copyFile(source, destination, resolvedOptions.force ? 0 : this.constants.COPYFILE_EXCL);
-            } catch (error) {
-                if (resolvedOptions.force || !isVFSError(error, 'EEXIST')) throw error;
-                if (resolvedOptions.errorOnExist) throw new VFSError('EEXIST', 'cp', destination);
+                for (const name of names) {
+                    await copy(this.view.resolvePath(name, from), this.view.resolvePath(name, to));
+                }
+            } finally {
+                ancestors.delete(id);
             }
-            return;
-        }
-
-        if (!resolvedOptions.recursive) throw new VFSError('EISDIR', 'cp', source);
-
-        if (destinationExists) {
-            const destinationStat = new Stats(await this.view.stat(destination));
-            if (!destinationStat.isDirectory()) throw new VFSError('ENOTDIR', 'cp', destination);
-        } else {
-            try {
-                await this.view.mkdir(destination, { recursive: true });
-            } catch (error) {
-                if (!isVFSError(error, 'EEXIST')) throw error;
-                if (!(new Stats(await this.view.stat(destination))).isDirectory()) throw new VFSError('ENOTDIR', 'cp', destination);
-            }
-        }
-
-        for (const name of await this.view.readdir(source)) {
-            await this.cp(
-                this.view.resolvePath(name, source),
-                this.view.resolvePath(name, destination),
-                resolvedOptions
-            );
-        }
+        };
+        await copy(root, this.view.resolvePath(destination));
     }
 
-    async rename(source: PathLike, destination: PathLike) {
-        const sourcePath = this.view.resolvePath(source);
-        const destinationPath = this.view.resolvePath(destination);
-
-        if (sourcePath === destinationPath) {
-            await this.view.stat(sourcePath);
-            return;
-        }
-
-        if (await this.pathExistsStrict(destinationPath)) {
-            const sourceStat = new Stats(await this.view.stat(sourcePath));
-            const destinationStat = new Stats(await this.view.stat(destinationPath));
-
-            if (sourceStat.isDirectory() && !destinationStat.isDirectory()) throw new VFSError('ENOTDIR', 'rename', destinationPath);
-            if (!sourceStat.isDirectory() && destinationStat.isDirectory()) throw new VFSError('EISDIR', 'rename', destinationPath);
-
-            if (destinationStat.isDirectory()) await this.view.rmdir(destinationPath, { recursive: false });
-            else await this.view.delete(destinationPath);
-        }
-
-        await this.cp(sourcePath, destinationPath, { recursive: true, force: true });
-        await this.rm(sourcePath, { recursive: true });
+    async rename(source: PathLike, destination: PathLike, options: RenameOptions = {}) {
+        await this.view.rename(source, destination, options.overwrite ?? true);
     }
 
     realpath(path: PathLike, callback?: Callback<string>) {

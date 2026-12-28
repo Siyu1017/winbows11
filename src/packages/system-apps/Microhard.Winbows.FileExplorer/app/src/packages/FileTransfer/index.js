@@ -2,7 +2,10 @@
 
 process.title = Localization.t('transfer.title');
 
+import { applyExplorerWindowTheme } from '../shared/explorer/theme';
 import './index.css';
+
+applyExplorerWindowTheme(browserWindow);
 
 let lastTime = Date.now();
 const internal = process.env.internal === 'true';
@@ -60,33 +63,74 @@ document.body.appendChild(progressElement);
 document.body.appendChild(infoElement);
 document.body.classList.add('winui');
 
-function showConflict({ name, canReplace }) {
+function showConflict({ name, canReplace, source, destination, sourceIsFolder, destinationIsFolder }) {
     const panel = document.createElement('div');
     panel.className = 'conflict';
+    panel.tabIndex = -1;
+    panel.setAttribute('role', 'dialog');
     const heading = document.createElement('div');
     heading.className = 'conflict-heading';
-    heading.append(WinUI.createIcon('copy', 20), Localization.t('transfer.conflict'));
     const filename = document.createElement('div');
     filename.className = 'conflict-name';
-    filename.textContent = filename.title = name;
-    const message = document.createElement('div');
-    message.textContent = Localization.t(canReplace ? 'transfer.choose' : 'transfer.unsafe');
     const actions = document.createElement('div');
     actions.className = 'conflict-actions';
-    for (const choice of ['replace', 'skip', 'keepBoth']) {
+    const choices = [
+        ['replace', 'check-mark', sourceIsFolder ? 'mergeFolders' : 'replaceFile', true],
+        ['skip', 'undo', sourceIsFolder ? 'skipFolder' : 'skipFile'],
+        ['keepBoth', 'copy', sourceIsFolder ? 'keepBothFolders' : 'keepBothFiles']
+    ];
+    const labels = [];
+    for (const [choice, iconName, key, focused] of choices) {
         const button = document.createElement('button');
         button.type = 'button';
         button.disabled = choice === 'replace' && !canReplace;
-        button.textContent = Localization.t('transfer.' + choice);
+        const icon = WinUI.createIcon(iconName, 18);
+        icon.setAttribute('aria-hidden', 'true');
+        const label = document.createElement('span');
+        labels.push({ label, key });
+        button.append(icon, label);
         button.addEventListener('click', () => {
+            stopTranslations();
             panel.remove();
+            browserWindow.changeTitle(Localization.t('transfer.title'));
             channel.send({ type: 'choice', choice });
         });
         actions.append(button);
+        focused && focused === true && button.focus();
     }
-    panel.append(heading, filename, message, actions);
+
+    function translateConflict() {
+        const title = Localization.t('transfer.conflictTitle');
+        browserWindow.changeTitle(title);
+        panel.setAttribute('aria-label', title);
+        const operation = state.operation === 'cut' ? 'moving' : 'copying';
+        const count = state.total === 1 ? 'One' : 'Many';
+        const summary = Localization.t('transfer.' + operation + count, { count: state.total });
+        heading.replaceChildren();
+        for (const part of summary.split(/(\{\{source\}\}|\{\{destination\}\})/)) {
+            if (part === '{{source}}' || part === '{{destination}}') {
+                const folder = document.createElement('span');
+                folder.textContent = folder.title = part === '{{source}}' ? source : destination;
+                heading.append(folder);
+            } else {
+                heading.append(part);
+            }
+        }
+        const message = Localization.t(destinationIsFolder ? 'transfer.folderConflict' : 'transfer.fileConflict');
+        const [prefix, suffix] = message.split('{{name}}');
+        const file = document.createElement('span');
+        file.textContent = name;
+        filename.replaceChildren(prefix, file, suffix);
+        filename.title = filename.textContent;
+        for (const { label, key } of labels) label.textContent = Localization.t('transfer.' + key);
+        if (!canReplace) actions.firstElementChild.title = Localization.t('transfer.unsafe');
+    }
+
+    const stopTranslations = Localization.onChange(translateConflict);
+    translateConflict();
+    panel.append(heading, filename, actions);
     document.body.append(panel);
-    actions.lastElementChild.focus();
+    panel.focus({ preventScroll: true });
 }
 
 function updateItems() {
@@ -127,7 +171,7 @@ updateItems();
 
 const intervalId = internal ? null : setInterval(update, 1000);
 Localization.onChange(() => {
-    process.title = Localization.t('transfer.title');
+    if (!document.body.querySelector('.conflict')) process.title = Localization.t('transfer.title');
     updateTime();
     updateItems();
 });

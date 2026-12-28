@@ -1,5 +1,5 @@
 import { setupTab } from './tab.js';
-import { applyExplorerWindowTheme } from '../shared/explorer/layout.js';
+import { applyExplorerWindowTheme } from '../shared/explorer/theme.js';
 
 applyExplorerWindowTheme(browserWindow);
 process.title = Localization.t('app.explorer');

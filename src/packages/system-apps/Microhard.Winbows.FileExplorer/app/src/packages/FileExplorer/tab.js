@@ -663,7 +663,7 @@ export async function setupTab(browserWindow, tab, page = 'pages://home') {
             if (await fs.exists(destination)) {
                 errorKey = 'rename.exists';
             } else {
-                await fs.rename(source, destination);
+                await fs.rename(source, destination, { overwrite: false });
             }
         } catch (error) {
             console.error(error);

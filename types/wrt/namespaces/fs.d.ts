@@ -35,7 +35,7 @@ declare namespace fs {
   function readdir(path: PathLike, options?: { recursive?: boolean }): Promise<string[]>;
   function readdir(path: PathLike, options: { withFileTypes: true; recursive?: boolean }): Promise<Dirent[]>;
   function realpath(path: PathLike): Promise<string>;
-  function rename(source: PathLike, destination: PathLike): Promise<void>;
+  function rename(source: PathLike, destination: PathLike, options?: { overwrite?: boolean }): Promise<void>;
   function rm(path: PathLike, options?: { recursive?: boolean; force?: boolean }): Promise<void>;
   function rmdir(path: PathLike, options?: { recursive?: boolean }): Promise<void>;
   function stat(path: PathLike): Promise<Stats>;

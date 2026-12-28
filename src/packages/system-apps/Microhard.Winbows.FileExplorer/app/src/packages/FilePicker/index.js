@@ -1,4 +1,5 @@
-import { applyExplorerWindowTheme, mountExplorerLayout } from '../shared/explorer/layout.js';
+import { applyExplorerWindowTheme } from '../shared/explorer/theme.js';
+import { mountExplorerLayout } from '../shared/explorer/layout.js';
 import './index.css';
 import { formatBytes, renderDirectory } from '../shared/explorer/file-system.js';
 import { bindNavigationButtons, loadExplorerPage, mountSidebar, renderVolumes, updateNavigationButtons } from '../shared/explorer/navigation.js';
