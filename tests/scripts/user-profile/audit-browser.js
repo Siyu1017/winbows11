@@ -47,6 +47,32 @@ async function rejects(operation, message) {
     throw new Error(message);
 }
 
+async function auditVolumeUsage() {
+    const volume = { id: 'C', storeName: 'audit_volume_usage' };
+    for (const driver of [new MemoryDriver(volume), new IndexedDBDriver(volume)]) {
+        await driver.init();
+        try {
+            const vfs = new VFS(driver);
+            await vfs.init();
+            await vfs.mkdir('/folder');
+            await vfs.write('/folder/item', encode('hello'));
+            await vfs.link((await vfs.stat('/')).id, 'alias', (await vfs.stat('/folder/item')).id);
+            await driver.write('data:9999', encode('orphan'));
+            const { used, total } = await vfs.getCapacity();
+            check(used === 5, 'Capacity counted a hard link, metadata or unreachable data');
+            if (!driver.capabilities.persistent) check(total === used, 'Memory volume capacity changed');
+            await vfs.write('/folder/item', encode('updated'));
+            check((await vfs.getCapacity()).used === 7, 'Capacity did not reflect an updated file');
+            await vfs.unlink((await vfs.stat('/')).id, 'alias');
+            await vfs.delete('/folder/item');
+            check((await vfs.getCapacity()).used === 0, 'Capacity did not reflect deletion');
+        } finally {
+            await driver.dispose();
+        }
+    }
+    completed.push('IndexedDB and Memory logical usage counts reachable files once');
+}
+
 async function auditMountRepair() {
     const volume = { id: 'C', storeName: 'audit_mount_repair' };
     for (const driver of [new MemoryDriver(volume), new IndexedDBDriver(volume)]) {
@@ -515,6 +541,7 @@ async function auditProfileRecovery() {
 }
 
 try {
+    await auditVolumeUsage();
     await auditMountRepair();
     await auditIndexedDBConcurrency();
     await auditProfileRecovery();

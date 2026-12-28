@@ -60,7 +60,6 @@ const _label = Symbol("IDBDriver.label");
 const _state = Symbol("IDBDriver.state");
 const _db = Symbol("IDBDriver.db");
 const _storeName = Symbol("IDBDriver.storeName");
-const _capacity = Symbol("IDBDriver.capacity");
 const _opening = Symbol("IDBDriver.opening");
 
 export class IndexedDBDriver extends Driver {
@@ -70,7 +69,6 @@ export class IndexedDBDriver extends Driver {
     private [_storeName]: string = "files";
     private [_opening]: Promise<IDBDatabase> | null = null;
     private initialization: Promise<void> | null = null;
-    private [_capacity]: { used: number; total?: number } = { used: 0, total: undefined };
 
     readonly capabilities = {
         writable: true,
@@ -80,8 +78,7 @@ export class IndexedDBDriver extends Driver {
 
     get volume() {
         return {
-            label: this[_label],
-            capacity: this[_capacity]
+            label: this[_label]
         };
     }
 
@@ -245,21 +242,12 @@ export class IndexedDBDriver extends Driver {
         return this.transact('readwrite', storage => storage.clear());
     }
 
-    async getCapacity() {
-        const transaction = await this.transaction("readonly");
-        const done = transactionDone(transaction);
-        void done.catch(() => {});
-        const entries = await request(transaction.objectStore(this[_storeName]).getAll()) as Array<{ v?: ArrayBuffer | Uint8Array }>;
-        await done;
-
-        this[_capacity].used = entries.reduce((total, entry) => total + (entry.v?.byteLength ?? 0), 0);
-        let estimate;
+    async getQuota() {
         try {
-            estimate = await globalThis.navigator?.storage?.estimate?.();
+            return (await globalThis.navigator?.storage?.estimate?.())?.quota;
         } catch (error) {
             console.warn('Storage estimate failed:', error);
+            return undefined;
         }
-        this[_capacity].total = estimate?.quota;
-        return { ...this[_capacity] };
     }
 }

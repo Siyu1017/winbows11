@@ -1036,6 +1036,27 @@ export class VFS {
         return Object.keys(dir);
     }
 
+    async getCapacity() {
+        let used = 0;
+        const seen = new Set<number>();
+        await this.walk('/', (path, inode) => {
+            if (seen.has(inode.id)) {
+                if (inode.type === 'dir') throw new VFSError('ELOOP', 'getCapacity', path);
+                return;
+            }
+            seen.add(inode.id);
+            if (inode.type !== 'file') return;
+            if (!Number.isSafeInteger(inode.size) || inode.size < 0) {
+                throw new VFSError('EIO', 'getCapacity', path, 'Invalid file size');
+            }
+            used += inode.size;
+        });
+
+        // Session-only volumes have no fixed quota and report their current size.
+        const total = this.driver.capabilities.persistent ? await this.driver.getQuota?.() : used;
+        return { used, total };
+    }
+
     async walk(
         path: string,
         callback: (path: string, inode: GenericInode) => void

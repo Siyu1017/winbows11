@@ -5,10 +5,6 @@ export class MemoryDriver extends Driver {
     private transactionQueue: Promise<void> = Promise.resolve();
     private _label: string = "Memory Driver";
     private _state: DriverState = DriverState.Uninitialized;
-    private _capacity = {
-        used: 0,
-        total: 0
-    }
 
     readonly capabilities = {
         writable: true,
@@ -17,8 +13,7 @@ export class MemoryDriver extends Driver {
     };
     get volume() {
         return {
-            label: this._label,
-            capacity: this._capacity
+            label: this._label
         }
     }
     get state() {
@@ -81,13 +76,5 @@ export class MemoryDriver extends Driver {
         });
         this.transactionQueue = result.then(() => undefined, () => undefined);
         return result;
-    }
-
-    async getCapacity() {
-        let used = 0;
-        for (const value of this._storage.values()) {
-            used += value.byteLength;
-        }
-        return { used, total: used };
     }
 }

@@ -14,6 +14,7 @@ All notable changes to this project will be documented in this file.
 
 - Unified selection in File Explorer and File Picker, including single-click selection, double-click opening, and multi-selection when allowed. File sizes now use localized byte units and adaptive precision
 - File Explorer now refreshes the active folder when files change, preserves valid selections and scroll position, and waits for inline renaming to finish
+- Sped up This PC by calculating volume usage from file metadata without loading file contents from IndexedDB. Each reachable file counts once, even with multiple hard links
 
 ### Fixed
 

@@ -75,7 +75,7 @@ export abstract class Driver {
     abstract transact<T>(mode: StorageTransactionMode, operation: (storage: StorageTransaction) => Promise<T>,
         timings?: TransactionTimings): Promise<T>;
 
-    getCapacity?(): Promise<{ used: number; total?: number }>;
+    getQuota?(): Promise<number | undefined>;
     healthCheck?(): Promise<"ok" | "error">;
 
     public get volumeDescriptor(): VolumeDescriptor {
