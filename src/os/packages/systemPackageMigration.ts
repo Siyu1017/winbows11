@@ -288,7 +288,14 @@ async function migrate(fs: NodeFS, migration: SystemPackageMigration, update: Mi
         if (pending.length && await fs.exists(catalogPath)) {
             const saved = JSON.parse(await fs.readFile(catalogPath, "utf8"));
             // Older migration journals stored the signed catalog directly.
-            catalog = await verifySystemPackageCatalog(saved.document ?? saved, saved.sourceUrl);
+            try {
+                catalog = await verifySystemPackageCatalog(saved.document ?? saved, saved.sourceUrl);
+            } catch (error) {
+                // A trust root switch invalidates the saved catalog and its staging.
+                // Only a fresh catalog verified under the current root can authorize recovery.
+                if (!(error instanceof SystemCatalogError) || storageFailure(error)) throw error;
+                logMigration("saved-catalog-rejected", {}, error);
+            }
         }
 
         const staged = new Map<string, PackageMetadata>();

@@ -52,10 +52,11 @@ try {
     const a=await build('a');
     const b=await build('b');
     assert.notEqual(a.signature,b.signature);
-    let current=a, unavailable=false;
+    let current=a, unavailable=false, catalogUnavailable=false;
     const app=express();
     app.use((req,res,next)=>{res.set('Cache-Control','no-store');next();});
     app.get('/',(_req,res)=>res.send('<!doctype html><title>Trust root regression</title><body><script src="/kernel.js"></script></body>'));
+    app.get('/packages/system-packages.json',(_req,res,next)=>catalogUnavailable?res.sendStatus(503):next());
     app.use(`/packages/${command}`,(_req,res,next)=>unavailable?res.sendStatus(503):next());
     app.use('/packages',(req,res,next)=>express.static(current.packages,{fallthrough:false})(req,res,next));
     app.use((req,res,next)=>express.static(current.kernel)(req,res,next));
@@ -126,6 +127,14 @@ try {
     const failed=await evaluate('repairTrustRoot("normal")');
     assert.ok(failed.error); assert.equal(failed.valid,false);assert.equal(failed.executable,false);
     unavailable=false;
+    // The old catalog cannot authorize recovery when the new root's catalog is unavailable.
+    catalogUnavailable=true;
+    await assert.rejects(evaluate('repairTrustRoot("migration")'), /Failed to load system package index: 503/);
+    const retained=await evaluate('inspectTrustRoot("migration")');
+    assert.equal(retained.signature,a.signature);
+    assert.equal(retained.valid,false);
+    assert.equal(retained.executable,false);
+    catalogUnavailable=false;
     for(const store of stores) {
         const result=await evaluate(`repairTrustRoot(${JSON.stringify(store)})`);
         assert.equal(result.error,null);
