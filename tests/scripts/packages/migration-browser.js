@@ -5,7 +5,7 @@ import { NodeFS } from '../../../src/os/fs/nodeFs.ts';
 import { PackageManager } from '../../../src/os/packages/packageManager.ts';
 import { getPackageInstallRoot, getPackageReceiptPath, INSTALLATION_JOURNAL, treeHash, PackageInstallationRecoveryError } from '../../../src/os/packages/installer.ts';
 import { PACKAGE_REGISTRY_PATH } from '../../../src/os/packages/packageRegistry.ts';
-import { detectSystemPackageMigration, migrateSystemPackages, finalizeSystemPackageMigration } from '../../../src/os/packages/systemPackageMigration.ts';
+import { OptionalPackageMigrationError, detectSystemPackageMigration, migrateSystemPackages, finalizeSystemPackageMigration } from '../../../src/os/packages/systemPackageMigration.ts';
 import { showSystemPackageMigration } from '../../../src/os/startup/packageMigrationUI.ts';
 import i18n from '../../../src/os/i18n/i18n.ts';
 import { showMigrationUI } from '../../../src/os/fs/legacyMigration.ts';
@@ -16,6 +16,17 @@ import { inspectOfficialPackageRelease, loadPackage } from '../../../src/os/pack
 import { fetchStoreCatalog } from '../../../src/os/packages/storeCatalog.ts';
 import { ApplicationCatalog } from '../../../src/os/packages/applicationCatalog.ts';
 import { createPackageStoreAPI } from '../../../src/os/packages/packageStore.ts';
+
+import { REQUIRED_SYSTEM_PACKAGE_NAMES } from '../../../src/shared/packages/constants.js';
+
+async function installRequiredFixtures(manager, releases) {
+    const catalog = await fetchSystemPackageIndex();
+    for (const release of catalog) {
+        if (REQUIRED_SYSTEM_PACKAGE_NAMES.includes(release.name) && !releases.some(item => item.name === release.name)) {
+            await manager.install(release.url, undefined, release);
+        }
+    }
+}
 
 const commandName = 'Microhard.Winbows.CommandPrompt';
 const edgeName = 'Microhard.Winbows.Edge';
@@ -68,6 +79,7 @@ async function snapshot(fs) {
 window.prepareMigrationFixture = (storeName, releases, oldReceipts, applicationRelease) => withStorage(storeName, async fs => {
     const manager = new PackageManager(fs);
     await manager.initialize();
+    if (oldReceipts.length) await installRequiredFixtures(manager, releases);
     for (const release of releases) await manager.install(release.url, undefined, { ...release, packageType: 'system' });
     if (applicationRelease) {
         await manager.install(applicationRelease.url, undefined, applicationRelease);
@@ -77,6 +89,9 @@ window.prepareMigrationFixture = (storeName, releases, oldReceipts, applicationR
         }
     }
     for (const metadata of oldReceipts) {
+        if (metadata.name === 'Microhard.Winbows.Run' || metadata.name === 'Microhard.Winbows.Test') {
+            await fs.mkdir(getPackageInstallRoot(metadata.name, 'system'), { recursive: true });
+        }
         await fs.writeFile(getPackageReceiptPath(metadata.name), JSON.stringify({ schemaVersion: 1, package: metadata }), 'utf8');
     }
     if (oldReceipts.some(metadata => metadata.name === commandName)) {
@@ -96,6 +111,7 @@ window.runMigrationFixture = (storeName, fault = null) => withStorage(storeName,
     const estimate = navigator.storage?.estimate;
     if (fault === 'low-capacity' && navigator.storage) Object.defineProperty(navigator.storage, 'estimate', { configurable: true, value: async () => ({ usage: 1000, quota: 1001 }) });
     fs.writeFile = async (target, data, encoding) => {
+        if (fault === 'journal' && target.endsWith(`/${edgeName}/archive.zip`)) throw new Error('Simulated journal failure');
         const interruptedFile = fault === 'install' && target.startsWith(`${getPackageInstallRoot(edgeName, 'system')}/`);
         const interruptedReceipt = fault === 'receipt' && target === getPackageReceiptPath(edgeName);
         const quota = fault === 'quota-stage' && target.endsWith('/archive.zip') ||
@@ -112,18 +128,28 @@ window.runMigrationFixture = (storeName, fault = null) => withStorage(storeName,
     };
     const progress = [];
     let error = null;
+    let deferred = false;
+    const originalFetch = window.fetch;
+    if (fault === 'retry-network') {
+        const directory = `C:/Winbows/System/Packages/signing-v2-migration/${migration.plan.id}/${edgeName}`;
+        await fs.rm(`${directory}/archive.zip`);
+        window.fetch = (url, options) => String(url).includes(edgeName)
+            ? Promise.resolve(new Response(null, { status: 503 })) : originalFetch(url, options);
+    }
     try {
         await migrateSystemPackages(fs, migration, event => progress.push(event));
     } catch (failure) {
         error = failure.message;
+        deferred = failure instanceof OptionalPackageMigrationError;
     } finally {
+        window.fetch = originalFetch;
         fs.writeFile = originalWrite;
         if (fault === 'low-capacity' && navigator.storage) {
             delete navigator.storage.estimate;
             if (navigator.storage.estimate !== estimate) Object.defineProperty(navigator.storage, 'estimate', { configurable: true, value: estimate });
         }
     }
-    return { error, fired, progress, snapshot: await snapshot(fs) };
+    return { error, deferred, fired, progress, snapshot: await snapshot(fs) };
 });
 
 window.verifyMigrationFixture = (storeName, provision = true) => withStorage(storeName, async fs => {
@@ -475,6 +501,7 @@ window.startTemporaryMigrationUIFixture = (release, legacyMetadata) => {
             const fs = new NodeFS(new FS(vfs, 'C:/', 'C'));
             const manager = new PackageManager(fs);
             await manager.initialize();
+            await installRequiredFixtures(manager, [release]);
             await manager.install(release.url, undefined, { ...release, packageType: 'system' });
             await fs.writeFile(getPackageReceiptPath(release.name), JSON.stringify({ schemaVersion: 1, package: legacyMetadata }), 'utf8');
             await fs.mkdir('C:/User', { recursive: true });

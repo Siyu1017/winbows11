@@ -136,6 +136,7 @@
     "migration.packageSigning.keepOpen": "Keep this page open until migration is complete. Winbows supports one browser tab at a time.",
     "migration.packageSigning.temporaryStorage": "This session is using temporary storage. Closing or refreshing the page will lose session data and migration progress.",
     "migration.packageSigning.error": "Failed to migrate {{name}}",
+    "migration.packageSigning.missingRelease": "No official v2 release is available.",
     "migration.packageSigning.defer": "Migrate optional packages later",
     "migration.packageSigning.check": "Checking installed package",
     "migration.packageSigning.catalog": "Checking official package catalog",

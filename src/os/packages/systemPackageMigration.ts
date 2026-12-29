@@ -1,14 +1,14 @@
 import type { NodeFS, Stats } from "../fs/nodeFs";
 import path from "../fs/path";
 import { randomUUID } from "../../shared/crypto/random";
-import { SHA256_RE, isSystemPackage } from "../../shared/packages/constants";
+import { REQUIRED_SYSTEM_PACKAGE_NAMES, SHA256_RE, isSystemPackage } from "../../shared/packages/constants";
 import { WinbowsDebugLog, setDiagnosticState } from "../runtime/debugLog.js";
 import { getPackageReceiptPath, getSystemPackageInstallRoot, replaceMigratingSystemPackage, snapshotTree, treeHash } from "./installer";
 import { inspectOfficialPackageRelease, loadPackage, loadPackageFromArchive } from "./loader";
 import { PackageOperation } from "./packageDiagnostics";
-import { fetchAuthenticatedSystemCatalog, verifySystemPackageCatalog, type AuthenticatedSystemCatalog, type SystemPackageIndexEntry } from "./systemPackageCatalog";
+import { SystemCatalogError, fetchAuthenticatedSystemCatalog, verifySystemPackageCatalog, type AuthenticatedSystemCatalog, type SystemPackageIndexEntry } from "./systemPackageCatalog";
 import type { LoadedPackage, PackageMetadata } from "./types";
-import { parsePackageMetadata, sha256Hex } from "./verification";
+import { PackageReleaseError, parsePackageMetadata, sha256Hex } from "./verification";
 import { InstalledPackageSigningVersionError, isLegacyOfficialSystemPackage, verifyInstalledPackage } from "./verifier";
 import { isRequiredSystemPackage } from "./requiredSystemPackages";
 
@@ -33,12 +33,14 @@ export interface PackageMigrationEvent {
     packageName: string;
     phase: PackageMigrationPhase;
     progress: number;
+    error?: string;
+    missingRelease?: boolean;
 }
 type MigrationProgressHandler = (event: PackageMigrationEvent) => void;
 
 export class OptionalPackageMigrationError extends Error {
-    constructor(error: unknown) {
-        super(`${error instanceof Error ? error.message : String(error)} Optional packages can be migrated later. Required packages must finish migration before Winbows starts.`, { cause: error });
+    constructor(readonly failures: ReadonlyMap<string, Error>) {
+        super([...failures.values()].map(error => error.message).join("\n"));
         this.name = "OptionalPackageMigrationError";
     }
 }
@@ -109,21 +111,30 @@ async function installedV2IsValid(fs: NodeFS, name: string): Promise<boolean> {
     }
 }
 
-async function canDeferMigration(fs: NodeFS, plan: Pick<MigrationPlan, "packages">): Promise<boolean> {
-    // Every essential package must already be verified. Remaining optional packages
-    // must still have unsupported receipts, so the normal reader cannot execute them.
+async function canDeferMigration(fs: NodeFS, plan: MigrationPlan): Promise<boolean> {
+    // A plan lists only legacy packages. Required packages may already be v2.
+    for (const name of REQUIRED_SYSTEM_PACKAGE_NAMES) {
+        if (!await installedV2IsValid(fs, name)) return false;
+    }
     for (const name of plan.packages) {
-        if (await installedV2IsValid(fs, name)) continue;
-        if (isRequiredSystemPackage(name) || !await isLegacyOfficialSystemPackage(fs, name)) return false;
+        if (isRequiredSystemPackage(name) || await installedV2IsValid(fs, name)) continue;
+        if (!await originalIsIntact(fs, plan, name)) return false;
     }
     return true;
 }
 
-async function canDeferOptionalPackages(fs: NodeFS, plan: Pick<MigrationPlan, "packages">): Promise<boolean> {
-    for (const name of plan.packages.filter(name => !isRequiredSystemPackage(name))) {
-        if (!await installedV2IsValid(fs, name) && !await isLegacyOfficialSystemPackage(fs, name)) return false;
+async function originalIsIntact(fs: NodeFS, plan: MigrationPlan, name: string): Promise<boolean> {
+    if (!await isLegacyOfficialSystemPackage(fs, name)) return false;
+    // An old receipt can survive a failed replacement. Only an untouched
+    // installation or one matching its verified original may be deferred.
+    const directory = packageDirectory(plan, name);
+    if (!await fs.exists(path.join(directory, "backup-ready.json"))) {
+        return !await fs.exists(path.join(directory, "previous-package")) &&
+            !await fs.exists(path.join(directory, "previous-receipt.json"));
     }
-    return true;
+    const record = await verifyOriginalBackup(fs, directory, name);
+    return await treeHash(fs, getSystemPackageInstallRoot(name)) === record.treeHash &&
+        await sha256Hex(await fs.readFile(getPackageReceiptPath(name))) === record.receiptHash;
 }
 
 function logMigration(status: string, detail: Record<string, unknown> = {}, error?: unknown): void {
@@ -207,12 +218,19 @@ async function preserveOriginalPackage(fs: NodeFS, directory: string, name: stri
         await fs.writeFile(marker, JSON.stringify({ treeHash: await treeHash(fs, backup), receiptHash }), "utf8");
     }
 
-    // On every resumed activation, verify that the durable backup is still intact.
+    await verifyOriginalBackup(fs, directory, name);
+}
+
+async function verifyOriginalBackup(fs: NodeFS, directory: string, name: string) {
+    const marker = path.join(directory, "backup-ready.json");
+    const backup = path.join(directory, "previous-package");
+    const backupReceipt = path.join(directory, "previous-receipt.json");
     const record = JSON.parse(await fs.readFile(marker, "utf8"));
     if (!SHA256_RE.test(record?.treeHash ?? "") || !SHA256_RE.test(record?.receiptHash ?? "") ||
         await treeHash(fs, backup) !== record.treeHash || await sha256Hex(await fs.readFile(backupReceipt)) !== record.receiptHash) {
         throw new Error(`System package migration backup is incomplete: ${name}`);
     }
+    return record;
 }
 
 const pendingMigrations = new WeakMap<NodeFS, Promise<void>>();
@@ -230,7 +248,13 @@ export function migrateSystemPackages(fs: NodeFS, migration: SystemPackageMigrat
 /** Forward-only recovery. A refresh never needs to trust or execute an old receipt. */
 async function migrate(fs: NodeFS, migration: SystemPackageMigration, update: MigrationProgressHandler, persistent: boolean, essentialOnly: boolean): Promise<void> {
     if (!migration.packages.length || !migration.packages.every(isSystemPackage)) throw new Error("Invalid system package migration request");
-    if (essentialOnly && !migration.packages.some(isRequiredSystemPackage)) return;
+    const failures = new Map<string, Error>();
+    function rejectRelease(name: string, error: unknown, missingRelease = false): void {
+        if (isRequiredSystemPackage(name) || !(error instanceof PackageReleaseError) || storageFailure(error)) throw error;
+        failures.set(name, error);
+        logMigration("optional-release-failed", { packageName: name }, error);
+        update({ packageName: name, phase: "failed", progress: 0, error: error.message, missingRelease });
+    }
     let plan: MigrationPlan | null = null;
     let active = migration.packages[0];
     try {
@@ -261,70 +285,95 @@ async function migrate(fs: NodeFS, migration: SystemPackageMigration, update: Mi
 
         const catalogPath = path.join(batchRoot(plan), "catalog.json");
         let catalog: AuthenticatedSystemCatalog | undefined;
-        try {
+        if (pending.length && await fs.exists(catalogPath)) {
             const saved = JSON.parse(await fs.readFile(catalogPath, "utf8"));
             // Older migration journals stored the signed catalog directly.
             catalog = await verifySystemPackageCatalog(saved.document ?? saved, saved.sourceUrl);
         }
-        catch (error) { if (recoveryReadFailure(error)) throw error; /* A damaged journal needs a fresh signed catalog. */ }
-        const getRelease = (name: string) => {
-            const release = catalog?.packages.find(entry => entry.name === name);
-            if (!release) throw new Error(`No official v2 release is available for ${name}`);
-            return release;
-        };
+
         const staged = new Map<string, PackageMetadata>();
         if (catalog) for (const name of pending) {
-            try { staged.set(name, (await readStagedPackage(fs, packageDirectory(plan, name), getRelease(name))).metadata); }
-            catch (error) { if (recoveryReadFailure(error)) throw error; break; }
+            active = name;
+            const release = catalog.packages.find(entry => entry.name === name);
+            const directory = packageDirectory(plan, name);
+            if (!release || !await fs.exists(path.join(directory, "package.json")) ||
+                !await fs.exists(path.join(directory, "archive.zip"))) continue;
+            const pkg = await readStagedPackage(fs, directory, release);
+            staged.set(name, pkg.metadata);
         }
         if (pending.length && staged.size !== pending.length) {
             active = pending[0];
             update({ packageName: active, phase: "catalog", progress: 0.02 });
-            catalog = await fetchAuthenticatedSystemCatalog();
-            await fs.writeFile(catalogPath, JSON.stringify({ document: catalog.document, sourceUrl: catalog.sourceUrl }), "utf8");
-            staged.clear();
+            const previous = catalog;
+            try {
+                catalog = await fetchAuthenticatedSystemCatalog();
+            } catch (error) {
+                if (!previous || !(error instanceof SystemCatalogError) || storageFailure(error)) throw error;
+                logMigration("using-saved-catalog", {}, error);
+            }
+            if (catalog && catalog !== previous) {
+                await fs.writeFile(catalogPath, JSON.stringify({ document: catalog.document, sourceUrl: catalog.sourceUrl }), "utf8");
+                // A refreshed catalog may supersede a previously authenticated staged release.
+                for (const [name, metadata] of staged) {
+                    const release = catalog.packages.find(entry => entry.name === name);
+                    if (!release || release.version !== metadata.version || release.archiveSha256 !== metadata.archive.sha256) {
+                        staged.delete(name);
+                    }
+                }
+            }
         }
 
-        // Estimate the additional persistent footprint before staging any archive.
-        // Existing verified recovery data is already included in usage.
-        let required = pending.length ? 64 * 1024 : 0;
+        // Only eligible releases contribute to the batch capacity estimate.
+        if (pending.length && !catalog) throw new Error("No authenticated system catalog is available.");
+        const eligible = new Map<string, SystemPackageIndexEntry>();
+        let required = 0;
         for (const name of pending) {
             active = name;
             const directory = packageDirectory(plan, name);
-            const release = getRelease(name);
+            const release = catalog?.packages.find(entry => entry.name === name);
+            if (!release) {
+                rejectRelease(name, new PackageReleaseError(`No official v2 release is available for ${name}`), true);
+                continue;
+            }
             let metadata = staged.get(name);
             if (!metadata) {
+                update({ packageName: name, phase: "catalog", progress: 0.02 });
                 try {
-                    metadata = (await readStagedPackage(fs, directory, release)).metadata;
-                    staged.set(name, metadata);
-                } catch (error) {
-                    if (recoveryReadFailure(error)) throw error;
-                    update({ packageName: name, phase: "catalog", progress: 0.02 });
                     metadata = await inspectOfficialPackageRelease(release);
-                    update({ packageName: name, phase: "signature", progress: 0.1 });
-                    required += metadata.archive.size + JSON.stringify(metadata).length * 2 + 4096;
+                } catch (error) {
+                    rejectRelease(name, error);
+                    continue;
                 }
+                update({ packageName: name, phase: "signature", progress: 0.1 });
+                required += metadata.archive.size + JSON.stringify(metadata).length * 2 + 4096;
             }
+            eligible.set(name, release);
             const original = await treeSize(fs, getSystemPackageInstallRoot(name));
             const backupReady = await fs.exists(path.join(directory, "backup-ready.json"));
             if (!backupReady) required += original + await treeSize(fs, getPackageReceiptPath(name));
             const installedSize = Object.values(metadata.content.files).reduce((sum, file) => sum + file.size + 2048, 0);
             required += Math.max(0, installedSize - original) + 4096;
         }
-        await checkCapacity(required, persistent);
+        if (eligible.size) await checkCapacity(required + 64 * 1024, persistent);
 
-        // Persist and fully authenticate all replacements before modifying any installation.
-        for (const name of pending) {
+        // No installation is modified until every remaining release has been staged and verified.
+        for (const [name, release] of eligible) {
             active = name;
             const directory = packageDirectory(plan, name);
-            const release = getRelease(name);
-            await fs.mkdir(directory, { recursive: true });
             if (!staged.has(name)) {
                 update({ packageName: name, phase: "catalog", progress: 0.02 });
                 const diagnostic = migrationOperation(name, "network", update);
-                const pkg = await diagnostic.run(() => loadPackage(release.url, progress => {
-                    if (progress.stage === "download") update({ packageName: name, phase: "download", progress: 0.15 + progress.progress * 0.25 });
-                }, release, undefined, diagnostic));
+                let pkg: LoadedPackage;
+                try {
+                    pkg = await diagnostic.run(() => loadPackage(release.url, progress => {
+                        if (progress.stage === "download") update({ packageName: name, phase: "download", progress: 0.15 + progress.progress * 0.25 });
+                    }, release, undefined, diagnostic));
+                } catch (error) {
+                    rejectRelease(name, error);
+                    eligible.delete(name);
+                    continue;
+                }
+                await fs.mkdir(directory, { recursive: true });
                 await fs.writeFile(path.join(directory, "archive.zip"), pkg.archive);
                 await fs.writeFile(path.join(directory, "package.json"), JSON.stringify(pkg.metadata), "utf8");
                 await readStagedPackage(fs, directory, release);
@@ -332,11 +381,16 @@ async function migrate(fs: NodeFS, migration: SystemPackageMigration, update: Mi
             update({ packageName: name, phase: "stage", progress: 0.55 });
         }
 
-        await fs.writeFile(statePath, "installing", "utf8");
-        for (const name of pending) {
+        // A failed retry must not skip a package left half-installed by a previous attempt.
+        for (const name of failures.keys()) {
+            active = name;
+            if (!await originalIsIntact(fs, plan, name)) throw new Error("Optional package migration cannot safely be deferred.");
+        }
+        if (eligible.size) await fs.writeFile(statePath, "installing", "utf8");
+        for (const [name, release] of eligible) {
             active = name;
             const directory = packageDirectory(plan, name);
-            const pkg = await readStagedPackage(fs, directory, getRelease(name));
+            const pkg = await readStagedPackage(fs, directory, release);
             const original = await treeSize(fs, getSystemPackageInstallRoot(name));
             const backupReady = await fs.exists(path.join(directory, "backup-ready.json"));
             const replacement = [...pkg.files.values()].reduce((sum, data) => sum + data.byteLength + 2048, 0);
@@ -355,18 +409,22 @@ async function migrate(fs: NodeFS, migration: SystemPackageMigration, update: Mi
 
         await fs.writeFile(statePath, "verifying", "utf8");
         for (const name of selected) {
+            if (failures.has(name)) continue;
             active = name;
             if (!await installedV2IsValid(fs, name)) throw new Error(`Package migration is incomplete: ${name}`);
         }
-        if (essentialOnly && selected.length !== plan.packages.length) {
+        if (failures.size || (essentialOnly && selected.length !== plan.packages.length)) {
+            if (failures.size) active = failures.keys().next().value!;
             if (!await canDeferMigration(fs, plan)) throw new Error("Optional package migration cannot safely be deferred.");
             await fs.writeFile(statePath, "optional-migration-pending", "utf8");
-            logMigration("optional-migration-pending", { packages: plan.packages });
+            logMigration("optional-migration-pending", { packages: plan.packages, failed: [...failures.keys()] });
+            if (!failures.size) return;
+        } else {
+            await fs.writeFile(path.join(batchRoot(plan), "awaiting-boot"), "2\n", "utf8");
+            await fs.writeFile(statePath, "awaiting-boot-validation", "utf8");
+            logMigration("awaiting-boot-validation", { packages: plan.packages });
             return;
         }
-        await fs.writeFile(path.join(batchRoot(plan), "awaiting-boot"), "2\n", "utf8");
-        await fs.writeFile(statePath, "awaiting-boot-validation", "utf8");
-        logMigration("awaiting-boot-validation", { packages: plan.packages });
     } catch (error) {
         if (plan && !recoveryReadFailure(error)) {
             try { await fs.writeFile(path.join(batchRoot(plan), "state.json"), "failed", "utf8"); } catch { /* Preserve the original failure and journal. */ }
@@ -374,16 +432,12 @@ async function migrate(fs: NodeFS, migration: SystemPackageMigration, update: Mi
         update({ packageName: active, phase: "failed", progress: 0 });
         logMigration("failed", { packageName: active }, error);
         const failure = storageFailure(error) ? new Error("Browser storage is full. Free storage without deleting Winbows site data, then retry migration. Recovery files are retained.", { cause: error }) : error;
-        // A trust or storage failure cannot be deferred if package access could be unsafe.
-        if (!essentialOnly && !isRequiredSystemPackage(active) && !recoveryReadFailure(error)) {
-            const safe = await canDeferOptionalPackages(fs, plan ?? migration).catch(() => false);
-            if (safe) throw new OptionalPackageMigrationError(failure);
-        }
         throw failure;
     }
+    // Only a verified partial result offers deferral. Fatal errors never enter this path.
+    throw new OptionalPackageMigrationError(failures);
 }
 
-/** Called only after successful kernel initialization. The durable marker precedes any deletion. */
 export function finalizeSystemPackageMigration(fs: NodeFS): Promise<void> {
     const existing = pendingFinalizations.get(fs);
     if (existing) return existing;

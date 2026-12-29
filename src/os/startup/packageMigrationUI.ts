@@ -36,12 +36,18 @@ export async function showSystemPackageMigration(fs: NodeFS, persistent: boolean
     if (!persistent) paragraphs.push(i18n.t("migration.packageSigning.temporaryStorage"));
 
     const run = async (update: (event: MigrationTaskUpdate) => void, essentialOnly = false) => {
-        await migrateSystemPackages(fs, migration, event => update({
-            key: event.packageName,
-            text: `${event.packageName} — ${i18n.t("migration.packageSigning." + event.phase)}`,
-            progress: event.progress,
-            complete: event.phase === "complete"
-        }), persistent, essentialOnly);
+        await migrateSystemPackages(fs, migration, event => {
+            const detail = event.missingRelease ? i18n.t("migration.packageSigning.missingRelease") : event.error;
+            update({
+                key: event.packageName,
+                text: detail
+                    ? `${i18n.t("migration.packageSigning.error", { name: event.packageName })}: ${detail}`
+                    : `${event.packageName} — ${i18n.t("migration.packageSigning." + event.phase)}`,
+                failed: event.phase === "failed",
+                progress: event.progress,
+                complete: event.phase === "complete"
+            });
+        }, persistent, essentialOnly);
     };
 
     await showMigrationDialog({
@@ -51,6 +57,7 @@ export async function showSystemPackageMigration(fs: NodeFS, persistent: boolean
         resume: Boolean(migration.plan),
         wrapTaskText: true,
         retryInPlace: !persistent,
+        isPartialFailure: error => error instanceof OptionalPackageMigrationError,
         allowDefer: (_name, error) => error instanceof OptionalPackageMigrationError,
         deferLabel: i18n.t("migration.packageSigning.defer"),
         deferMigration: update => run(update, true),

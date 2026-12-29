@@ -1,11 +1,40 @@
 import { unzipSync } from "fflate";
-import { evaluatePackagePolicy, parsePackageMetadata, sha256Hex, verifyPackageSignature } from "./verification";
+import { UnsupportedPackageSigningPayloadVersionError } from "../../shared/packages/signing-payload.js";
+import { PackageReleaseError, evaluatePackagePolicy, parsePackageMetadata, sha256Hex, verifyPackageSignature } from "./verification";
 import { SHA256_RE } from "../../shared/packages/constants";
 import type { LoadedPackage, PackageIntegrity, PackageManifest, PackageMetadata, PackageType, PackageInstallProgressHandler, PackageRelease } from "./types";
 import type { PackageOperation } from "./packageDiagnostics";
 import { isSystemPackage } from "../../shared/packages/constants";
 import { fetchSystemPackageIndex, isAuthenticatedSystemRelease } from "./systemPackageCatalog";
 import { normalizePackagePath, parsePackageManifest } from "./packageManifest";
+
+async function fetchReleaseResource(url: URL | string, signal?: AbortSignal): Promise<Response> {
+    try {
+        return await fetch(url, { cache: "no-store", signal });
+    } catch (error) {
+        if (!(error instanceof TypeError)) throw error;
+        throw new PackageReleaseError(error.message, { cause: error });
+    }
+}
+
+async function readReleaseMetadata(response: Response): Promise<PackageMetadata> {
+    let document: unknown;
+    try {
+        document = await response.json();
+    } catch (error) {
+        if (error instanceof SyntaxError) throw new PackageReleaseError("Package metadata response contains invalid JSON");
+        if (error instanceof TypeError) throw new PackageReleaseError(error.message, { cause: error });
+        throw error;
+    }
+    try {
+        return parsePackageMetadata(document);
+    } catch (error) {
+        // Installed receipts use this error to detect legacy packages. A network
+        // response with the same format is an invalid replacement release.
+        if (!(error instanceof UnsupportedPackageSigningPayloadVersionError)) throw error;
+        throw new PackageReleaseError(error.message, { cause: error });
+    }
+}
 
 const DEFAULT_MAX_FILES = 4096;
 const DEFAULT_MAX_FILE_SIZE = 64 * 1024 * 1024;
@@ -167,22 +196,22 @@ async function verifyPackageContent(metadata: PackageMetadata, files: Map<string
         const expected = expectedFiles[name];
         const data = files.get(name);
         if (!data) {
-            throw new Error(`Package content file is missing: ${name}`);
+            throw new PackageReleaseError(`Package content file is missing: ${name}`);
         }
 
         if (data.byteLength !== expected.size) {
-            throw new Error(`Package content size mismatch for ${name}: expected ${expected.size}, got ${data.byteLength}`);
+            throw new PackageReleaseError(`Package content size mismatch for ${name}: expected ${expected.size}, got ${data.byteLength}`);
         }
 
         const actualSha256 = await sha256Hex(data);
         if (actualSha256 !== expected.sha256) {
-            throw new Error(`Package content SHA-256 mismatch for ${name}: expected ${expected.sha256}, got ${actualSha256}`);
+            throw new PackageReleaseError(`Package content SHA-256 mismatch for ${name}: expected ${expected.sha256}, got ${actualSha256}`);
         }
     }
 
     for (const name of files.keys()) {
         if (!Object.prototype.hasOwnProperty.call(expectedFiles, name)) {
-            throw new Error(`Package content contains an unexpected file: ${name}`);
+            throw new PackageReleaseError(`Package content contains an unexpected file: ${name}`);
         }
     }
 }
@@ -204,7 +233,10 @@ async function readResponseWithProgress(response: Response, expectedSize: number
     let received = 0;
 
     while (true) {
-        const { done, value } = await reader.read();
+        const { done, value } = await reader.read().catch(error => {
+            if (!(error instanceof TypeError)) throw error;
+            throw new PackageReleaseError(error.message, { cause: error });
+        });
         if (done) break;
 
         chunks.push(value);
@@ -232,26 +264,26 @@ async function readResponseWithProgress(response: Response, expectedSize: number
 function readPackageManifest(files: Map<string, Uint8Array>, metadata: PackageMetadata): PackageManifest {
     const data = files.get("manifest.json");
     if (!data) {
-        throw new Error("Package archive is missing manifest.json");
+        throw new PackageReleaseError("Package archive is missing manifest.json");
     }
 
     let text: string;
     try {
         text = decoder.decode(data);
     } catch {
-        throw new Error("Package manifest.json is not valid UTF-8");
+        throw new PackageReleaseError("Package manifest.json is not valid UTF-8");
     }
 
     const manifest = parsePackageManifest(text, metadata);
 
     const entry = normalizePackagePath(manifest.entry, "entry");
     if (!files.has(entry)) {
-        throw new Error(`Package entry does not exist: ${manifest.entry}`);
+        throw new PackageReleaseError(`Package entry does not exist: ${manifest.entry}`);
     }
 
     const icon = normalizePackagePath(manifest.icon, "icon");
     if (!files.has(icon)) {
-        throw new Error(`Package icon does not exist: ${manifest.icon}`);
+        throw new PackageReleaseError(`Package icon does not exist: ${manifest.icon}`);
     }
 
     return manifest;
@@ -280,25 +312,17 @@ export async function loadPackage(
         diagnostic.record("metadata-source", { endpoint });
     }
     const requestedUrl = new URL(packageUrl, location.href);
-    const metadataResponse = await fetch(requestedUrl, { cache: "no-store", signal });
+    const metadataResponse = await fetchReleaseResource(requestedUrl, signal);
     diagnostic?.record("response", { httpStatus: metadataResponse.status });
     if (!metadataResponse.ok) {
-        throw new Error(`Failed to fetch package metadata: ${metadataResponse.status}`);
+        throw new PackageReleaseError(`Failed to fetch package metadata: ${metadataResponse.status}`);
     }
 
     diagnostic?.step("parse-metadata");
-    let document: unknown;
-    try {
-        document = await metadataResponse.json();
-    } catch (error) {
-        // Browser JSON errors can embed a snippet of the response.
-        if (error instanceof SyntaxError) throw new Error("Package metadata response contains invalid JSON");
-        throw error;
-    }
-    const metadata = parsePackageMetadata(document);
+    const metadata = await readReleaseMetadata(metadataResponse);
     if (isSystemPackage(metadata.name)) {
         if (expected && (expected.name !== metadata.name || expected.version !== metadata.version || expected.archiveSha256 !== metadata.archive.sha256)) {
-            throw new Error(`The catalog entry for ${expected.name} changed. Check for updates and try again.`);
+            throw new PackageReleaseError(`The catalog entry for ${expected.name} changed. Check for updates and try again.`);
         }
         if (!isAuthenticatedSystemRelease(expected)) {
             expected = (await fetchSystemPackageIndex(diagnostic)).find(entry => entry.name === metadata.name);
@@ -316,10 +340,10 @@ export async function loadPackage(
     } else {
         archiveUrl = new URL(metadata.archive.file, metadataResponse.url || requestedUrl.href);
     }
-    const archiveResponse = await fetch(archiveUrl, { cache: "no-store", signal });
+    const archiveResponse = await fetchReleaseResource(archiveUrl, signal);
     diagnostic?.record("response", { httpStatus: archiveResponse.status });
     if (!archiveResponse.ok) {
-        throw new Error(`Failed to fetch package archive: ${archiveResponse.status}`);
+        throw new PackageReleaseError(`Failed to fetch package archive: ${archiveResponse.status}`);
     }
 
     const archive = await readResponseWithProgress(archiveResponse, metadata.archive.size, onProgress, metadata.name);
@@ -337,13 +361,16 @@ async function verifyPackageMetadata(metadata: PackageMetadata, expected?: Packa
             nameMatches: metadata.name === expected.name, versionMatches: metadata.version === expected.version,
             archiveHashMatches: metadata.archive.sha256 === expected.archiveSha256
         });
-        throw new Error(`The catalog entry for ${expected.name} changed. Check for updates and try again.`);
+        throw new PackageReleaseError(`The catalog entry for ${expected.name} changed. Check for updates and try again.`);
     }
     diagnostic?.step("verify-signature");
     const signature = await verifyPackageSignature(metadata);
     diagnostic?.signatureResult(signature);
     if (metadata.signature && !signature.valid) {
-        throw new Error(`Package signature verification failed: ${signature.status}`);
+        if (signature.diagnostics?.reason === "key-import-failed" || signature.diagnostics?.reason === "verifier-error") {
+            throw new Error(`Package signature verification failed: ${signature.status}`, { cause: signature.diagnostics.error });
+        }
+        throw new PackageReleaseError(`Package signature verification failed: ${signature.status}`);
     }
 
     onProgress?.({
@@ -355,7 +382,7 @@ async function verifyPackageMetadata(metadata: PackageMetadata, expected?: Packa
     diagnostic?.step("evaluate-package-policy");
     const policy = evaluatePackagePolicy(metadata, signature);
     if (expected && policy.type !== expected.packageType) {
-        throw new Error(`Unexpected package type for ${expected.name}`);
+        throw new PackageReleaseError(`Unexpected package type for ${expected.name}`);
     }
     return { signature, policy };
 }
@@ -363,9 +390,9 @@ async function verifyPackageMetadata(metadata: PackageMetadata, expected?: Packa
 /** Read authenticated sizes before migration commits persistent archive or backup writes. */
 export async function inspectOfficialPackageRelease(release: PackageRelease): Promise<PackageMetadata> {
     if (!isAuthenticatedSystemRelease(release)) throw new Error("Official package release is not authenticated");
-    const response = await fetch(release.url, { cache: "no-store" });
-    if (!response.ok) throw new Error(`Failed to fetch package metadata: ${response.status}`);
-    const metadata = parsePackageMetadata(await response.json());
+    const response = await fetchReleaseResource(release.url);
+    if (!response.ok) throw new PackageReleaseError(`Failed to fetch package metadata: ${response.status}`);
+    const metadata = await readReleaseMetadata(response);
     await verifyPackageMetadata(metadata, release);
     return metadata;
 }
@@ -387,7 +414,7 @@ async function processPackageArchive(metadata: PackageMetadata, archive: ArrayBu
     onProgress?: PackageInstallProgressHandler, diagnostic?: PackageOperation): Promise<LoadedPackage> {
     diagnostic?.step("verify-archive-size");
     if (archive.byteLength !== metadata.archive.size) {
-        throw new Error(`Package archive size mismatch: expected ${metadata.archive.size}, got ${archive.byteLength}`);
+        throw new PackageReleaseError(`Package archive size mismatch: expected ${metadata.archive.size}, got ${archive.byteLength}`);
     }
 
     onProgress?.({
@@ -400,7 +427,7 @@ async function processPackageArchive(metadata: PackageMetadata, archive: ArrayBu
     const integrity = await verifyPackageArchive(metadata, archive);
     diagnostic?.record("verified", { ...integrity });
     if (!integrity.valid) {
-        throw new Error(`Package archive verification failed: ${integrity.reason}`);
+        throw new PackageReleaseError(`Package archive verification failed: ${integrity.reason}`);
     }
 
     onProgress?.({
@@ -410,7 +437,15 @@ async function processPackageArchive(metadata: PackageMetadata, archive: ArrayBu
     });
 
     diagnostic?.step("extract-archive");
-    const files = extractPackageArchive(archive);
+    let files: Map<string, Uint8Array>;
+    try {
+        files = extractPackageArchive(archive);
+    } catch (error) {
+        // fflate reports malformed ZIP data with a numeric error code.
+        if (!(error instanceof Error) || (typeof (error as { code?: number }).code !== "number" &&
+            !error.message.startsWith("Package archive "))) throw error;
+        throw new PackageReleaseError(error.message, { cause: error });
+    }
     diagnostic?.record("extracted", { files: files.size });
     onProgress?.({
         stage: "extract",

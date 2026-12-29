@@ -1,3 +1,4 @@
+import { PackageReleaseError } from "./verification";
 import { parsePackageLocales } from "../../shared/packages/locales.js";
 import { COMMAND_RE, PROTOCOL_RE, VERSION_RE, PACKAGE_TYPES, PACKAGE_NAME_RE } from "../../shared/packages/constants";
 import type { AppType, PackageManifest, PackageMetadata } from "./types";
@@ -11,16 +12,16 @@ function isObject(value: unknown): value is Record<string, unknown> {
 function validateStringList(value: unknown, field: string, pattern: RegExp): void {
     if (value === undefined) return;
     if (!Array.isArray(value)) {
-        throw new Error(`Package manifest ${field} must be an array`);
+        throw new PackageReleaseError(`Package manifest ${field} must be an array`);
     }
 
     const seen = new Set<string>();
     for (const item of value) {
         if (typeof item !== "string" || !pattern.test(item)) {
-            throw new Error(`Package manifest contains an invalid ${field} entry: ${String(item)}`);
+            throw new PackageReleaseError(`Package manifest contains an invalid ${field} entry: ${String(item)}`);
         }
         if (seen.has(item)) {
-            throw new Error(`Package manifest contains a duplicate ${field} entry: ${item}`);
+            throw new PackageReleaseError(`Package manifest contains a duplicate ${field} entry: ${item}`);
         }
 
         seen.add(item);
@@ -36,11 +37,11 @@ function stringListsEqual(a: string[] | undefined, b: string[] | undefined): boo
 
 export function normalizePackagePath(value: string, field: string): string {
     if (!value) {
-        throw new Error(`Package manifest ${field} must be a non-empty string`);
+        throw new PackageReleaseError(`Package manifest ${field} must be a non-empty string`);
     }
 
     if (value.includes("\\") || value.includes("\0")) {
-        throw new Error(`Package manifest ${field} contains an invalid path`);
+        throw new PackageReleaseError(`Package manifest ${field} contains an invalid path`);
     }
 
     let normalized = value;
@@ -49,12 +50,12 @@ export function normalizePackagePath(value: string, field: string): string {
     }
 
     if (!normalized || normalized.startsWith("/") || /^[A-Za-z]:/.test(normalized)) {
-        throw new Error(`Package manifest ${field} must be a relative path`);
+        throw new PackageReleaseError(`Package manifest ${field} must be a relative path`);
     }
 
     const parts = normalized.split("/");
     if (parts.some(part => !part || part === "." || part === "..")) {
-        throw new Error(`Package manifest ${field} contains an unsafe path`);
+        throw new PackageReleaseError(`Package manifest ${field} contains an unsafe path`);
     }
 
     return parts.join("/");
@@ -62,39 +63,39 @@ export function normalizePackagePath(value: string, field: string): string {
 
 function validateManifest(value: unknown): asserts value is PackageManifest {
     if (!isObject(value)) {
-        throw new Error("Package manifest must be an object");
+        throw new PackageReleaseError("Package manifest must be an object");
     }
 
     if (value.schemaVersion !== 1) {
-        throw new Error(`Unsupported package manifest schema version: ${String(value.schemaVersion)}`);
+        throw new PackageReleaseError(`Unsupported package manifest schema version: ${String(value.schemaVersion)}`);
     }
 
     if (typeof value.name !== "string" || !PACKAGE_NAME_RE.test(value.name)) {
-        throw new Error("Package manifest contains an invalid name");
+        throw new PackageReleaseError("Package manifest contains an invalid name");
     }
 
     if (typeof value.displayName !== "string" || !value.displayName.trim()) {
-        throw new Error("Package manifest contains an invalid displayName");
+        throw new PackageReleaseError("Package manifest contains an invalid displayName");
     }
 
     if (typeof value.version !== "string" || !VERSION_RE.test(value.version)) {
-        throw new Error("Package manifest contains an invalid version");
+        throw new PackageReleaseError("Package manifest contains an invalid version");
     }
 
     if (typeof value.description !== "string") {
-        throw new Error("Package manifest description must be a string");
+        throw new PackageReleaseError("Package manifest description must be a string");
     }
 
     if (typeof value.author !== "string" || !value.author.trim()) {
-        throw new Error("Package manifest contains an invalid author");
+        throw new PackageReleaseError("Package manifest contains an invalid author");
     }
 
     if (typeof value.type !== "string" || !PACKAGE_TYPES.has(value.type as AppType)) {
-        throw new Error(`Unsupported package type: ${String(value.type)}`);
+        throw new PackageReleaseError(`Unsupported package type: ${String(value.type)}`);
     }
 
     if (typeof value.entry !== "string" || typeof value.icon !== "string") {
-        throw new Error("Package manifest contains invalid entry or icon paths");
+        throw new PackageReleaseError("Package manifest contains invalid entry or icon paths");
     }
 
     normalizePackagePath(value.entry, "entry");
@@ -106,19 +107,19 @@ function validateManifest(value: unknown): asserts value is PackageManifest {
 function validateMetadataMatch(manifest: PackageManifest, metadata: PackageMetadata): void {
     for (const field of METADATA_FIELDS) {
         if (manifest[field] !== metadata[field]) {
-            throw new Error(`Package metadata does not match manifest field: ${field}`);
+            throw new PackageReleaseError(`Package metadata does not match manifest field: ${field}`);
         }
     }
 
     if (!stringListsEqual(manifest.commands, metadata.commands)) {
-        throw new Error("Package metadata does not match manifest field: commands");
+        throw new PackageReleaseError("Package metadata does not match manifest field: commands");
     }
 
     if (!stringListsEqual(manifest.protocols, metadata.protocols)) {
-        throw new Error("Package metadata does not match manifest field: protocols");
+        throw new PackageReleaseError("Package metadata does not match manifest field: protocols");
     }
     if (JSON.stringify(parsePackageLocales(manifest.locales)) !== JSON.stringify(parsePackageLocales(metadata.locales))) {
-        throw new Error("Package metadata does not match manifest field: locales");
+        throw new PackageReleaseError("Package metadata does not match manifest field: locales");
     }
 }
 
@@ -128,13 +129,13 @@ export function parsePackageManifest(text: string, metadata: PackageMetadata): P
     try {
         manifest = JSON.parse(text);
     } catch {
-        throw new Error("Package manifest.json contains invalid JSON");
+        throw new PackageReleaseError("Package manifest.json contains invalid JSON");
     }
     validateManifest(manifest);
     validateMetadataMatch(manifest, metadata);
     for (const field of ["entry", "icon"] as const) {
         if (!Object.hasOwn(metadata.content.files, normalizePackagePath(manifest[field], field))) {
-            throw new Error(`Package ${field} does not exist: ${manifest[field]}`);
+            throw new PackageReleaseError(`Package ${field} does not exist: ${manifest[field]}`);
         }
     }
     return manifest;

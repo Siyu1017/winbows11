@@ -6,6 +6,9 @@ import type { AppType, PackageMetadata, PackageSignatureResult, PackageTrustRole
 import { pemToSpki, verifyEd25519, type Ed25519VerificationTrace } from "../../shared/crypto/ed25519";
 import { sha256 } from "@noble/hashes/sha2.js";
 
+/** An individual release failed validation. Callers must still reject the release. */
+export class PackageReleaseError extends Error {}
+
 export interface PackagePolicy {
     type: PackageType;
     system: boolean;
@@ -18,16 +21,16 @@ function isObject(value: unknown): value is Record<string, unknown> {
 function validateStringList(value: unknown, field: string, pattern: RegExp): void {
     if (value === undefined) return;
     if (!Array.isArray(value)) {
-        throw new Error(`Package metadata ${field} must be an array`);
+        throw new PackageReleaseError(`Package metadata ${field} must be an array`);
     }
 
     const seen = new Set<string>();
     for (const item of value) {
         if (typeof item !== "string" || !pattern.test(item)) {
-            throw new Error(`Package metadata contains an invalid ${field} entry`);
+            throw new PackageReleaseError(`Package metadata contains an invalid ${field} entry`);
         }
         if (seen.has(item)) {
-            throw new Error(`Package metadata contains a duplicate ${field} entry: ${item}`);
+            throw new PackageReleaseError(`Package metadata contains a duplicate ${field} entry: ${item}`);
         }
 
         seen.add(item);
@@ -36,107 +39,107 @@ function validateStringList(value: unknown, field: string, pattern: RegExp): voi
 
 function validateContentPath(name: string): void {
     if (!name || name.includes("\\") || name.includes("\0") || name.startsWith("/") || /^[A-Za-z]:/.test(name)) {
-        throw new Error(`Package content contains an invalid path: ${name}`);
+        throw new PackageReleaseError(`Package content contains an invalid path: ${name}`);
     }
 
     const parts = name.split("/");
     if (parts.some(part => !part || part === "." || part === "..")) {
-        throw new Error(`Package content contains an unsafe path: ${name}`);
+        throw new PackageReleaseError(`Package content contains an unsafe path: ${name}`);
     }
 }
 
 export function parsePackageMetadata(value: unknown): PackageMetadata {
     if (!isObject(value)) {
-        throw new Error("Package metadata must be an object");
+        throw new PackageReleaseError("Package metadata must be an object");
     }
 
     if (value.signature !== undefined) {
-        if (!isObject(value.signature)) throw new Error("Package signature metadata must be an object");
+        if (!isObject(value.signature)) throw new PackageReleaseError("Package signature metadata must be an object");
         assertPackageSigningPayloadVersion(value.signature);
-        if (value.signature.algorithm !== "Ed25519") throw new Error("Package signature metadata has a missing or unsupported algorithm");
-        if (typeof value.signature.keyId !== "string") throw new Error("Package signature metadata has a missing or invalid key ID");
-        if (typeof value.signature.value !== "string") throw new Error("Package signature metadata has a missing or invalid value");
+        if (value.signature.algorithm !== "Ed25519") throw new PackageReleaseError("Package signature metadata has a missing or unsupported algorithm");
+        if (typeof value.signature.keyId !== "string") throw new PackageReleaseError("Package signature metadata has a missing or invalid key ID");
+        if (typeof value.signature.value !== "string") throw new PackageReleaseError("Package signature metadata has a missing or invalid value");
     }
 
     if (value.schemaVersion !== 1) {
-        throw new Error("Unsupported package metadata schema version");
+        throw new PackageReleaseError("Unsupported package metadata schema version");
     }
 
     if (typeof value.name !== "string" || !PACKAGE_NAME_RE.test(value.name)) {
-        throw new Error("Package metadata contains an invalid name");
+        throw new PackageReleaseError("Package metadata contains an invalid name");
     }
 
     if (typeof value.displayName !== "string" || !value.displayName.trim()) {
-        throw new Error("Package metadata contains an invalid displayName");
+        throw new PackageReleaseError("Package metadata contains an invalid displayName");
     }
 
     if (typeof value.version !== "string" || !VERSION_RE.test(value.version)) {
-        throw new Error("Package metadata contains an invalid version");
+        throw new PackageReleaseError("Package metadata contains an invalid version");
     }
 
     if (typeof value.description !== "string") {
-        throw new Error("Package metadata description must be a string");
+        throw new PackageReleaseError("Package metadata description must be a string");
     }
 
     if (typeof value.author !== "string" || !value.author.trim()) {
-        throw new Error("Package metadata contains an invalid author");
+        throw new PackageReleaseError("Package metadata contains an invalid author");
     }
 
     if (typeof value.type !== "string" || !PACKAGE_TYPES.has(value.type as AppType)) {
-        throw new Error("Unsupported package type in metadata");
+        throw new PackageReleaseError("Unsupported package type in metadata");
     }
 
     if (typeof value.entry !== "string" || typeof value.icon !== "string") {
-        throw new Error("Package metadata contains invalid entry or icon paths");
+        throw new PackageReleaseError("Package metadata contains invalid entry or icon paths");
     }
 
     validateStringList(value.commands, "commands", COMMAND_RE);
     validateStringList(value.protocols, "protocols", PROTOCOL_RE);
 
     if (!isObject(value.archive)) {
-        throw new Error("Package archive metadata is required");
+        throw new PackageReleaseError("Package archive metadata is required");
     }
 
     if (typeof value.archive.file !== "string" || !value.archive.file) {
-        throw new Error("Package archive file is missing");
+        throw new PackageReleaseError("Package archive file is missing");
     }
 
     if (!Number.isSafeInteger(value.archive.size) || (value.archive.size as number) < 0) {
-        throw new Error("Package archive size is invalid");
+        throw new PackageReleaseError("Package archive size is invalid");
     }
 
     if (typeof value.archive.sha256 !== "string" || !SHA256_RE.test(value.archive.sha256)) {
-        throw new Error("Package archive SHA-256 is invalid");
+        throw new PackageReleaseError("Package archive SHA-256 is invalid");
     }
 
     if (!isObject(value.content) || !isObject(value.content.files)) {
-        throw new Error("Package content metadata is required");
+        throw new PackageReleaseError("Package content metadata is required");
     }
 
     const contentFiles = Object.entries(value.content.files);
     if (contentFiles.length === 0) {
-        throw new Error("Package content files cannot be empty");
+        throw new PackageReleaseError("Package content files cannot be empty");
     }
 
     for (const [name, file] of contentFiles) {
         validateContentPath(name);
 
         if (!isObject(file)) {
-            throw new Error(`Package content metadata is invalid: ${name}`);
+            throw new PackageReleaseError(`Package content metadata is invalid: ${name}`);
         }
 
         if (!Number.isSafeInteger(file.size) || (file.size as number) < 0) {
-            throw new Error(`Package content size is invalid: ${name}`);
+            throw new PackageReleaseError(`Package content size is invalid: ${name}`);
         }
 
         if (typeof file.sha256 !== "string" || !SHA256_RE.test(file.sha256)) {
-            throw new Error(`Package content SHA-256 is invalid: ${name}`);
+            throw new PackageReleaseError(`Package content SHA-256 is invalid: ${name}`);
         }
     }
 
     for (const file of Object.values(parsePackageLocales(value.locales) ?? {})) {
         if (!Object.hasOwn(value.content.files, file)) {
-            throw new Error(`Locale resource is missing from package content metadata: ${file}`);
+            throw new PackageReleaseError(`Locale resource is missing from package content metadata: ${file}`);
         }
     }
 
@@ -231,11 +234,11 @@ export function evaluatePackagePolicy(metadata: PackageMetadata, signature: Pack
     const systemSignature = signature.valid && signature.trusted && signature.role === "system";
 
     if (systemNamespace && !systemSignature) {
-        throw new Error(`System package requires a trusted system signature: ${metadata.name}`);
+        throw new PackageReleaseError(`System package requires a trusted system signature: ${metadata.name}`);
     }
 
     if (systemSignature && !systemNamespace) {
-        throw new Error(`System-signed package must use the ${SYSTEM_PACKAGE_PREFIX} namespace: ${metadata.name}`);
+        throw new PackageReleaseError(`System-signed package must use the ${SYSTEM_PACKAGE_PREFIX} namespace: ${metadata.name}`);
     }
     return {
         type: systemNamespace ? "system" : "application",

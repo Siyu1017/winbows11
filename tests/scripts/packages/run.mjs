@@ -217,7 +217,10 @@ try {
                 return item.name === edge.name ? edge : catalogRedirect && item.name === release.name
                     ? { ...item, url: '../meta/command.json?channel=stable', archiveUrl: '../archive/command?channel=stable' } : item;
             });
-            res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(fixtureCatalog(entries)));
+            const catalog = fixtureCatalog(entries);
+            res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(
+                migrationScenario === 'catalog-signature' ? { ...catalog, signature: 'AAAA' } : catalog
+            ));
         } else if (req.url === '/packages/packages.json' || req.url === '/delivery/catalog/store.json') {
             if (catalogRedirect && req.url === '/packages/packages.json') return res.writeHead(302, { Location: '/delivery/catalog/store.json' }).end();
             const entries = applicationIndex.packages.map(item => {
@@ -249,6 +252,7 @@ try {
             if (file === 'package.json') {
                 if (fault === 'network') return res.writeHead(503).end();
                 let metadata = fixture.metadata;
+                if (fault === 'legacy-signature') metadata = { ...metadata, signature: { ...metadata.signature, payloadVersion: 1 } };
                 if (fault === 'signature') {
                     metadata = structuredClone(metadata);
                     const signature = Buffer.from(metadata.signature.value, 'base64');
@@ -386,19 +390,46 @@ try {
     const oldReceipts = [legacy[1], legacyEdge];
     const original = await evaluate(`prepareMigrationFixture(${JSON.stringify(fixtureStore)}, ${JSON.stringify(publishedIndex.packages)}, ${JSON.stringify(oldReceipts)}, ${JSON.stringify(applicationRelease)})`);
     assert.deepEqual(original.pending, [release.name, missingRelease.name]);
-    for (const [scenario, message] of [['network', /503/], ['interruption', /size mismatch/], ['signature', /signature verification failed/], ['hash', /archive verification failed/], ['extraction', /zip|archive|invalid/i]]) {
+    for (const [scenario, message] of [
+        ['network', /503/], ['archive-http', /503/], ['interruption', /size mismatch/],
+        ['signature', /signature verification failed/], ['legacy-signature', /payload version/i],
+        ['hash', /archive verification failed/], ['extraction', /zip|archive|invalid/i]
+    ]) {
+        const store = `migration_isolation_${scenario}`;
+        const before = await evaluate(`prepareMigrationFixture(${JSON.stringify(store)}, ${JSON.stringify([release, missingRelease])}, ${JSON.stringify(oldReceipts)}, ${JSON.stringify(applicationRelease)})`);
         migrationScenario = scenario;
-        const result = await evaluate(`runMigrationFixture(${JSON.stringify(fixtureStore)})`);
+        const result = await evaluate(`runMigrationFixture(${JSON.stringify(store)})`);
         assert.match(result.error, message, scenario);
-        assert.deepEqual(result.snapshot.installed, original.installed, scenario);
-        assert.deepEqual(result.snapshot.protectedFiles, original.protectedFiles, scenario);
+        assert.equal(result.deferred, true, scenario);
+        assert.equal(JSON.parse(result.snapshot.installed[release.name].receipt).package.signature.payloadVersion, 2);
+        assert.deepEqual(result.snapshot.installed[missingRelease.name], before.installed[missingRelease.name], scenario);
+        assert.deepEqual(result.snapshot.protectedFiles, before.protectedFiles, scenario);
         assert.equal(result.snapshot.resumed, true);
-        console.log(`Migration ${scenario} failure preserved every original package and user file`);
+        migrationScenario = '';
     }
+    console.log('Optional metadata, archive, signature, hash and extraction failures isolated from required migration');
+    migrationScenario = 'catalog-signature';
+    const badCatalog = await evaluate(`runMigrationFixture(${JSON.stringify(fixtureStore)})`);
+    assert.match(badCatalog.error, /catalog signature verification failed/);
+    assert.equal(badCatalog.deferred, false);
     migrationScenario = '';
+    policyFault = { name: release.name, kind: 'network' };
+    const requiredFailure = await evaluate(`runMigrationFixture(${JSON.stringify(fixtureStore)})`);
+    assert.match(requiredFailure.error, /503/);
+    assert.equal(requiredFailure.deferred, false);
+    policyFault = null;
+    const journalFailure = await evaluate(`runMigrationFixture(${JSON.stringify(fixtureStore)}, 'journal')`);
+    assert.match(journalFailure.error, /Simulated journal failure/);
+    assert.equal(journalFailure.deferred, false);
+    assert.deepEqual(journalFailure.snapshot.installed, original.installed);
     const interrupted = await evaluate(`runMigrationFixture(${JSON.stringify(fixtureStore)}, 'install')`);
     assert.match(interrupted.error, /Simulated interrupted install/);
     assert.equal(interrupted.fired, true);
+    assert.equal(interrupted.deferred, false);
+    const unsafe = await evaluate(`runMigrationFixture(${JSON.stringify(fixtureStore)}, 'retry-network')`);
+    assert.equal(unsafe.deferred, false);
+    assert.match(unsafe.error, /cannot safely be deferred/);
+    assert.deepEqual(unsafe.snapshot.installed, interrupted.snapshot.installed);
     assert.equal(JSON.parse(interrupted.snapshot.installed[release.name].receipt).package.signature.payloadVersion, 2);
     assert.deepEqual(interrupted.snapshot.protectedFiles, original.protectedFiles);
     const receiptFailure = await evaluate(`runMigrationFixture(${JSON.stringify(fixtureStore)}, 'receipt')`);
@@ -464,12 +495,12 @@ try {
 
     migrationScenario = 'network';
     assert.equal(await clickMigrationButton('Continue'), true);
-    await waitFor('package failure state', () => evaluate('!!document.querySelector(".migrate-task-item.rejected")'));
+    await waitFor('package failure state', () => evaluate('!!document.querySelector(".migrate-buttons")'));
     const errorText = await evaluate('document.querySelector(".migrate-task-item.rejected").textContent');
     assert.match(errorText, /503/);
     assert.equal(await evaluate('[...document.querySelectorAll("button")].some(button => button.textContent === "Migrate optional packages later")'), true);
     assert.equal(await evaluate('document.querySelectorAll(".migrate-progress-bar").length'), 2);
-    assert.match(await evaluate('document.querySelector(".migrate-task-item:not(.rejected)").textContent'), /Verifying signature|Checking official package catalog|Replacement verified and staged/);
+    assert.match(await evaluate('document.querySelector(".migrate-task-item:not(.rejected)").textContent'), /Completed/);
     await captureMigrationUI('package-failure');
     await evaluate(`(() => {
         const originalClick = HTMLAnchorElement.prototype.click;
@@ -501,7 +532,7 @@ try {
     await waitFor('temporary storage warning', () => evaluate('document.body.innerText.includes("temporary storage")'));
     migrationScenario = 'network';
     assert.equal(await clickMigrationButton('Continue'), true);
-    await waitFor('temporary migration failure', () => evaluate('!!document.querySelector(".migrate-task-item.rejected")'));
+    await waitFor('temporary migration failure', () => evaluate('!!document.querySelector(".migrate-buttons")'));
     const temporaryPage = await evaluate('performance.timeOrigin');
     migrationScenario = '';
     assert.equal(await clickMigrationButton('Retry'), true);
@@ -525,12 +556,21 @@ try {
     console.log('Optional legacy package deferral and subsequent verified migration passed');
 
     const mixedStore = 'migration_required_and_optional';
-    const mixedOriginal = await evaluate(`prepareMigrationFixture(${JSON.stringify(mixedStore)}, ${JSON.stringify([release, missingRelease])}, ${JSON.stringify(oldReceipts)}, null)`);
+    const info = publishedIndex.packages.find(pkg => pkg.name === 'Microhard.Winbows.Info');
+    const extra = ['Run', 'Test'].map(name => ({ ...legacyEdge, name: 'Microhard.Winbows.' + name }));
+    const mixedOriginal = await evaluate(`prepareMigrationFixture(${JSON.stringify(mixedStore)}, ${JSON.stringify([release, missingRelease, info])}, ${JSON.stringify([...oldReceipts, { ...legacyEdge, name: info.name }, ...extra])}, null)`);
     migrationScenario = 'network';
     await evaluate(`startMigrationUIFixture(${JSON.stringify(mixedStore)}); true`);
     await waitFor('mixed migration prompt', () => dialogStyle('Package migration required'));
     assert.equal(await clickMigrationButton('Continue'), true);
     await waitFor('mixed optional deferral', () => evaluate('[...document.querySelectorAll("button")].some(button => button.textContent === "Migrate optional packages later")'));
+    const rejected = await evaluate('[...document.querySelectorAll(".migrate-task-item.rejected")].map(row => row.textContent)');
+    assert.equal(rejected.length, 3);
+    assert.match(rejected[0], /Edge.*503/);
+    assert.match(rejected[1], /Run.*No official v2 release/);
+    assert.match(rejected[2], /Test.*No official v2 release/);
+    assert.equal(await evaluate('document.querySelectorAll(".migrate-task-item.fulfilled").length'), 2);
+    await captureMigrationUI('package-partial');
     assert.equal(await clickMigrationButton('Migrate optional packages later'), true);
     assert.equal(await waitFor('required package migration before deferral', () => evaluate('window.migrationUIResult')), 'complete');
     assert.deepEqual(await evaluate(`finalizeMigrationFixture(${JSON.stringify(mixedStore)}, false)`), { batch: true, active: true, finalized: false, pending: true });
@@ -539,7 +579,11 @@ try {
     assert.equal(JSON.parse(stillPending.snapshot.installed[release.name].receipt).package.signature.payloadVersion, 2);
     assert.deepEqual(stillPending.snapshot.installed[missingRelease.name], mixedOriginal.installed[missingRelease.name]);
     migrationScenario = '';
-    assert.equal((await evaluate(`runMigrationFixture(${JSON.stringify(mixedStore)})`)).error, null);
+    const retried = await evaluate(`runMigrationFixture(${JSON.stringify(mixedStore)})`);
+    assert.equal(retried.deferred, true);
+    assert.equal(JSON.parse(retried.snapshot.installed[missingRelease.name].receipt).package.signature.payloadVersion, 2);
+    assert.equal(JSON.parse(retried.snapshot.installed[info.name].receipt).package.signature.payloadVersion, 2);
+    assert.ok(!retried.progress.some(event => event.phase === 'install' && [release.name, info.name].includes(event.packageName)));
     console.log('Mixed migration completed required packages, deferred the failed optional package and retained recovery data until retry');
 
     const valid = signedCatalog(publishedIndex.packages, ++catalogSequence);

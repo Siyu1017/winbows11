@@ -136,6 +136,7 @@
     "migration.packageSigning.keepOpen": "遷移完成前請保持此頁面開啟。Winbows 一次僅支援一個瀏覽器分頁。",
     "migration.packageSigning.temporaryStorage": "本次工作階段使用暫存空間，關閉或重新整理頁面將遺失工作階段資料與遷移進度。",
     "migration.packageSigning.error": "無法遷移 {{name}}",
+    "migration.packageSigning.missingRelease": "目前沒有官方 v2 版本。",
     "migration.packageSigning.defer": "稍後遷移選用套件",
     "migration.packageSigning.check": "檢查已安裝套件",
     "migration.packageSigning.catalog": "檢查官方套件目錄",
