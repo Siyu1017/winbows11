@@ -931,7 +931,7 @@ body {
     border-radius: .5rem;
 }
 
-.start-menu-footer-power-button > .system-icon {
+.start-menu-footer-power-button>.system-icon {
     transition: transform .1s ease-in-out;
 }
 
@@ -1077,7 +1077,7 @@ body {
     transform: scale(.9);
 }
 
-.start-menu-footer-power-button:active > .system-icon {
+.start-menu-footer-power-button:active>.system-icon {
     transform: scale(.9);
 }
 
@@ -1234,6 +1234,7 @@ body {
     display: block;
     position: absolute;
     pointer-events: none;
+    z-index: 67;
 }
 
 [data-maximized="true"] .browser-window-resizers {
@@ -1241,7 +1242,7 @@ body {
 }
 
 .browser-window-resizers * {
-    --size: 6px;
+    --size: 8px;
     pointer-events: auto;
     width: var(--size);
     height: var(--size);
@@ -2526,4 +2527,10 @@ body {
     color: rgb(0, 103, 192);
     border: 1px solid rgb(0, 103, 192);
     background: rgb(255, 255, 255);
+}
+
+@media (pointer: coarse) {
+    .browser-window-resizers * {
+        --size: 16px;
+    }
 }

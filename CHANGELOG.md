@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+### Improved
+
+- Increased window resize hit areas for easier resizing, especially on touch devices
+
 ### Fixed
 
 - Fixed an issue where the Settings sidebar could not scroll in Safari
