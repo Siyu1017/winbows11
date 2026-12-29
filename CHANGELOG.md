@@ -4,21 +4,23 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+## v1.2.0-beta.5 (2026-12-29)
+
 ### Added
 
-- Added a File Explorer command bar that moves actions into More when space is limited. Users can create folders and text files, rename items inline, and cut, copy, paste, or delete selections
-- Added a shared file clipboard across File Explorer tabs and windows, with transfer progress and conflict choices for copies and moves
-- Added per-tab sorting, file type filters, four views, and a resizable Details pane in File Explorer
-- File Explorer can now replace files when moving them and recursively merge non-empty folders when copying or moving. Merges keep destination-only items and continue past conflicts between files and folders
+- Added a File Explorer command bar that moves actions into More when space is limited. Users can create folders and text files, rename items inline, and cut, copy, paste, or delete selections ([#18](https://github.com/Siyu1017/winbows11/issues/18))
+- Added a shared file clipboard across File Explorer tabs and windows, with transfer progress and conflict choices for copies and moves ([#18](https://github.com/Siyu1017/winbows11/issues/18))
+- Added per-tab sorting, file type filters, four views, and a resizable Details pane in File Explorer ([#18](https://github.com/Siyu1017/winbows11/issues/18))
+- File Explorer can now replace files when moving them and recursively merge non-empty folders when copying or moving. Merges keep destination-only items and continue past conflicts between files and folders ([#18](https://github.com/Siyu1017/winbows11/issues/18))
 
 ### Improved
 
-- Unified selection in File Explorer and File Picker, including single-click selection, double-click opening, and multi-selection when allowed. File sizes now use localized byte units and adaptive precision
-- File Explorer now refreshes the active folder when files change, preserves valid selections and scroll position, and waits for inline renaming to finish
+- Unified selection in File Explorer and File Picker, including single-click selection, double-click opening, and multi-selection when allowed. File sizes now use localized byte units and adaptive precision ([#18](https://github.com/Siyu1017/winbows11/issues/18))
+- File Explorer now refreshes the active folder when files change, preserves valid selections and scroll position, and waits for inline renaming to finish ([#18](https://github.com/Siyu1017/winbows11/issues/18))
 - Sped up This PC by calculating volume usage from file metadata without loading file contents from IndexedDB. Each reachable file counts once, even with multiple hard links
 - Reduced style calculation during window startup by applying the shared system icon atlas directly as a CSS mask
 - Renaming or moving items on the same volume now updates directory entries in one transaction, preserving inodes without copying file contents. Inline rename and moves without replacement reject conflicting names at the time of the operation
-- Updated the File Explorer conflict dialog to show the source, destination, and conflicting item, with separate actions for files and folders
+- Updated the File Explorer conflict dialog to show the source, destination, and conflicting item, with separate actions for files and folders ([#18](https://github.com/Siyu1017/winbows11/issues/18))
 
 ### Fixed
 
