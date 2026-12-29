@@ -121,6 +121,12 @@ All notable changes to this project will be documented in this file.
 
 - Standardized the lock screen clock on a 12-hour `h:mm` format across display languages
 
+## v1.1.3 (2026-12-29)
+
+### Improved
+
+- Added browser and environment information to kernel error reports to help diagnose browser-specific issues
+
 ## v1.1.2 (2026-12-22)
 
 ### Fixed

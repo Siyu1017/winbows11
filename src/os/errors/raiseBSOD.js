@@ -29,7 +29,16 @@ export default async function raiseBSOD(error, context = {}) {
             origin.operationContext?.operationId ? `Operation ID: ${origin.operationContext.operationId}` : '',
             `\nError Message: ${errorMessage}`
         ].filter(Boolean).join('\n');
-        const reportBody = `${message}\n\nStacktrace:\n${stacktrace}`.slice(0, 8000);
+        const browserInformation = [
+            'Browser Information:',
+            `User Agent: ${navigator.userAgent}`,
+            `Platform: ${navigator.platform}`,
+            `Vendor: ${navigator.vendor}`,
+            `Origin: ${location.origin}`,
+            `Secure Context: ${window.isSecureContext}`
+        ].join('\n');
+
+        const reportBody = `${message}\n\n${browserInformation}\n\nStacktrace:\n${stacktrace}`.slice(0, 8000);
         const reportURL = `https://github.com/Siyu1017/winbows11/issues/new?${new URLSearchParams({ title: 'Kernel Error', body: reportBody })}`;
 
         const bsodEl = document.createElement('div');
