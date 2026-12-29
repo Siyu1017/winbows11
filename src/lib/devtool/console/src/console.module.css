@@ -1,0 +1,40 @@
+.console {
+    position: relative;
+    overflow-y: auto;
+    overflow-anchor: none;
+    height: 100%;
+    cursor: default;
+    font-family: Consolas, monospace;
+    font-size: 12px;
+    -webkit-overflow-scrolling: touch;
+    background: rgb(30, 30, 30);
+    color: #efefef;
+    color-scheme: dark;
+    --padding: .5rem;
+}
+
+.console *::selection {
+    background: rgb(184, 198, 255);
+    color: #000;
+}
+
+.console,
+.console * {
+    box-sizing: border-box;
+}
+
+.console a {
+    color: rgb(184, 198, 255);
+}
+
+.logsArea {
+    position: relative;
+    padding: var(--padding) 0;
+}
+
+.logsContainer {
+    padding: 0 var(--padding);
+    overflow-x: hidden;
+    position: absolute;
+    width: 100%;
+}

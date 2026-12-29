@@ -6,7 +6,7 @@ let mainWindow;
 
 app.on('ready', () => {
     mainWindow = new BrowserWindow({
-        title: 'Photos'
+        title: Localization.t('app.title')
     });
     mainWindow.load('./window.js');
 

@@ -1,14 +1,10 @@
 import fs from "node:fs/promises";
-import path from "node:path";
 import process from "node:process";
-import { fileURLToPath } from "node:url";
 import { verifyPackage } from "./package-signing.js";
 import { assertPackageSigningPayloadVersion } from "../../src/shared/packages/signing-payload.js";
 import { PACKAGE_NAME_RE, isSystemPackage } from "../../src/shared/packages/constants.js";
-
-const scriptDir = path.dirname(fileURLToPath(import.meta.url));
-const projectRoot = path.resolve(scriptDir, "../..");
-const publicKeyPath = path.join(projectRoot, "keys", "winbows-system-public.pem");
+import { SYSTEM_PACKAGE_KEY_ID } from "../../src/shared/packages/system-key.js";
+import { readPublicKeys } from "./signing-keys.js";
 
 async function main() {
     const packageJsonPath = process.argv[2];
@@ -28,8 +24,8 @@ async function main() {
 
     assertPackageSigningPayloadVersion(metadata.signature);
 
-    const publicKey = await fs.readFile(publicKeyPath, "utf8");
-    const valid = verifyPackage(metadata, publicKey);
+    const { packagePublicKey } = readPublicKeys();
+    const valid = isSystemPackage(metadata.name) && metadata.signature.keyId === SYSTEM_PACKAGE_KEY_ID && verifyPackage(metadata, packagePublicKey);
 
     console.log(valid ? "Signature valid" : "Signature invalid");
 

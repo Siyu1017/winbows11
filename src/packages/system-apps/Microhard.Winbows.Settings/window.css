@@ -101,7 +101,11 @@
     background: rgb(255 255 255 / 5%);
 }
 
-.app-sidebar {}
+.app-sidebar {
+    height: 100%;
+    overflow-y: hidden;
+    min-width: 18rem;
+}
 
 .app-page {
     width: -webkit-fill-available;
@@ -182,6 +186,7 @@
     -webkit-user-drag: none;
     border-radius: .5rem;
     transition: all .1s ease-in-out;
+    overflow: hidden;
 }
 
 .home-network:hover,
@@ -198,10 +203,15 @@
     background-size: cover;
 }
 
-.home-update-info {}
+.home-update-info {
+    overflow: hidden;
+}
 
 .home-update-title {
     font-size: 1rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 [data-theme="dark"] .home-network:hover,

@@ -3,18 +3,18 @@ const { SettingItem } = await requireAsync('../components/setting.item.js');
 var settingItems = [
     {
         icon: 'device-laptop-no-pic',
-        title: 'Display',
-        description: 'Monitor, brightness, night light, display profile',
+        title: 'system.display',
+        description: 'system.displayDescription',
         href: '/system/display'
     }, {
         icon: 'volume3',
-        title: 'Sound',
-        description: 'Volume levels, output, input, sound devices',
+        title: 'system.sound',
+        description: 'system.soundDescription',
         href: '/system/sound'
     }, {
         icon: 'ringer',
-        title: 'Notifications',
-        description: 'Alerts from apps and system, do not disturb',
+        title: 'system.notifications',
+        description: 'system.notificationsDescription',
         href: '/system/notifications'
     } /*, {
         icon: 'ic_fluent_keyboard_20_regular',

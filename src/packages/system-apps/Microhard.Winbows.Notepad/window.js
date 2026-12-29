@@ -249,7 +249,7 @@ function createEditor(target) {
 }
 
 async function setupPage(tab, file) {
-    tab.changeTitle('Untitled');
+    tab.changeTitle(Localization.t('tab.untitled'));
 
     var container = tab.getContainer();
     var menubar = document.createElement('div');
@@ -276,28 +276,26 @@ async function setupPage(tab, file) {
         })
     }
 
-    editor.on('change', () => {
-        if (fileContent != editor.getValue()) {
-            tab.changeTitle('● ' + (filePath != '' ? path.basename(filePath) : 'Untitled'));
-        } else {
-            tab.changeTitle(filePath != '' ? path.basename(filePath) : 'Untitled');
-        }
-    })
+    function updateTabTitle() {
+        const label = filePath ? path.basename(filePath) : Localization.t('tab.untitled');
+        tab.changeTitle((fileContent !== editor.getValue() ? '● ' : '') + label);
+    }
+    editor.on('change', updateTabTitle);
 
     var menuItems = [{
-        text: 'File',
+        get text() { return Localization.t('menu.file'); },
         menu: [
             {
-                text: 'New File',
+                get text() { return Localization.t('menu.new'); },
                 action: () => {
                     // Clear content
                     fileContent = '';
                     filePath = '';
                     editor.setValue(fileContent);
-                    tab.changeTitle('Untitled');
+                    tab.changeTitle(Localization.t('tab.untitled'));
                 }
             }, {
-                text: 'Open File...',
+                get text() { return Localization.t('menu.open'); },
                 action: async () => {
                     const items = await Explorer.FilePicker();
                     filePath = items[0];
@@ -323,13 +321,13 @@ async function setupPage(tab, file) {
                     // })
                 }
             }, {
-                text: 'Save',
+                get text() { return Localization.t('menu.save'); },
                 action: async () => {
                     if (filePath != '') {
                         fs.writeFile(filePath, new Blob([editor.getValue()], {
                             type: 'text/plain;charset=utf-8'
                         })).then(() => {
-                            tab.changeTitle(filePath != '' ? path.basename(filePath) : 'Untitled');
+                            tab.changeTitle(filePath != '' ? path.basename(filePath) : Localization.t('tab.untitled'));
                         })
                     } else {
                         //const pipeName = '__notepad__filesaver__' + randomID(256);
@@ -350,7 +348,7 @@ async function setupPage(tab, file) {
                 }
 
             }, {
-                text: 'Save As...',
+                get text() { return Localization.t('menu.saveAs'); },
                 action: async () => {
                     //const pipeName = '__notepad__filesaver__' + randomID(256);
                     //const Pipe = IPC.listen(pipeName);
@@ -365,46 +363,46 @@ async function setupPage(tab, file) {
             }, {
                 type: 'separator'
             }, {
-                text: 'Exit',
+                get text() { return Localization.t('menu.exit'); },
                 action: () => { tab.close() }
             }
         ]
     }, {
-        text: 'Edit',
+        get text() { return Localization.t('menu.edit'); },
         menu: [
             {
-                text: 'Undo',
+                get text() { return Localization.t('menu.undo'); },
                 accelerator: 'CmdOrCtrl+Z',
                 role: 'undo'
             }, {
-                text: 'Redo',
+                get text() { return Localization.t('menu.redo'); },
                 accelerator: 'Shift+CmdOrCtrl+Z',
                 role: 'redo'
             }, {
                 type: 'separator'
             }, {
-                text: 'Cut',
+                get text() { return Localization.t('menu.cut'); },
                 accelerator: 'CmdOrCtrl+X',
                 role: 'cut'
             }, {
-                text: 'Copy',
+                get text() { return Localization.t('menu.copy'); },
                 accelerator: 'CmdOrCtrl+C',
                 role: 'copy'
             }, {
-                text: 'Paste',
+                get text() { return Localization.t('menu.paste'); },
                 accelerator: 'CmdOrCtrl+V',
                 role: 'paste'
             }, {
-                text: 'Select All',
+                get text() { return Localization.t('menu.selectAll'); },
                 accelerator: 'CmdOrCtrl+A',
                 role: 'selectall'
             }
         ]
     }, {
-        text: 'View',
+        get text() { return Localization.t('menu.view'); },
         menu: [
             {
-                text: 'Font',
+                get text() { return Localization.t('menu.font'); },
                 action: () => {
 
                 }
@@ -414,18 +412,24 @@ async function setupPage(tab, file) {
 
     var pointerdown = false;
 
+    const updateMenuLabels = [];
     menuItems.forEach(item => {
         const menu = WinUI.contextMenu(item.menu, {
             // showIcon: false
         })
         const menubarItem = document.createElement('div');
         menubarItem.className = 'menubar-item';
-        menubarItem.innerHTML = item.text;
+        menubarItem.textContent = item.text;
+        updateMenuLabels.push(() => {
+            menubarItem.textContent = item.text;
+            hide();
+        });
         menubarItem.addEventListener('click', () => {
             pointerdown = true;
             show();
         })
         function show() {
+            menu.setItems(item.menu);
             menubarItem.classList.add('active');
             const position = getPosition(menubarItem);
             menu.open(position.x, position.y + menubarItem.offsetHeight + 4, 'left-top');
@@ -446,4 +450,9 @@ async function setupPage(tab, file) {
         })
         menubarItems.appendChild(menubarItem);
     })
+    const unsubscribe = Localization.onChange(() => {
+        updateTabTitle();
+        updateMenuLabels.forEach(update => update());
+    });
+    tab.on('close', unsubscribe);
 }

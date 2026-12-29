@@ -10,8 +10,6 @@ import options from "../runtime/systemOptions.ts";
 import initializeWRT from "./wrt/wrt.ts";
 
 async function main() {
-    // TODO: i18n
-
     const logger = new Logger({
         module: 'Kernel'
     })
@@ -19,7 +17,7 @@ async function main() {
     timer.group('Kernel');
 
     logger.info('Initializing kernel...');
-    logger.debug(`System Information:\nBuild ID: ${SystemInformation.buildId}\nLocal Build ID: ${SystemInformation.localBuildId}\nWinbows Version: ${SystemInformation.version}\nMode: ${SystemInformation.mode}`);
+    logger.info(`System Information:\nBuild ID: ${SystemInformation.buildId}\nLocal Build ID: ${SystemInformation.localBuildId}\nWinbows Version: ${SystemInformation.version}\nMode: ${SystemInformation.mode}`);
 
     initializeWRT();
     const _WRT = ModuleManager.get('WRT');

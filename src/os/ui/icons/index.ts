@@ -3,7 +3,8 @@ import iconCSS from "./icons.css?raw";
 
 const sprite = new URL("./generated/system-icons.png", import.meta.url);
 const iconStyles = new CSSStyleSheet();
-iconStyles.replaceSync(`:root { --system-icon-sprite: url("${sprite.href}"); }\n${iconCSS}`);
+// Keep the inline atlas on the shared rule so each icon avoids resolving a large CSS variable.
+iconStyles.replaceSync(`.system-icon { mask-image: url("${sprite.href}"); }\n${iconCSS}`);
 
 export function adoptSystemIconStyles(root: Document | ShadowRoot) {
     root.adoptedStyleSheets = [...root.adoptedStyleSheets, iconStyles];

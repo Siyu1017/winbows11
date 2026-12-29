@@ -127,7 +127,10 @@ export class ShellInstance extends EventEmitter {
     }
 
     async #openTerminal(wrt, wrtLauncher) {
-        const { runtime: cmdWRT } = await wrtLauncher.createPackage(COMMAND_PROMPT_PACKAGE_NAME);
+        const { runtime: cmdWRT } = await wrtLauncher.createPackage(COMMAND_PROMPT_PACKAGE_NAME, {
+            user: wrt.process.user,
+            ppid: this.process.pid
+        });
         if (!this.active || !wrt.process.alive) {
             cmdWRT.kill();
             throw new Error('Unable to open a terminal for this program');

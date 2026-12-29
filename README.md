@@ -251,23 +251,47 @@ Winbows11 is still under active development. Current plans include:
 
 ## Development
 
-Install project dependencies:
+### Updating a local package
+
+With verified packages in `public/packages/` and the matching keys, keep the desktop open and run the following after editing Settings. Official maintainers can use their existing keys. For a new checkout with independent keys, follow the bootstrap steps below.
 
 ```bash
-npm install
+npm run packages:build-app -- Microhard.Winbows.Settings --local
 ```
 
-Create a development build:
+To rebuild all local packages in one batch, run `npm run packages:build-app -- --local`. Watch mode requires a single package name.
+
+In Store, select **Check for updates**, **Update** and **Open**. A reload can install the system package automatically. Local signing keeps the current catalog sequence and leaves release history and snapshots untouched. Initialize official history from a verified published baseline before local changes.
+
+### Independent development keys
+
+Use Node.js 24 in a separate development checkout. Git ignores generated HTML pages, packages, build metadata, scripts and styles. Install dependencies and generate two independent Ed25519 key pairs:
+
+Use the default private key paths in `.env`, or set `WINBOWS_SYSTEM_PRIVATE_KEY_PATH` and `WINBOWS_CATALOG_PRIVATE_KEY_PATH` in `.env.local` before generating keys. Each public PEM is written next to its private key. The default paths are shown below.
+
+```dotenv
+WINBOWS_SYSTEM_PRIVATE_KEY_PATH=keys/winbows-system-private.pem
+WINBOWS_CATALOG_PRIVATE_KEY_PATH=keys/winbows-catalog-private.pem
+```
 
 ```bash
+npm ci
+npm run keys:generate
+```
+
+To replace existing keys, type the exact phrase shown by the generator. Any other input cancels the entire operation. Official keys are protected.
+
+Copy `keys/winbows-system-public.pem` into `SYSTEM_PACKAGE_PUBLIC_KEY` in `src/shared/packages/system-key.js` and `keys/winbows-catalog-public.pem` into `SYSTEM_CATALOG_PUBLIC_KEY` in `src/shared/packages/catalog-key.js`. Keep both `OFFICIAL_*` pins intact.
+
+```bash
+npm run packages:bootstrap
 npm run build:dev
-```
-
-Start the development server:
-
-```bash
 npm run start:dev
 ```
+
+For an older checkout with official signed packages, use `npm run packages:bootstrap -- --replace-published-baseline` for the first bootstrap. Keep the keys and history under the ignored `keys/` directory.
+
+After modifying a system package, run its existing App build if needed, stop the local server, and activate a new signed snapshot with `npm run packages:bootstrap -- Microhard.Winbows.FileExplorer` (substitute the package name). Rebuild the Kernel when the signing keys or recorded catalog identity change, then restart the server. The browser verifies custom packages using the public keys embedded at build time.
 
 Watch for source changes and rebuild automatically:
 
@@ -287,9 +311,7 @@ Create a production build:
 npm run build
 ```
 
-The generated website and Winbows11 system files are output to `public/`.
-
-For an official release of both packages and the Kernel, run `npm run release`. The verified release snapshot and GitHub Release ZIP are saved under `dev/releases/ready/`. See the [local release and deploy-only guide](RELEASE.md).
+Official release commands verify both official public key pins. See the [local release guide](RELEASE.md).
 
 Scaffold an application package with GUI, CLI, or Rollup-based templates:
 
@@ -298,6 +320,8 @@ npm run packages:create-app
 ```
 
 Application sources live in `src/packages/apps/` and system application sources in `src/packages/system-apps/`. WRT TypeScript declarations are maintained in `types/wrt/`, with runnable SDK examples in `public/User/Documents/sdk-v1/examples/`.
+
+See [Localizing a WRT package](src/os/kernel/wrt/README.md#localizing-a-wrt-package) to add package translations or contribute a Winbows11 display language.
 
 ## Project Structure
 

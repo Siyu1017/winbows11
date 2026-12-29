@@ -1,6 +1,7 @@
 const { router } = await requireAsync("./_router.js");
 const { sidebar } = await requireAsync('./components/sidebar.js');
 const titles = await requireAsync('./meta.js');
+const { localize, refresh } = await requireAsync('./localize.js');
 
 var theme = System.theme.get();
 browserWindow.setTheme(theme);
@@ -83,8 +84,22 @@ function capitalizeFirstLetter(val) {
     return String(val).charAt(0).toUpperCase() + String(val).slice(1);
 }
 
+let visiblePath;
+function refreshTitle() {
+    if (!visiblePath) return;
+    const title = titles[visiblePath] ? Localization.t(titles[visiblePath]) : capitalizeFirstLetter(visiblePath.split('/').at(-1));
+    pageTitle.textContent = title;
+    browserWindow.changeTitle(Localization.t('app.pageTitle', { page: title }));
+}
+Localization.onChange(() => {
+    refresh(document.body);
+    refreshTitle();
+    const languageSelect = document.querySelector('#winbows-display-language');
+    if (languageSelect) languageSelect.value = System.language.preference ?? '';
+});
+
 router.on('change', async (e) => {
-    const path = e.path.includes('?') ? e.path.slice(e.path.indexOf('?')) : e.path;
+    const path = e.path.split('?', 1)[0];
     //const pageItem = Object.values(pageListItems).filter(item => item.path === path);
     //if (pageItem.length == 0) return;
     if (path == '/') {
@@ -104,7 +119,7 @@ router.on('change', async (e) => {
         } catch (e) {
             console.error(e);
             const el = document.createElement('div');
-            el.innerHTML = 'Not found!';
+            localize(el, 'app.notFound');
             page = el;
             /*
             if (path != '/404') {
@@ -116,14 +131,13 @@ router.on('change', async (e) => {
             }
                 */
         }
-        if (router.getCurrentRoute() != path) {
+        if (router.getCurrentRoute().split('?', 1)[0] !== path) {
             return;
         }
     }
 
-    const title = titles[path] || capitalizeFirstLetter(path.split('/').slice(-1));
-    pageTitle.innerHTML = title;
-    browserWindow.changeTitle(`${title} - Settings`);
+    visiblePath = path;
+    refreshTitle();
 
     pageContainer.replaceChildren(...[page]);
     if (navbar.contains(loadingSpinner)) {

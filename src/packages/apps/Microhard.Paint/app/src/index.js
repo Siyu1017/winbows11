@@ -75,6 +75,17 @@ document.body.innerHTML = `<div class="controls-container">
     <canvas data-el="paint" style="width: 100%;height: 100%;z-index: 1;position: fixed;top: 0;left: 0;right: 0;bottom: 0;"></canvas>
     <canvas data-el="interactive" style="width: 100%;height: 100%;z-index: 2;position: fixed;top: 0;left: 0;right: 0;bottom: 0;pointer-events: none;"></canvas>`;
 
+function updateLabels() {
+    process.title = Localization.t('app.title');
+    for (const button of document.querySelectorAll('button[data-role]')) {
+        const title = Localization.t(`tool.${button.dataset.role}`);
+        button.title = title;
+        button.setAttribute('aria-label', title);
+    }
+}
+updateLabels();
+Localization.onChange(updateLabels);
+
 function canvasClarifier(canvas, ctx, width, height) {
     const originalSize = {
         width: (width ? width : canvas.offsetWidth),

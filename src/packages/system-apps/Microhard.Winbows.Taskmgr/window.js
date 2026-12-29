@@ -21,7 +21,7 @@ style.type = 'text/css';
 style.href = URL.createObjectURL(new Blob([await fs.readFile(path.resolve('./window.css'))]));
 document.head.appendChild(style);
 
-process.title = 'Task Manager';
+process.title = Localization.t('app.title');
 
 const icons = {
     tasks: '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" class="sidebar-item-icon"><path d="M12 3v17a1 1 0 0 1-1 1H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v6a1 1 0 0 1-1 1H3"></path></svg>',
@@ -40,7 +40,6 @@ searchContainer.className = 'search-container';
 searchBox.className = 'search-box';
 searchIcon.className = 'search-icon';
 searchInput.className = 'search-input';
-searchInput.placeholder = 'Search...';
 
 browserWindow.toolbar.appendChild(searchContainer);
 searchContainer.appendChild(searchBox);
@@ -70,7 +69,6 @@ content.className = 'content';
 taskList.className = 'tasks';
 taskHeader.className = 'task-header';
 taskListNoMatched.className = 'task';
-taskListNoMatched.innerHTML = 'No matched tasks';
 taskListNoMatched.style.display = 'none';
 taskListNoMatched.style.textAlign = 'center';
 taskListNoMatched.style.pointerEvents = 'none';
@@ -120,8 +118,16 @@ Object.keys(icons).forEach(key => {
     taskHeaderInfo.className = 'task-info';
     taskHeaderPid.className = 'task-pid';
 
-    taskHeaderInfo.innerHTML = 'Name';
     taskHeaderPid.innerHTML = 'PID';
+
+    function updateLabels() {
+        process.title = Localization.t('app.title');
+        searchInput.placeholder = Localization.t('app.search');
+        taskListNoMatched.textContent = Localization.t('task.noMatch');
+        taskHeaderInfo.textContent = Localization.t('task.name');
+    }
+    updateLabels();
+    Localization.onChange(updateLabels);
 
     taskHeader.appendChild(taskHeaderInfo);
     taskHeader.appendChild(taskHeaderPid);
@@ -145,7 +151,7 @@ function createTaskItem(task) {
     const id = task.id;
     const pid = task.process.pid;
     const app = task.packageName ? System.applications.get(task.packageName) : null;
-    const title = task.title || 'App';
+    const title = task.title || Localization.t('task.unknown');
     const taskEl = document.createElement('div');
     const taskInfo = document.createElement('div');
     const taskIcon = document.createElement('div');
@@ -203,7 +209,7 @@ function createTaskItem(task) {
             {
                 icon: "clear",
                 className: "delete",
-                text: "Kill process",
+                text: Localization.t('task.kill'),
                 action: exit
             }
         ])

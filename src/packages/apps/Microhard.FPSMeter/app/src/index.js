@@ -27,3 +27,4 @@ document.documentElement.appendChild(main.canvas);
 
 browserWindow.setMovable(main.canvas);
 browserWindow.setSnappable(false);
+Localization.onChange(() => { process.title = Localization.t('app.title'); });

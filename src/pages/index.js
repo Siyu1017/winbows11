@@ -1,6 +1,8 @@
 import { getJsonFromURL } from '../shared/utils.ts';
 import rom from '../os/storage/rom.js';
+import i18n, { initializeLocalization } from '../os/i18n/i18n.ts';
 
+initializeLocalization();
 console.log(`winbows11 v${__VERSION__}`);
 
 // Hardware-manager client. The Service Worker owns the actual hardware state;
@@ -125,6 +127,16 @@ function isAppleDeviceType() {
 
 // Modes
 const URLParams = getJsonFromURL();
+const reinstall = URLParams.reinstall === true || URLParams.reinstall === '1';
+if (reinstall) {
+    // Consume the request before boot, including on an interrupted installation.
+    // Keep bare flags such as ?dev intact instead of serializing them as dev=.
+    const url = new URL(location.href);
+    url.search = url.search.slice(1).split('&').filter(part =>
+        !['reinstall', 'skip-installation', 'bypass-installation'].includes(part.split('=', 1)[0])
+    ).join('&');
+    history.replaceState(history.state, '', url);
+}
 window.modes = {};
 Object.defineProperty(window.modes, 'debug', {
     value: (URLParams['dev'] || URLParams['develop'] || URLParams['logs'] || URLParams['output']) ? true : false,
@@ -163,12 +175,12 @@ Object.defineProperty(window.modes, 'dev', {
                 warningIcon.innerHTML = '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"></path><path d="M12 9v4"></path><path d="M12 17h.01"></path>';
 
                 warningTitle.style = "max-width: 80%;word-break: auto-phrase;font-weight: 600;font-size: 1.25rem;margin-top: 1rem;";
-                warningTitle.innerHTML = "Warning for iPhone/iPad/Mac users";
+                warningTitle.textContent = i18n.t('browser.apple.title');
                 warningDescription.style = "font-size: .875rem;color: #454545;margin: .375rem;";
-                warningDescription.innerHTML = "There are a number of known styling issues with Winbows11 on iPhone/iPad/Mac. Until this issue is resolved, we recommend that you use another device to browse this site.";
+                warningDescription.textContent = i18n.t('browser.apple.description');
 
                 warningContinue.style = "color: rgb(255, 255, 255);margin-bottom: 0.5rem;padding: 0.75rem 1.25rem;background: rgb(0, 103, 192);border-radius: 0.5rem;font-size:.925rem;text-decoration: none;cursor: pointer;user-select: none;-webkit-user-drag: none;outline: 0;border: 0;margin-top: 1rem;";
-                warningContinue.innerHTML = "Continue to visit Winbows11";
+                warningContinue.textContent = i18n.t('browser.apple.continue');
 
                 warningContinue.addEventListener("click", () => {
                     warning.remove();
@@ -189,7 +201,7 @@ Object.defineProperty(window.modes, 'dev', {
     window.needsUpdate = false;
     const localBuildId = localStorage.getItem('WINBOWS_BUILD_ID');
     const scriptEl = document.createElement('script');
-    let latestBuildData = null;
+    let usingROM = false;
 
     let showed = false;
     function showErrorWindow(e) {
@@ -202,9 +214,9 @@ Object.defineProperty(window.modes, 'dev', {
         const errorFooter = document.createElement('div');
         const errorCloseButton = document.createElement('button');
 
-        errorHeader.innerHTML = 'An error occurred while loading Winbows11';
-        errorContent.innerHTML = e.message;
-        errorCloseButton.innerHTML = 'Close';
+        errorHeader.textContent = i18n.t('browser.loadError');
+        errorContent.textContent = e.message;
+        errorCloseButton.textContent = i18n.t('browserwindow.toolbarcontextmenu.close');
 
         error.style = 'position: fixed;top: 0px;left: 0px;width: 100vw;height: var(--winbows-screen-height);display: flex;align-items: center;justify-content: center;background-color: rgba(0, 0, 0, 0.5);z-index: 999999999999;font-family: -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Oxygen-Sans, Ubuntu, Cantarell, &quot;Helvetica Neue&quot;, sans-serif;color:#000;';
         errorWindow.style = 'display: flex;flex-direction: column;align-items: center;justify-content: center;background-color: rgb(255, 255, 255);padding: 2rem 4rem;border-radius: 1.5rem;box-shadow: rgba(0, 0, 0, 0.2) 0px 0px 1rem;max-width: min(600px, -2rem + 100vw);width: 100%;max-height: min(calc(var(--winbows-screen-height) * 80%), calc(var(--winbows-screen-height) - 2rem));overflow: auto;';
@@ -225,6 +237,7 @@ Object.defineProperty(window.modes, 'dev', {
     }
 
     scriptEl.onerror = showErrorWindow;
+    if (reinstall) window.installSystemResources = true;
 
     if (!navigator.onLine) {
         if (rom.exists('KERNEL.js')) {
@@ -238,48 +251,9 @@ Object.defineProperty(window.modes, 'dev', {
             console.error('Failed to read KERNEL.js from ROM.');
         }
     } else {
-        try {
-            const req = await fetch(`/assets/scripts/kernel.js?timestamp=${new Date().getTime()}`);
-            const kernelContent = await req.text();
-            scriptEl.textContent = kernelContent + '\n//# sourceURL=kernel.js';
-
-            rom.write('KERNEL.js', kernelContent);
-        } catch (e) {
-            showErrorWindow(e);
-
-            if (rom.exists('KERNEL.js')) {
-                scriptEl.textContent = rom.read('KERNEL.js');
-                try {
-                    document.head.appendChild(scriptEl);
-                } catch (e) {
-                    showErrorWindow(e);
-                }
-            } else {
-                console.error('Failed to read KERNEL.js from ROM.');
-            }
-        }
-
-        console.log(__BUILD_ID__)
-        if (localBuildId != __BUILD_ID__) {
-            // needs to update
-            window.needsUpdate = true;
-
-            if (getJsonFromURL()['bypass-installation']) {
-                localStorage.setItem('WINBOWS_BUILD_ID', __BUILD_ID__);
-                location.reload();
-                return;
-            }
-        }
-
-        if (localBuildId != __BUILD_ID__ && !getJsonFromURL()['skip-installation']) {
+        function showInstallConfirmation() {
             document.body.style.backgroundImage = 'linear-gradient(transparent, transparent)'
             document.body.style.transition = 'background-image .2s ease-in-out';
-
-            try {
-                const req = await fetch(`/build-fetch.json?timestamp=${new Date().getTime()}`);
-                const data = await req.json();
-                latestBuildData = data;
-            } catch (e) { console.log(e); }
 
             function formatBytes(bytes, decimals = 2) {
                 if (bytes === 0) return '0Bytes';
@@ -291,8 +265,10 @@ Object.defineProperty(window.modes, 'dev', {
                 return parseFloat((bytes / Math.pow(k, i)).toFixed(dm)) + sizes[i];
             }
 
-            var buildSize = latestBuildData != null ? formatBytes(latestBuildData.size, 0) : '[Failed to get build size]';
-            var predictedInstallationTime = latestBuildData != null ? (Math.ceil((69925609 / 1024 / 1024) / ((navigator.connection ? navigator.connection.downlink : 2) / 4) / 60) + 'minute(s)') : '[Failed to calculate download time]';
+            var buildSize = formatBytes(__BUILD_SIZE__, 0);
+            var predictedInstallationTime = i18n.t('install.minutes', {
+                count: Math.ceil((__BUILD_SIZE__ / 1024 / 1024) / ((navigator.connection?.downlink || 2) / 4) / 60)
+            });
 
             var confirm = document.createElement('div');
             var confirmWindow = document.createElement('div');
@@ -327,38 +303,112 @@ Object.defineProperty(window.modes, 'dev', {
             confirmButtons.appendChild(confirmCancel);
             confirmButtons.appendChild(confirmInstall);
 
-            confirmTitle.innerHTML = 'Install Winbows11 in your browser?';
-            confirmDescription.innerHTML = `<div>Installing Winbows11 in the browser can make it run more smoothly than using the internet. Its size is about <span class='confirm-highlighted-text'>${buildSize}</span>, and the installation is expected to take around <span class='confirm-highlighted-text'>${predictedInstallationTime}</span>.</div><br><div>If you don't want to install it, you can also just use the Internet to experience Winbows11! </div>`;
-            confirmTip.innerHTML = "<div>If you choose to install, we will save the necessary files for Winbows11 to <a href='https://developer.mozilla.org/zh-TW/docs/Web/API/IndexedDB_API/Using_IndexedDB' in the browser target='_blank' class='confirm-learn-link'>Indexed DB</a>. </div>";
-            confirmCancel.innerHTML = 'Refuse';
-            confirmInstall.innerHTML = 'Install';
+            confirmTitle.textContent = i18n.t('install.title');
+            const overview = document.createElement('div');
+            const onlineOption = document.createElement('div');
+            const indexedDBLink = document.createElement('a');
+            const estimates = { '{{size}}': buildSize, '{{duration}}': predictedInstallationTime };
+            for (const part of i18n.t('install.description').split(/(\{\{size\}\}|\{\{duration\}\})/)) {
+                if (Object.hasOwn(estimates, part)) {
+                    const estimate = document.createElement('span');
+                    estimate.className = 'confirm-highlighted-text';
+                    estimate.textContent = estimates[part];
+                    overview.append(estimate);
+                } else {
+                    overview.append(part);
+                }
+            }
+            onlineOption.textContent = i18n.t('install.onlineOption');
+            confirmDescription.append(overview, document.createElement('br'), onlineOption);
+            indexedDBLink.href = 'https://developer.mozilla.org/docs/Web/API/IndexedDB_API/Using_IndexedDB';
+            indexedDBLink.target = '_blank';
+            indexedDBLink.rel = 'noopener';
+            indexedDBLink.className = 'confirm-learn-link';
+            indexedDBLink.textContent = 'Indexed DB';
+            const [before, after] = i18n.t('install.tip').split('{{link}}');
+            confirmTip.append(before, indexedDBLink, after ?? '');
+            confirmCancel.textContent = i18n.t('install.refuse');
+            confirmInstall.textContent = i18n.t('install.action');
             confirmSymbol.innerHTML = '<div class="confirm-symbol-bg"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="confirm-symbol-arrow"><path d="M15 6v10h4l-7 7-7-7h4V6h6z"/></svg></div>';
 
             document.body.style.backgroundPosition = 'center';
             document.body.style.backgroundSize = 'cover';
             document.body.style.backgroundRepeat = 'no-repeat';
-            document.body.style.backgroundImage = 'url(./Winbows/Web/Wallpaper/img-low-quality.jpg)';
+            document.body.style.backgroundImage = 'url(data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEAAAAAAAD/4gHYSUNDX1BST0ZJTEUAAQEAAAHIAAAAAAQwAABtbnRyUkdCIFhZWiAH4AABAAEAAAAAAABhY3NwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAA9tYAAQAAAADTLQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAlkZXNjAAAA8AAAACRyWFlaAAABFAAAABRnWFlaAAABKAAAABRiWFlaAAABPAAAABR3dHB0AAABUAAAABRyVFJDAAABZAAAAChnVFJDAAABZAAAAChiVFJDAAABZAAAAChjcHJ0AAABjAAAADxtbHVjAAAAAAAAAAEAAAAMZW5VUwAAAAgAAAAcAHMAUgBHAEJYWVogAAAAAAAAb6IAADj1AAADkFhZWiAAAAAAAABimQAAt4UAABjaWFlaIAAAAAAAACSgAAAPhAAAts9YWVogAAAAAAAA9tYAAQAAAADTLXBhcmEAAAAAAAQAAAACZmYAAPKnAAANWQAAE9AAAApbAAAAAAAAAABtbHVjAAAAAAAAAAEAAAAMZW5VUwAAACAAAAAcAEcAbwBvAGcAbABlACAASQBuAGMALgAgADIAMAAxADb/2wBDACgcHiMeGSgjISMtKygwPGRBPDc3PHtYXUlkkYCZlo+AjIqgtObDoKrarYqMyP/L2u71////m8H////6/+b9//j/2wBDASstLTw1PHZBQXb4pYyl+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj/wAARCABDAGwDASIAAhEBAxEB/8QAGgAAAgMBAQAAAAAAAAAAAAAAAAECAwQFBv/EACYQAAICAgEDBQADAQAAAAAAAAABAhEDIQQSMVETMkFhcQUiM5H/xAAYAQADAQEAAAAAAAAAAAAAAAAAAgMBBP/EAB0RAQEBAQEBAQADAAAAAAAAAAABAhExIUEDEjL/2gAMAwEAAhEDEQA/ALxgMdMDBIkkAKh0NIdAEaCiGTMlqO2USlOQ8xaS7kaRGRTyQdqRoxZFlj4a7oNYs+tmpTAkyIhiBDBADGkA0ANIekrYm1GNsyZMspSWhs5uma1xdk5UYe1WReWUo3JpIp9C9yevCFlaS9jaXxZaZz+JXVolnjHUdkPWUnT0Q9eK7Qj/AMIyrI4uCq3TKckH9TnOmvN0y3DPpzqvl0Z8rSlrsnZPiXk5EF99TE1flhpP11GhMkxM5lERDBAEhoRJGNVZ8nTFxStlKlHptot5EdKSr7MmTLGK8nRiTiO+9PLyPhdjK5dTbi2pLdBLLGTqUEl5QoxrkdK2U7J42TizLDqmunV9xTmoR6Y9l8kck3FPy3RT1WLdcbM99OUr/C/i8mPH6modU3832MrdukTUJV4+2Tv0/jqY+fCbqcen7s06atbRwkmn3TX0dHgZG04PstoW5nOxnWsBgIYxiGjAw55ym99jHPbOlyMD3OCvyjnZV8o6s2WfEeWX6syceDxWpJS8WKlGUZLxTK5zb6Wm15LHvGNB9V543dfGzOk2rekaZS1Flcpxbuotk9yenzaUFS0tvsWrDq8kq/SEG+/Ul+EcslLSb+2w+SC9tKUenJ/V2vKOj/HwdPI1rsirh8T1oqc7UF2Xk6SSikkqSJ3X5DcIAARpjQAYEkcznRUc0klVqwAp/H6zXjG/Yv0uX+YAXynpVL2tfpXi332ACX/R/wASy+wrW5JfFgAm/W58eiilGCSVJIGAEmkAAaH/2Q==)';
 
-            var clicked = false;
-            confirmCancel.addEventListener('click', () => {
-                if (clicked == true) {
-                    return;
+            const choice = new Promise(resolve => {
+                let clicked = false;
+                function choose(install) {
+                    if (clicked) return;
+                    clicked = true;
+                    confirmCancel.disabled = confirmInstall.disabled = true;
+                    if (!install || !scriptEl.textContent) {
+                        const button = install ? confirmInstall : confirmCancel;
+                        button.classList.add('loading');
+                        button.innerHTML = '<svg class="winbows-loading-spinner" width="48" height="48" viewBox="0 0 16 16"><circle cx="8px" cy="8px" r="7px"></circle></svg>';
+                    }
+                    resolve(install);
                 }
-                clicked = true;
-                confirmCancel.classList.add('loading');
-                confirmCancel.innerHTML = '<svg class="winbows-loading-spinner" width="48" height="48" viewBox="0 0 16 16"><circle cx="8px" cy="8px" r="7px"></circle></svg>';
-                confirmCancel.disabled = true;
-                try {
-                    document.head.appendChild(scriptEl);
-                } catch (e) {
-                    showErrorWindow(e);
-                }
-            })
-            confirmInstall.addEventListener('click', () => {
-                location.href = `/install.html?timestamp=${new Date().getTime()}`;
-            })
+                confirmCancel.addEventListener('click', () => choose(false));
+                confirmInstall.addEventListener('click', () => choose(true));
+            });
+            return { confirm, choice };
+        }
 
-            return;
+        const flags = getJsonFromURL();
+        const confirmation = !reinstall && localBuildId != __BUILD_ID__ &&
+            !flags['skip-installation'] && !flags['bypass-installation']
+            ? showInstallConfirmation() : null;
+
+        const downloading = confirmation ? null : document.createElement('div');
+        if (downloading) {
+            downloading.style = 'position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#000;color:#fff;font-size:16px;';
+            downloading.textContent = i18n.t('browser.starting');
+            document.body.appendChild(downloading);
+        }
+
+        try {
+            const req = await fetch(`/assets/scripts/kernel.js?timestamp=${new Date().getTime()}`);
+            if (!req.ok) throw new Error(`Kernel download failed: HTTP ${req.status}`);
+            const kernelContent = await req.text();
+            downloading?.remove();
+            rom.write('KERNEL.js', kernelContent);
+            scriptEl.textContent = kernelContent + '\n//# sourceURL=kernel.js';
+        } catch (e) {
+            downloading?.remove();
+            showErrorWindow(e);
+            if (confirmation) {
+                confirmation.confirm.remove();
+                document.body.style.background = '';
+                document.body.style.transition = '';
+            }
+
+            if (rom.exists('KERNEL.js')) {
+                scriptEl.textContent = rom.read('KERNEL.js');
+                usingROM = true;
+            } else {
+                console.error('Failed to read KERNEL.js from ROM.');
+            }
+        }
+
+        console.log(__BUILD_ID__)
+        if (localBuildId != __BUILD_ID__) {
+            // needs to update
+            window.needsUpdate = true;
+
+            if (getJsonFromURL()['bypass-installation']) {
+                localStorage.setItem('WINBOWS_BUILD_ID', __BUILD_ID__);
+                location.reload();
+                return;
+            }
+        }
+
+        if (!scriptEl.textContent) return;
+        if (confirmation && !usingROM && await confirmation.choice) {
+            window.installSystemResources = true;
+            confirmation.confirm.remove();
+            document.body.style.background = '#000';
+            document.body.style.transition = '';
         }
 
         try {

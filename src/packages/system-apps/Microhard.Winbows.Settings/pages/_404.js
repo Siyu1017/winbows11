@@ -1,5 +1,5 @@
 module.exports = function main() {
     var el = document.createElement('div');
-    el.innerHTML = 'Not found';
+    el.textContent = Localization.t('app.notFound');
     return el;
 }

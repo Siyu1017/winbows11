@@ -4,11 +4,11 @@ const { app, BrowserWindow } = WApplication;
 
 let mainWindow;
 
-process.title = 'Settings'
+process.title = Localization.t('app.title', {}, 'Settings');
 
 app.on('ready', () => {
     mainWindow = new BrowserWindow({
-        title: 'Settings',
+        title: process.title,
         mica: true,
         theme: 'system'
     });

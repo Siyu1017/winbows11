@@ -14,14 +14,8 @@ applyTheme(System.theme.get());
 System.theme.onChange(applyTheme);
 
 const store = System.store;
-const progressLabels = {
-    metadata: 'Reading package details…',
-    download: 'Downloading…',
-    verify: 'Verifying…',
-    extract: 'Extracting…',
-    write: 'Installing files…',
-    commit: 'Finalizing…'
-};
+const { t } = Localization;
+const progressStages = new Set(['metadata', 'download', 'verify', 'extract', 'write', 'commit']);
 
 function element(tag, className, text) {
     const node = document.createElement(tag);
@@ -38,8 +32,8 @@ function button(text, action, kind = 'normal') {
 }
 
 const header = element('header', 'store-header');
-const heading = element('h1', '', 'Library');
-const refreshButton = button('Check for updates', () => run(refreshButton, refresh, 'Checking…'), 'primary');
+const heading = element('h1', '', t('library.title'));
+const refreshButton = button(t('library.checkUpdates'), () => run(refreshButton, refresh, 'operation.checking'), 'primary');
 header.append(heading, refreshButton);
 
 const operationStatus = element('div', 'store-status');
@@ -52,6 +46,8 @@ document.body.append(header, operationStatus, catalogStatus, lists);
 let apps = [];
 let busy = false;
 let storeClosed = false;
+let catalogError;
+let localeChangedWhileBusy = false;
 
 function releaseIcons(entries) {
     for (const app of entries) {
@@ -70,20 +66,23 @@ async function run(control, action, pending, success) {
     const label = control.textContent;
     const controls = [...header.querySelectorAll('button:enabled'), ...lists.querySelectorAll('button:enabled')];
     controls.forEach(button => { button.disabled = true; });
-    control.textContent = pending;
+    control.textContent = t(pending);
     operationStatus.textContent = '';
     try {
         await action(progress => {
-            const label = progressLabels[progress.stage];
-            if (label) control.textContent = label;
+            if (progressStages.has(progress.stage)) control.textContent = t(`progress.${progress.stage}`);
         });
-        operationStatus.textContent = success || '';
+        operationStatus.textContent = success?.() ?? '';
     } catch (error) {
         operationStatus.textContent = error instanceof Error ? error.message : String(error);
     } finally {
         busy = false;
         control.textContent = label;
         controls.forEach(button => { button.disabled = false; });
+        if (localeChangedWhileBusy) {
+            localeChangedWhileBusy = false;
+            renderLocale();
+        }
     }
 }
 
@@ -111,12 +110,13 @@ function createAppItem(app) {
     const info = element('div', 'package-item-info');
     const name = element('h3', 'package-item-name', app.displayName);
     const version = app.installedVersion ?? app.availableVersion;
-    const details = [`Version ${version}`];
+    const details = [t('app.version', { version })];
     if (app.packageType === 'system') {
-        details.push(app.installedVersion && !app.canUninstall ? 'Required system app' : 'System app');
+        details.push(t(app.installedVersion && !app.canUninstall ? 'app.required' : 'app.system'));
     }
     if (app.updateAvailable) {
-        details.push(app.availableVersion === app.installedVersion ? 'Update available' : `Version ${app.availableVersion} available`);
+        details.push(app.availableVersion === app.installedVersion ? t('app.updateAvailable') :
+            t('app.versionAvailable', { version: app.availableVersion }));
     }
     info.append(name, element('div', 'package-item-details', details.join(' · ')));
 
@@ -128,39 +128,40 @@ function createAppItem(app) {
     }
 
     if (!app.installedVersion) {
-        action('Install', async progress => {
+        action(t('action.install'), async progress => {
             await store.install(app.name, progress);
             await refresh();
-        }, 'Installing…', `${app.displayName} installed.`, 'primary');
+        }, 'operation.installing', () => t('result.installed', { app: app.displayName }), 'primary');
     } else {
         if (app.updateAvailable) {
-            action('Update', async progress => {
+            action(t('action.update'), async progress => {
                 await store.update(app.name, progress);
                 await refresh();
                 if (app.name === 'Microhard.Winbows.MicrohardStore') {
                     System.shell.execCommand(path.join(__dirname, './RelaunchHelper.wrt'));
                 }
-            }, 'Updating…', `${app.displayName} updated. Reopen the app to use the update.`, 'primary');
+            }, 'operation.updating', () => t('result.updated', { app: app.displayName }), 'primary');
         } else {
-            const open = action('Open', () => store.open(app.name), 'Opening…');
+            const open = action(t('action.open'), () => store.open(app.name), 'operation.opening');
             open.disabled = !app.canOpen;
         }
 
         const menuTrigger = button('', (e) => {
-            function pinMenuItem(target, label) {
+            function pinMenuItem(target) {
                 const pinned = System.pins.isPinned(app.name, target);
+                const label = t(`pin.target.${target}`);
                 return {
                     className: `${pinned ? 'unpin' : 'pin'}-${target}`,
                     icon: pinned ? 'unpin' : 'pin',
-                    text: pinned ? `Unpin from ${label}` : `Pin to ${label}`,
+                    text: t(pinned ? 'pin.remove' : 'pin.add', { target: label }),
                     disabled: !pinned && !app.canOpen,
                     action: () => {
                         try {
                             if (pinned) System.pins.unpin(app.name, target);
                             else System.pins.pin(app.name, target);
-                            operationStatus.textContent = pinned
-                                ? `${app.displayName} unpinned from ${label}.`
-                                : `${app.displayName} pinned to ${label}.`;
+                            operationStatus.textContent = t(pinned ? 'result.unpinned' : 'result.pinned', {
+                                app: app.displayName, target: t(`pin.target.${target}`)
+                            });
                         } catch (error) {
                             operationStatus.textContent = error instanceof Error ? error.message : String(error);
                         }
@@ -169,12 +170,12 @@ function createAppItem(app) {
             }
 
             const items = [
-                pinMenuItem('taskbar', 'Taskbar'),
-                pinMenuItem('start', 'Start'),
+                pinMenuItem('taskbar'),
+                pinMenuItem('start'),
                 {
                     className: "open-folder",
                     icon: "folder-open",
-                    text: "Open folder",
+                    text: t('action.openFolder'),
                     disabled: !app.canOpenFolder,
                     action: () => {
                         store.openFolder(app.name);
@@ -185,11 +186,11 @@ function createAppItem(app) {
                 items.push({ type: 'separator' }, {
                     className: "uninstall",
                     icon: "delete",
-                    text: "Uninstall",
+                    text: t('action.uninstall'),
                     action: () => run(menuTrigger, async () => {
                         await store.uninstall(app.name);
                         await refresh();
-                    }, 'Uninstalling…', `${app.displayName} uninstalled.`)
+                    }, 'operation.uninstalling', () => t('result.uninstalled', { app: app.displayName }))
                 });
             }
 
@@ -229,7 +230,7 @@ function createAppItem(app) {
             }
             window.addEventListener("pointerdown", listener);
         }, 'menu');
-        menuTrigger.setAttribute('aria-label', `More options for ${app.displayName}`);
+        menuTrigger.setAttribute('aria-label', t('action.more', { app: app.displayName }));
         actions.append(menuTrigger);
     }
     item.append(icon, info, actions);
@@ -256,13 +257,30 @@ async function refresh() {
         return;
     }
     const previousApps = apps;
-    apps = result.apps.sort((a, b) => Number(b.updateAvailable) - Number(a.updateAvailable) || a.displayName.localeCompare(b.displayName));
-    catalogStatus.textContent = result.catalogError ? `The Store catalog is unavailable. ${result.catalogError}` : '';
-    lists.replaceChildren(
-        section('Installed apps', apps.filter(app => app.installedVersion), 'No apps installed.'),
-        section('Available apps', apps.filter(app => !app.installedVersion), result.catalogError ? '' : 'No apps available.')
-    );
+    apps = result.apps;
+    catalogError = result.catalogError;
+    renderApps();
     releaseIcons(previousApps);
 }
 
-await run(refreshButton, refresh, 'Loading…');
+function renderApps() {
+    const collator = new Intl.Collator(Localization.locale);
+    apps.sort((a, b) => Number(b.updateAvailable) - Number(a.updateAvailable) || collator.compare(a.displayName, b.displayName));
+    catalogStatus.textContent = catalogError ? t('library.catalogUnavailable', { detail: catalogError }) : '';
+    lists.replaceChildren(
+        section(t('library.installed'), apps.filter(app => app.installedVersion), t('library.noInstalled')),
+        section(t('library.available'), apps.filter(app => !app.installedVersion), catalogError ? '' : t('library.noAvailable'))
+    );
+}
+
+function renderLocale() {
+    heading.textContent = t('library.title');
+    refreshButton.textContent = t('library.checkUpdates');
+    renderApps();
+}
+Localization.onChange(() => {
+    if (busy) localeChangedWhileBusy = true;
+    else renderLocale();
+});
+
+await run(refreshButton, refresh, 'operation.loading');

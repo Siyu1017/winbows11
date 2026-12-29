@@ -1,5 +1,4 @@
-import Devtool from "../../../../../../../src/lib/winbows-devtool/dist/index.js";
-import "../../../../../../../src/lib/winbows-devtool/dist/index.css";
+import Console from "../../../../../../../../src/lib/devtool/dist/console.ts";
 
 const style = document.createElement('style');
 style.textContent = `* {
@@ -40,7 +39,7 @@ document.head.insertBefore(style, document.head.firstChild);
 
 browserWindow.setTheme('dark');
 
-const devtool = new Devtool();
+const consoleView = new Console();
 const input = document.createElement('input');
 const output = document.createElement('div');
 input.className = 'input';
@@ -48,9 +47,9 @@ input.type = 'file';
 output.className = 'output';
 document.body.appendChild(input);
 document.body.appendChild(output);
-output.appendChild(devtool.devtool);
+output.appendChild(consoleView.container);
 
-devtool.console.log('Select a log file to parse...');
+consoleView.console.log('Select a log file to parse...');
 process.title = 'Debug Log Parser';
 
 input.addEventListener('change', function (event) {
@@ -62,8 +61,8 @@ input.addEventListener('change', function (event) {
 
     const reader = new FileReader();
     reader.onload = async function (e) {
-        devtool.console.clear();
-        devtool.console.info(`File: ${file.name}`);
+        consoleView.console.clear();
+        consoleView.console.info(`File: ${file.name}`);
 
         process.title = `Debug Log Parser - ${file.name}`
 
@@ -78,7 +77,7 @@ input.addEventListener('change', function (event) {
                 const [key, value] = item.split('=');
                 info[key.trim()] = value.trim();
             });
-            devtool.console.info(`Version: ${info.VERSION}\nContent type: ${info.TYPE}`);
+            consoleView.console.info(`Version: ${info.VERSION}\nContent type: ${info.TYPE}`);
 
             if (info.VERSION === '1') {
                 handle_v1(lines);
@@ -87,7 +86,7 @@ input.addEventListener('change', function (event) {
             }
         } else {
             // If the first line is not an information line, put it back to lines
-            devtool.console.warn('No log information found in the log file.');
+            consoleView.console.warn('No log information found in the log file.');
             lines.unshift(informationLine);
         }
     };
@@ -106,7 +105,7 @@ async function handle_v1(lines) {
                     console.error('Error parsing log data JSON:', e);
                 }
             }
-            devtool.console.log(`%c${log.time} Σ${log.sum}ms Δ${log.delta}ms\n%c[${log.module}/${log.level}]: %c${log.msg}`, 'color: rgb(154 154 154);'
+            consoleView.console.log(`%c${log.time} Σ${log.sum}ms Δ${log.delta}ms\n%c[${log.module}/${log.level}]: %c${log.msg}`, 'color: rgb(154 154 154);'
                 , 'color: rgb(192 170 251);font-weight:bold;', 'color: unset;font-weight:bold;', log.data ? log.data : '');
             await new Promise(resolve => setTimeout(resolve));
         }
@@ -259,7 +258,7 @@ async function handle_v2(lines) {
                 }
             }
 
-            devtool.console.log(`%c${log.time} Σ${log.sum}ms Δ${log.delta}ms\n%c[${log.module}/${log.level}]:%c`, 'color: rgb(154 154 154);'
+            consoleView.console.log(`%c${log.time} Σ${log.sum}ms Δ${log.delta}ms\n%c[${log.module}/${log.level}]:%c`, 'color: rgb(154 154 154);'
                 , 'color: rgb(192 170 251);font-weight:bold;', 'color: unset;font-weight:bold;', ...log.args.map(argParser));
             await new Promise(resolve => setTimeout(resolve));
         }

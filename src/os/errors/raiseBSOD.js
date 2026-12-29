@@ -1,11 +1,11 @@
-import { viewport } from "../ui/viewport.js";
+import i18n from "../i18n/i18n.ts";
 import SystemInformation from "../runtime/systemInformation.ts";
 import { WinbowsDebugLog, getFailureContext } from "../runtime/debugLog.js";
 import { serializeLogValue } from "../runtime/logSerialization.js";
 import { currentBootStage } from "../startup/bootDiagnostics.js";
 
 let crashed = false;
-export default function raiseBSOD(error, context = {}) {
+export default async function raiseBSOD(error, context = {}) {
     if (crashed) return;
     crashed = true;
     const origin = {
@@ -53,14 +53,14 @@ export default function raiseBSOD(error, context = {}) {
         bsodEl.className = 'bsod';
         containerEl.className = 'bsod-container';
         headerEl.textContent = ':(';
-        contentEl.textContent = context.manualRetry ? 'Winbows could not complete startup safely. Review the error and retry when ready.' : 'Your PC ran into a problem and needs to restart. We will restart for you in 10 seconds.';
+        contentEl.textContent = i18n.t(context.manualRetry ? 'error.crash.manualRetry' : 'error.crash.restart');
         messageEl.textContent = message;
         stacktraceEl.textContent = stacktrace;
         reportEl.href = reportURL;
         reportEl.target = '_blank';
-        reportEl.textContent = 'Report a bug';
+        reportEl.textContent = i18n.t('error.crash.report');
         reportEl.rel = 'noopener noreferrer';
-        downloadEl.textContent = 'Download debug log';
+        downloadEl.textContent = i18n.t('error.crash.download');
         downloadEl.addEventListener('click', () => {
             const t = Date.now();
             WinbowsDebugLog.export(`winbows-debug-${t}.log`);
@@ -73,6 +73,7 @@ export default function raiseBSOD(error, context = {}) {
         reportEl.style = "margin-top: 2rem;color: rgb(0, 103, 192);padding: .5rem 1rem;background: #fff;border-radius: 0.5rem;font-size: 1rem;text-decoration: none;cursor: pointer;user-select: none;-webkit-user-drag: none;outline: 0px;border: 0;font-family: inherit;font-weight: 600;max-width: 16rem;width: fit-content;display: block;white-space: nowrap;overflow: hidden;text-overflow: ellipsis;";
         downloadEl.style = "margin-top: 2rem;color: rgb(0, 103, 192);padding: .5rem 1rem;background: #fff;border-radius: 0.5rem;font-size: 1rem;text-decoration: none;cursor: pointer;user-select: none;-webkit-user-drag: none;outline: 0px;border: 0;font-family: inherit;font-weight: 600;max-width: 16rem;width: fit-content;display: block;white-space: nowrap;overflow: hidden;text-overflow: ellipsis;";
 
+        const { viewport } = await import(/* webpackMode: "eager" */ "../ui/viewport.js");
         viewport.root.innerHTML = '';
         viewport.root.appendChild(bsodEl);
         bsodEl.appendChild(containerEl);
@@ -84,7 +85,7 @@ export default function raiseBSOD(error, context = {}) {
         containerEl.appendChild(downloadEl);
         if (context.manualRetry) {
             const retry = document.createElement('button');
-            retry.textContent = 'Retry startup';
+            retry.textContent = i18n.t('error.crash.retryStartup');
             retry.style.cssText = downloadEl.style.cssText;
             retry.addEventListener('click', () => location.reload(), { once: true });
             containerEl.appendChild(retry);

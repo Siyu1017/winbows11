@@ -3,7 +3,7 @@ import { initializeSystemFS } from "../../fs/systemFs";
 import type { NodeFS } from "../../fs/nodeFs";
 import { Process, type ProcessOptions, type StdioTTY } from "./process";
 import * as utils from "../../../shared/utils";
-import Console from "../../../lib/winbows-devtool/dist/index.js";
+import Console from "../../../lib/devtool/dist/console";
 import raiseBSOD from "../../errors/raiseBSOD.js";
 import SystemInformation from "../../runtime/systemInformation";
 import ModuleManager from "../../moduleManager.js";
@@ -18,6 +18,7 @@ import { createPackageModuleLoader } from "./packageModuleLoader";
 import { getManagedPackageFile, isVerifiedWRTFileSource, readWRTFileSource, resolveWRTPath, type WRTFileSource } from "./wrtFileSource";
 import type { WRTModuleLoader, WRTModuleResolveContext } from "./moduleLoader";
 import type { PackageReader } from "../../packages/packageReader";
+import { createRuntimeLocalization } from "../../i18n/runtimeLocalization";
 import minimist from "minimist";
 
 type WRTType = "cli" | "gui";
@@ -288,6 +289,7 @@ class WRT extends EventEmitter {
     private readonly debugConsole = new Console();
     private readonly proxyConsole: any;
     private readonly processFSPromise: Promise<NodeFS>;
+    private readonly localization: ReturnType<typeof createRuntimeLocalization>;
 
     constructor({
         code = "",
@@ -352,13 +354,23 @@ class WRT extends EventEmitter {
 
         const terminalTTY = terminal === 'auto' ? (!this.runInBackground ? true : undefined) :
             terminal && { ...terminal, stdin: !this.runInBackground && terminal.stdin };
+
+        // File and package loads can finish after shutdown has started.
+        if (stat.get("Kernel.WRT.available") !== true) {
+            throw Object.assign(new Error("WRT is unavailable"), { code: "ERR_WRT_UNAVAILABLE" });
+        }
+
         const process = new Process({
             cwd: processOptions.cwd ?? (this.type === 'cli' ? processOptions.shellCwd : undefined) ?? this.__dirname,
             name: processOptions.name ?? path.basename(this.__filename),
             type: processOptions.type ?? this.type,
             ppid: processOptions.ppid ?? (parentProcess as any)?.pid ?? 0,
-            user: processOptions.user,
-            env: this.type === 'cli' ? { ...processOptions.shellEnv, ...processOptions.env } : processOptions.env,
+            user: processOptions.user ?? parentProcess?.user,
+            env: {
+                ...(processOptions.user ? undefined : parentProcess?.env),
+                ...(this.type === 'cli' ? processOptions.shellEnv : undefined),
+                ...processOptions.env
+            },
             isTTY: processOptions.isTTY ?? (this.type === 'cli' ? terminalTTY : undefined),
             stdin: processOptions.stdin,
             stdout: processOptions.stdout,
@@ -423,6 +435,8 @@ class WRT extends EventEmitter {
         });
         this.moduleLoader = this.packageReader ? createPackageModuleLoader(this.packageReader) : moduleLoader ?? this.defaultModuleLoader;
 
+        this.localization = createRuntimeLocalization(this.packageReader, ModuleManager.get("PackageManager"));
+        this.mountAPI({ name: "Localization", api: this.localization.api });
         this.installBuiltins();
 
         this.process.on("exit", () => {
@@ -442,7 +456,7 @@ class WRT extends EventEmitter {
         }
 
         this.options = {
-            allowedConsoleOutput: options.allowedConsoleOutput ?? SystemInformation.mode === "development",
+            allowedConsoleOutput: options.allowedConsoleOutput ?? true, // ?? SystemInformation.mode === "development",
             keepAlive: options.keepAlive ?? false,
             withConsoleWindow: options.withConsoleWindow ?? this.process.argv.includes('--with-console-window') ?? runtimeHeader.withConsoleWindow ?? false
         };
@@ -491,12 +505,16 @@ class WRT extends EventEmitter {
                 evaluation: result.evaluation ?? null
             };
         } catch (error) {
-            WinbowsDebugLog.append({ module: 'WRT', level: 'error', args: [
-                { event: 'runtime-failed', phase, runtimeId: this.runtimeId, pid: this.process.pid,
-                    packageName: this.packageName ?? null, version: this.packageReader?.metadata.version ?? null,
-                    processType: this.type },
-                serializeLogValue(error, { errorMessage: 'WRT execution failed' })
-            ] });
+            WinbowsDebugLog.append({
+                module: 'WRT', level: 'error', args: [
+                    {
+                        event: 'runtime-failed', phase, runtimeId: this.runtimeId, pid: this.process.pid,
+                        packageName: this.packageName ?? null, version: this.packageReader?.metadata.version ?? null,
+                        processType: this.type
+                    },
+                    serializeLogValue(error, { errorMessage: 'WRT execution failed' })
+                ]
+            });
             console.error(error);
             const message = error instanceof Error ? error.message : String(error);
             if (this.type === 'cli') this.process.stderr.write(message + "\n");
@@ -654,6 +672,7 @@ class WRT extends EventEmitter {
         };
 
         const runtimeFS = await this.processFSPromise;
+        await this.localization.ready();
 
         this.modules.get("fs")!.exports = runtimeFS;
         this.modules.get("fs/promises")!.exports = runtimeFS.promises;
@@ -762,6 +781,8 @@ class WRT extends EventEmitter {
                 code: source.code,
                 __filename: file,
                 fileSource: source,
+                parentProcess: this.process,
+                processOptions: { user: this.process.user },
                 options: {
                     withConsoleWindow: false
                 }
@@ -802,6 +823,7 @@ class WRT extends EventEmitter {
         tasklist.remove(this.runtimeId);
         this.timers.clearAll();
         this.filesystemManager.removeAll();
+        this.localization.dispose();
 
         runtimeEvents._emit("close", {
             runtimeId: this.runtimeId,
@@ -811,7 +833,7 @@ class WRT extends EventEmitter {
     }
 }
 
-export type { WRT, WRTType, WRTOptions, WRTProcessOptions, WRTConstructorOptions, WRTModuleLoader, WRTModuleResolveContext, WRTModule, WRTRuntimeHeader, WRTRequireContext, WRTEvaluationResult, WRTMainResult };
+export type { WRT, WRTType, WRTOptions, WRTProcessOptions, WRTConstructorOptions, WRTModuleLoader, WRTModuleResolveContext, WRTModule, WRTRuntimeHeader, WRTRequireContext, WRTEvaluationResult, WRTMainResult, WRTTaskList };
 
 export default function main() {
     stat.set("Kernel.WRT.available", true);

@@ -1,4 +1,4 @@
-# Local official releases
+# Local signing and releases
 
 Winbows11 has independent Kernel and Package build commands. Official release signing takes place on the local signing workstation. The release pipeline produces a verified, immutable static snapshot under `dev/releases/ready/<Build ID>/public`, allowing the existing `public/` working tree and development outputs to remain available.
 
@@ -8,12 +8,78 @@ Winbows11 has independent Kernel and Package build commands. Official release si
 | --- | --- |
 | `npm run types:generate-vscode` | `src/packages/apps/Microhard.VisualStudioCode/wrt.d.ts` |
 | `npm run packages:build-app` | Candidate archives and indexes in `dev/packages/` |
+| `npm run packages:build-app -- --local` | All packages and both indexes in `public/packages/` |
+| `npm run packages:build-app -- <package-name> --local [--watch]` | One package and its indexes in `public/packages/` |
+| `npm run keys:generate` | Two independent Ed25519 key pairs at the configured paths |
+| `npm run packages:bootstrap [-- <package-name>]` | Verified custom package snapshot and active `public/packages/` |
 | `npm run packages:build-app -- <package-name> --watch` | Updated candidate package |
 | `npm run build`, `build:prod`, `build:dev`, `build:watch` | Kernel and frontend assets in `public/` |
 
 The declaration bundle reads authoritative `.d.ts` files under `types/wrt/`. It assembles the existing Monaco-compatible declaration format using UTF-16 code-unit order and consistent line endings. No Kernel compilation or release sequence allocation occurs during this step.
 
-The candidate system package index is named `system-packages.candidate.json`. It carries no official release sequence or catalog signature. The development server overlays ordinary application candidates from `dev/packages/` and continues to serve authenticated official system packages from `public/packages/`. Changed system package candidates require an official package release before the production trust policy will accept them.
+The Kernel and frontend build generates the ignored `public/index.html`, scripts, styles and build metadata. The kernel runs the full resource installer during startup when the user selects Install. A development checkout needs a verified signed baseline in `public/packages/` followed by `npm run build:dev` or `npm run build:prod` before starting either local server. These commands verify the active catalog and package artifacts in `public/packages/` using the selected public keys and require neither private signing keys nor release history. Standalone browser tests that serve the working `public/` pages also require a build first.
+
+The candidate system package index is named `system-packages.candidate.json`. It carries no release sequence or catalog signature. The development server overlays ordinary application candidates from the selected candidate directory and serves the active signed system packages from `public/packages/`.
+
+### Updating local packages in a running desktop
+
+Start Winbows with a verified `public/packages/` baseline and keep the desktop open. Official maintainers can use the configured system and catalog keys. For independent development keys, use bootstrap to create the first baseline. If official history needs initialization, first confirm the baseline came from the published release.
+
+Edit Settings, then run this command from the repository root in another terminal.
+
+```powershell
+npm run packages:build-app -- Microhard.Winbows.Settings --local
+```
+
+Add `--watch` to rebuild that package on subsequent edits. A named build preserves other local packages and their index entries. To rebuild all packages from the current sources in one batch, omit the name and `--watch`.
+
+```powershell
+npm run packages:build-app -- --local
+```
+
+Run each app's own build first if it requires compilation. Use one local package writer at a time. The builder verifies the active baseline, builds all selected packages in temporary storage, then updates the Store index and system catalog. It signs each rebuilt system package and signs a changed catalog once at the **existing local sequence**. Rebuilt system archives use local URLs even when the published catalog uses a CDN. An ordinary app update alone leaves the signed catalog intact.
+
+The builder verifies the entire result before replacing `public/packages/` once. Build, signing or verification failures leave the active packages available. For rebuilt ordinary apps with existing candidate overlays, the builder also refreshes those candidates and their index entries so the dev server serves the same versions. Without `--local`, the builder continues to write candidates only.
+
+In Microhard Store, choose **Check for updates**, **Update** and **Open**. Close any old app window before opening the replacement. A different archive hash is sufficient at the same version. A reload can install the update during system package provisioning before the Store check. The running kernel must already expose the APIs the app uses. Rebuild the kernel when you need its recorded catalog identity to match the current local catalog.
+
+A locally signed catalog can share a sequence with a different published catalog and pass official runtime verification when signed with the official keys. Keep `public/` for local use. The local command leaves release history, snapshots and `latest.json` untouched. Use the verified release snapshot for deployment.
+
+## Local development signing for independent checkouts
+
+Each checkout uses one set of source public keys, one history at `keys/catalog-release-history.json`, one lock at `keys/official-release.lock` and one release root at `dev/releases/`. Node.js 24 resolves private key paths relative to the repository root. Process environment values override `.env.local`, which overrides the tracked `.env`. Keep signing files inside the checkout under the ignored `keys/` directory.
+
+Use Node.js 24 in a separate development checkout. Git ignores generated packages, HTML, build metadata, scripts and styles. Install dependencies and generate two independent Ed25519 key pairs:
+
+The generator uses the two configured private key paths. Set overrides in `.env.local` before running it. A private filename ending in `-private.pem` pairs with `-public.pem` in the same directory. For `example.pem` the public file is `example-public.pem`. The defaults are shown below.
+
+```dotenv
+WINBOWS_SYSTEM_PRIVATE_KEY_PATH=keys/winbows-system-private.pem
+WINBOWS_CATALOG_PRIVATE_KEY_PATH=keys/winbows-catalog-private.pem
+```
+
+```bash
+npm ci
+npm run keys:generate
+```
+
+Existing pairs show their SHA-256 fingerprints. Incomplete, invalid or mismatched pairs show a warning. Type `replace system key` or `replace catalog key` to replace one pair. When both need replacement, type `replace all signing keys`. Any other input or EOF cancels the entire command. The generator refuses keys matching either official pin. Back up keys before replacing them. A sudden interruption can leave the original files with a `.previous` suffix in the hidden `.<private filename>.generating` directory alongside the key. Check the retained pair before restoring it and clearing the interrupted staging directory. Changing a key requires updating the corresponding source public key. An existing history stays bound to its original keys.
+
+Copy `keys/winbows-system-public.pem` into `SYSTEM_PACKAGE_PUBLIC_KEY` in `src/shared/packages/system-key.js` and `keys/winbows-catalog-public.pem` into `SYSTEM_CATALOG_PUBLIC_KEY` in `src/shared/packages/catalog-key.js`. Keep both `OFFICIAL_*` pins intact.
+
+```bash
+npm run packages:bootstrap
+npm run build:dev
+npm run start:dev
+```
+
+For an older checkout with official signed packages, use `npm run packages:bootstrap -- --replace-published-baseline` for the first bootstrap. Keep the keys and history under the ignored `keys/` directory. Bootstrap validates both key pairs and activates a verified snapshot. It starts at the minimum catalog sequence only when there is no existing history or release output. The history binds both public key fingerprints.
+
+Restore missing history and its matching snapshots from backup. Preserve any previous history under `keys/local/` together with its snapshots under `dev/releases-local/`. Use a separate checkout for different keys. If signing was interrupted, inspect the owner of the lock and run `npm run packages:bootstrap -- --recover-lock` only after the owner exits. Retry bootstrap to resume the pending snapshot or directory exchange.
+
+To create and activate a new custom snapshot, run the app build where applicable, stop the development server, and run `npm run packages:bootstrap -- <package-name>`. The command reuses the last verified snapshot for other packages, rebuilds the selected one, verifies the whole snapshot and signs the catalog. Rebootstrap all packages when package membership or generated WRT declarations change. Unchanged system catalog entries reuse the signed sequence. Rebuild the Kernel when the trust root or catalog build metadata changes, and restart any running build watcher. Close old browser tabs before switching signing keys.
+
+Official release, verification and Vercel preparation require the two official public key pins. Official signing also checks both private keys.
 
 ## First-time history initialization
 
@@ -23,7 +89,7 @@ On the designated signing workstation, initialize the local release history once
 npm run packages:release -- --initialize-history
 ```
 
-The command validates the current `public/packages/` catalog and all indexed packages. It preserves the catalog sequence and signature. It refuses to overwrite existing history or initialize when retained official release artifacts indicate that history may have been lost.
+The command validates the current `public/packages/` catalog and all indexed packages. A locally signed catalog can also pass these checks. Confirm the folder contains the latest published baseline before initializing. It preserves the catalog sequence and signature. It refuses to overwrite existing history or initialize when retained official release artifacts indicate that history may have been lost.
 
 Securely back up `keys/catalog-release-history.json` together with the existing system and catalog signing keys. This ignored local file is the authoritative sequence history. If it is missing or invalid after initialization, restore the latest backup. Use one designated signing workstation, or transfer its complete history and keys before switching machines. Independent copies of the signing state are outside the guarantees of the local lock.
 
@@ -32,11 +98,12 @@ The pinned catalog and package keys live in `src/shared/packages/`. Signing keys
 ## Official release
 
 ```powershell
+npm run types:generate-vscode
 npm run release:check
 npm run release
 ```
 
-`release:check` runs TypeScript checking, the Package Signing, catalog/release and WRT parser Node regressions, the Package migration/integrity browser suite, and the full-boot WRT stdio regression. It uses local test fixtures and temporary test keys; the workstation needs its locally retained published package and static boot artifacts for these tests. The browser is discovered from the standard Chrome/Edge locations, or supplied with `npm run release:check -- <Chromium executable>`. A failing check stops the command. The official release is a separate, explicit operation.
+`release:check` runs TypeScript checking, the Package Signing, bootstrap, catalog/release and WRT parser Node regressions, Package migration/integrity and trust-root-switch browser suites, and the full-boot WRT stdio regression. It bootstraps isolated package fixtures using temporary signing keys and histories, and compiles boot assets into test-specific directories. On a fresh checkout, generate the WRT declarations first to ensure their canonical contents and line endings; a development or production Kernel build also does this. The checks can then run without working-tree packages, scripts, styles or signing keys. The browser is discovered from the standard Chrome/Edge locations, or supplied with `npm run release:check -- <Chromium executable>`. A failing check stops the command.
 
 The four phases are:
 
@@ -54,7 +121,7 @@ npm run types:generate-vscode
 npm run packages:release
 ```
 
-The package operation retains verified snapshots in `dev/releases/packages/`. Catalog sequences are independent of package version numbers. The former `WINBOWS_CATALOG_SEQUENCE` override is unsupported. `WINBOWS_CATALOG_ARCHIVE_ORIGIN` accepts an HTTP(S) CDN base URL, including an optional directory prefix. For example, `https://cdn.example.com/releases/` generates signed archive URLs under `/releases/packages/`. The catalog signs the original metadata and archive locators, identity, version and archive hash. Runtime resolution permits normal redirects and relative locators while verifying the downloaded package against the authenticated catalog.
+With existing official history, the package operation verifies its referenced snapshot when present and builds from source. It uses the last authenticated history entry for sequence allocation and retains verified snapshots in `dev/releases/packages/`. Local changes in `public/packages/` do not affect this process. Catalog sequences are independent of package version numbers. The former `WINBOWS_CATALOG_SEQUENCE` override is unsupported. `WINBOWS_CATALOG_ARCHIVE_ORIGIN` accepts an HTTP(S) CDN base URL, including an optional directory prefix. For example, `https://cdn.example.com/releases/` generates signed archive URLs under `/releases/packages/`. The catalog signs the original metadata and archive locators, identity, version and archive hash. Runtime resolution permits normal redirects and relative locators while verifying the downloaded package against the authenticated catalog.
 
 ## Failure and retry
 
@@ -75,7 +142,7 @@ npm run release:verify -- <Build ID>
 
 ## Local Vercel prebuilt deployment
 
-The signing workstation owns release checks, declaration generation, Package Release, Catalog signing, production Kernel compilation and artifact verification. GitHub holds source, branches, commits, tags and release documentation. Vercel serves the static files prepared from the verified local snapshot through Build Output API v3. `dev/releases/`, Vercel's local metadata and signing keys are ignored by Git. The existing tracked `public/` assets are separate from the official ready release output. The legacy GitHub Pages workflow is manual-only and independent of this Vercel process.
+The signing workstation owns release checks, declaration generation, Package Release, Catalog signing, production Kernel compilation and artifact verification. GitHub holds source, branches, commits, tags and release documentation. Vercel serves the static files prepared from the verified local snapshot through Build Output API v3. `dev/releases/`, Vercel's local metadata and signing keys are ignored by Git. The working `public/` assets and published package baseline are separate from the official ready release output. The legacy GitHub Pages workflow is manual-only and independent of this Vercel process. It uploads the repository checkout as-is. The checkout lacks the generated scripts, styles, build metadata and packages required to run Winbows11.
 
 ### Initial project linking (manual)
 
@@ -93,6 +160,7 @@ Choose the intended stable or beta Vercel project. The local association in `.ve
 Run the local commands from the repository root.
 
 ```powershell
+npm run types:generate-vscode
 npm run release:check
 npm run release
 npm run deploy:prepare-vercel

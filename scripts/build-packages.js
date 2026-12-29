@@ -9,18 +9,20 @@ import { ZipArchive } from "archiver";
 import ignore from "ignore";
 import chokidar from "chokidar";
 import { signPackage } from "./packages/package-signing.js";
+import { parsePackageLocales } from "../src/shared/packages/locales.js";
+import { parseMessages } from "../src/shared/i18n.js";
 import { officialArchivePath } from "../src/shared/packages/catalog-payload.js";
 import { SYSTEM_PACKAGE_KEY_ID } from "../src/shared/packages/system-key.js";
 import { comparePackageStrings } from "../src/shared/packages/signing-payload.js";
 import { PACKAGE_SCHEMA_VERSION, PACKAGE_INDEX_SCHEMA_VERSION, PACKAGE_NAME_RE, VERSION_RE, COMMAND_RE, PROTOCOL_RE, PACKAGE_TYPES, SHA256_RE, isSystemPackage } from "../src/shared/packages/constants.js";
+import { loadProjectConfig, canonicalPath } from "./project-config.js";
+import { readPublicKeys, readPrivateKey } from "./packages/signing-keys.js";
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const projectRoot = path.resolve(scriptDir, "..");
 const appsRoot = path.join(projectRoot, "src", "packages", "apps");
 const systemAppsRoot = path.join(projectRoot, "src", "packages", "system-apps");
 const packageRoots = [appsRoot, systemAppsRoot];
-const developmentOutput = path.join(projectRoot, "dev", "packages");
-const systemPrivateKeyPath = path.join(projectRoot, "keys", "winbows-system-private.pem");
 
 const IGNORE_FILE = ".winbowsignore";
 const BUILDER_IGNORES = [".git/", "node_modules/", IGNORE_FILE];
@@ -31,27 +33,13 @@ const BUILDER_IGNORES = [".git/", "node_modules/", IGNORE_FILE];
 // sha256 - reproducible across builds.
 const REPRODUCIBLE_ENTRY_DATE = new Date("1980-01-01T00:00:00.000Z");
 
-let systemPrivateKey = null;
-
-async function getSystemPrivateKey() {
-    if (systemPrivateKey !== null) return systemPrivateKey;
-    try {
-        systemPrivateKey = await fsp.readFile(systemPrivateKeyPath, "utf8");
-    } catch (error) {
-        if (error?.code === "ENOENT") {
-            throw new Error(`System signing private key is missing: ${relativeProjectPath(systemPrivateKeyPath)}`);
-        }
-        throw error;
-    }
-    return systemPrivateKey;
-}
-
 function usage() {
     console.log(`Usage:
   node scripts/build-packages.js
-  node scripts/build-packages.js <package-name> [options]
+  node scripts/build-packages.js [<package-name>] [options]
 
 Options:
+  --local          Update all packages or the named package in public/packages
   --catalog-only   Regenerate development indexes from existing candidate metadata
   -w, --watch    Watch the specified package
   -h, --help     Show this help
@@ -68,7 +56,8 @@ function parseArgs(argv) {
     const options = {
         packageName: null,
         watch: false,
-        catalogOnly: false
+        catalogOnly: false,
+        local: false
     };
     for (const arg of args) {
         if (arg === "-h" || arg === "--help") {
@@ -79,11 +68,13 @@ function parseArgs(argv) {
             options.watch = true;
             continue;
         }
+        if (arg === "--local") { options.local = true; continue; }
         if (arg === "--catalog-only") { options.catalogOnly = true; continue; }
         if (arg.startsWith("-")) throw new Error(`Unknown option: ${arg}`);
         if (options.packageName !== null) throw new Error(`Unexpected argument: ${arg}`);
         options.packageName = arg;
     }
+    if (options.local && options.catalogOnly) throw new Error("--local cannot be combined with --catalog-only");
     if (options.watch && !options.packageName) throw new Error("--watch requires a package name");
     if (options.packageName && !PACKAGE_NAME_RE.test(options.packageName)) {
         throw new Error(`Invalid package name: ${options.packageName}`);
@@ -197,6 +188,9 @@ async function readManifest(packageDir) {
     const iconPath = path.resolve(packageDir, manifest.icon);
     if (!await exists(entryPath)) throw new Error(`Entry does not exist: ${manifest.entry}`);
     if (!await exists(iconPath)) throw new Error(`Icon does not exist: ${manifest.icon}`);
+    for (const file of Object.values(parsePackageLocales(manifest.locales) ?? {})) {
+        parseMessages(JSON.parse(await fsp.readFile(path.join(packageDir, file), "utf8")));
+    }
     return manifest;
 }
 
@@ -216,7 +210,8 @@ function ensureRequiredFilesIncluded(manifest, matcher) {
     const requiredFiles = [
         "manifest.json",
         normalizePackagePath(manifest.entry),
-        normalizePackagePath(manifest.icon)
+        normalizePackagePath(manifest.icon),
+        ...Object.values(manifest.locales ?? {})
     ];
     for (const file of requiredFiles) {
         if (matcher.ignores(file)) {
@@ -252,6 +247,10 @@ async function createArchive(sourceDir, outputFile, manifest) {
     const matcher = await createIgnoreMatcher(sourceDir);
     ensureRequiredFilesIncluded(manifest, matcher);
     const files = await collectFiles(sourceDir, matcher);
+    const includedPaths = new Set(files.map(file => file.relativePath));
+    for (const file of Object.values(manifest.locales ?? {})) {
+        if (!includedPaths.has(file)) throw new Error(`Locale resource is excluded from the package: ${file}`);
+    }
     await fsp.mkdir(path.dirname(outputFile), { recursive: true });
 
     await new Promise((resolve, reject) => {
@@ -308,11 +307,29 @@ async function createContentManifest(files) {
     return content;
 }
 
-async function writePackageIndex(outputRoot) {
+function storeEntry(metadata) {
+    const baseUrl = `/packages/${metadata.name}`;
+    const release = {
+        name: metadata.name,
+        version: metadata.version,
+        url: `${baseUrl}/package.json`,
+        archiveSha256: metadata.archive.sha256
+    };
+    const system = isSystemPackage(metadata.name);
+    const iconPath = normalizePackagePath(metadata.icon).split("/").map(encodeURIComponent).join("/");
+    return {
+        ...release,
+        displayName: metadata.displayName,
+        packageType: system ? "system" : "application",
+        iconUrl: `${baseUrl}/${iconPath}`
+    };
+}
+
+async function writePackageIndex(outputRoot, config) {
     const packages = await discoverPackages();
     const entries = [];
     const systemEntries = [];
-    const archiveOrigin = process.env.WINBOWS_CATALOG_ARCHIVE_ORIGIN;
+    const archiveOrigin = config.archiveOrigin;
     const archiveBase = archiveOrigin === undefined ? null : new URL(archiveOrigin);
     if (archiveBase) {
         if (!["http:", "https:"].includes(archiveBase.protocol) || archiveBase.username || archiveBase.password) throw new Error("Invalid catalog archive base URL");
@@ -336,25 +353,14 @@ async function writePackageIndex(outputRoot) {
             throw new Error(`Invalid built package archive hash: ${pkg.name}`);
         }
 
-        const baseUrl = `/packages/${metadata.name}`;
-        const release = {
-            name: metadata.name,
-            version: metadata.version,
-            url: `${baseUrl}/package.json`,
-            archiveSha256: metadata.archive.sha256
-        };
-        const system = isSystemPackage(metadata.name);
-        const iconPath = normalizePackagePath(metadata.icon).split("/").map(encodeURIComponent).join("/");
-        if (system) {
+        const entry = storeEntry(metadata);
+        const { name, version, url, archiveSha256 } = entry;
+        const release = { name, version, url, archiveSha256 };
+        if (entry.packageType === "system") {
             const archivePath = officialArchivePath(metadata.name);
             systemEntries.push({ ...release, archiveUrl: archiveBase ? new URL(archivePath.slice(1), archiveBase).href : archivePath });
         }
-        entries.push({
-            ...release,
-            displayName: metadata.displayName,
-            packageType: system ? "system" : "application",
-            iconUrl: `${baseUrl}/${iconPath}`
-        });
+        entries.push(entry);
     }
 
     await Promise.all([
@@ -364,8 +370,9 @@ async function writePackageIndex(outputRoot) {
     return systemEntries;
 }
 
-async function buildPackage(packageDir, outputRoot) {
+async function buildPackage(packageDir, outputRoot, config) {
     const manifest = await readManifest(packageDir);
+    const privateKey = isSystemPackage(manifest.name) ? readPrivateKey(config.systemPrivateKey, readPublicKeys().packagePublicKey) : undefined;
     const outputDir = path.join(outputRoot, manifest.name);
     const archiveName = `${manifest.name}.zip`;
     const archivePath = path.join(outputDir, archiveName);
@@ -388,8 +395,7 @@ async function buildPackage(packageDir, outputRoot) {
         }
     };
 
-    if (isSystemPackage(manifest.name)) {
-        const privateKey = await getSystemPrivateKey();
+    if (privateKey) {
         packageMetadata.signature = signPackage(packageMetadata, privateKey, SYSTEM_PACKAGE_KEY_ID);
     }
     await fsp.writeFile(path.join(outputDir, "package.json"), `${JSON.stringify(packageMetadata)}\n`, "utf8");
@@ -401,6 +407,7 @@ async function buildPackage(packageDir, outputRoot) {
     return {
         name: manifest.name,
         version: manifest.version,
+        entry: storeEntry(packageMetadata),
         size: stat.size,
         sha256
     };
@@ -445,7 +452,7 @@ function isBuilderWatchIgnored(packageDir, filePath) {
     return segments.includes(".git") || segments.includes("node_modules");
 }
 
-async function watchPackage(packageDir, outputRoot) {
+async function watchPackage(packageDir, rebuild) {
     let matcher = await createIgnoreMatcher(packageDir);
     let timer = null;
     let building = false;
@@ -458,8 +465,7 @@ async function watchPackage(packageDir, outputRoot) {
         }
         building = true;
         try {
-            const result = await buildPackage(packageDir, outputRoot);
-            await writePackageIndex(outputRoot);
+            const result = await rebuild();
             console.log(`Rebuilt ${result.name}@${result.version} (${result.size} bytes)`);
         } catch (error) {
             console.error(`Build failed: ${error instanceof Error ? error.message : String(error)}`);
@@ -508,14 +514,26 @@ async function watchPackage(packageDir, outputRoot) {
     return watcher;
 }
 
-export async function buildAllPackages(outputRoot) {
+async function buildPackageBatch(selected, outputRoot, config) {
+    const results = [];
+    console.log(`Building ${selected.length} package(s)...`);
+    for (const pkg of selected) {
+        const result = await buildPackage(pkg.packageDir, outputRoot, config);
+        results.push(result);
+        console.log(`Built ${result.name}@${result.version} (${result.size} bytes)`);
+    }
+
+    return results;
+}
+
+export async function buildAllPackages(outputRoot, { config = loadProjectConfig(), packageName } = {}) {
     outputRoot = path.resolve(outputRoot);
-    const candidateRoot = path.join(projectRoot, "dev", "releases", "packages");
-    if (outputRoot !== developmentOutput && (path.dirname(outputRoot) !== candidateRoot || !/^pending-[A-Za-z0-9-]+$/.test(path.basename(outputRoot)))) {
+    const candidateRoot = path.join(config.releaseRoot, "packages");
+    if (outputRoot !== config.candidateRoot && (path.dirname(outputRoot) !== candidateRoot || !/^pending-[A-Za-z0-9-]+$/.test(path.basename(outputRoot)))) {
         throw new Error("Package output must be an isolated development or release directory");
     }
     await fsp.mkdir(outputRoot, { recursive: true });
-    if (!(await fsp.realpath(outputRoot)).startsWith(path.resolve(await fsp.realpath(projectRoot)) + path.sep)) throw new Error("Package output resolved outside the project");
+    if (path.relative(outputRoot, canonicalPath(outputRoot)) !== "") throw new Error("Package output must not be redirected");
     const packages = await discoverPackages();
     if (packages.length === 0) {
         throw new Error("No packages found");
@@ -524,48 +542,82 @@ export async function buildAllPackages(outputRoot) {
     const entries = await fsp.readdir(outputRoot, { withFileTypes: true });
     for (const entry of entries) {
         if (entry.isDirectory() && !packages.find(pkg => pkg.name === entry.name)) {
-            await fsp.rmdir(path.join(outputRoot, entry.name), { force: true, recursive: true });
+            if (packageName) throw new Error(`Package membership changed (${entry.name}). Bootstrap all packages first.`);
+            await fsp.rm(path.join(outputRoot, entry.name), { force: true, recursive: true });
             console.log(`Removed ${entry.name}`)
         }
     }
 
-    console.log(`Building ${packages.length} package(s)...`);
-    for (const pkg of packages) {
-        const result = await buildPackage(pkg.packageDir, outputRoot);
-        console.log(`Built ${result.name}@${result.version} (${result.size} bytes)`);
+    const selected = packageName ? packages.filter(pkg => pkg.name === packageName) : packages;
+    if (!selected.length) throw new Error(`Package not found: ${packageName}`);
+    if (packageName) for (const pkg of packages) {
+        if (pkg.name !== packageName && !await exists(path.join(outputRoot, pkg.name, "package.json"))) throw new Error(`Cannot reuse missing package ${pkg.name}. Bootstrap all packages first.`);
     }
+    await buildPackageBatch(selected, outputRoot, config);
 
-    const catalogEntries = await writePackageIndex(outputRoot);
+    const catalogEntries = await writePackageIndex(outputRoot, config);
 
     console.log(`Packages written to ${relativeProjectPath(outputRoot)}`);
     return catalogEntries;
 }
 
+async function buildSelected(pkg, rebuild, watch) {
+    const result = await rebuild();
+    console.log(`Built ${result.name}@${result.version} (${result.size} bytes)`);
+    if (watch) {
+        await watchPackage(pkg.packageDir, rebuild);
+        console.log(`Watching ${result.name}...`);
+    }
+}
+
 async function main() {
     const options = parseArgs(process.argv);
-    const outputRoot = developmentOutput;
-    await fsp.mkdir(outputRoot, { recursive: true });
-    if (!(await fsp.realpath(outputRoot)).startsWith(path.resolve(await fsp.realpath(projectRoot)) + path.sep)) throw new Error("Package output resolved outside the project");
+    const config = loadProjectConfig();
+    const outputRoot = config.candidateRoot;
+    if (!options.local) {
+        await fsp.mkdir(outputRoot, { recursive: true });
+        if (!(await fsp.realpath(outputRoot)).startsWith(path.resolve(await fsp.realpath(projectRoot)) + path.sep)) {
+            throw new Error("Package output resolved outside the project");
+        }
+    }
     if (options.catalogOnly) {
         if (options.packageName || options.watch) throw new Error("--catalog-only cannot be combined with a package name or watch mode");
-        await writePackageIndex(outputRoot);
+        await writePackageIndex(outputRoot, config);
         return;
     }
 
     if (options.packageName) {
-        const pkg = await findPackage(options.packageName);
-        if (!pkg) throw new Error(`Package not found: ${options.packageName}`);
-        const result = await buildPackage(pkg.packageDir, outputRoot);
-        await writePackageIndex(outputRoot);
-        console.log(`Built ${result.name}@${result.version} (${result.size} bytes)`);
-        if (options.watch) {
-            await watchPackage(pkg.packageDir, outputRoot);
-            console.log(`Watching ${result.name}...`);
-        }
+        // A local update only needs the selected source and the verified active
+        // packages. Unfinished manifests in unrelated apps can be ignored.
+        const pkg = options.local
+            ? { name: options.packageName, packageDir: path.join(isSystemPackage(options.packageName) ? systemAppsRoot : appsRoot, options.packageName) }
+            : await findPackage(options.packageName);
+        if (!pkg || !await exists(pkg.packageDir)) throw new Error(`Package not found: ${options.packageName}`);
+        const rebuild = async () => {
+            if (options.local) {
+                const { updateLocalPackages } = await import("./packages/local-update.js");
+                const [result] = await updateLocalPackages(config, pkg.name, async stage => [
+                    await buildPackage(pkg.packageDir, stage, config)
+                ]);
+                return result;
+            }
+            const result = await buildPackage(pkg.packageDir, outputRoot, config);
+            await writePackageIndex(outputRoot, config);
+            return result;
+        };
+        await buildSelected(pkg, rebuild, options.watch);
         return;
     }
 
-    await buildAllPackages(outputRoot);
+    if (options.local) {
+        const selected = await discoverPackages();
+        if (!selected.length) throw new Error("No packages found");
+        const { updateLocalPackages } = await import("./packages/local-update.js");
+        await updateLocalPackages(config, null, stage => buildPackageBatch(selected, stage, config));
+        return;
+    }
+
+    await buildAllPackages(outputRoot, { config });
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) main().catch(error => {

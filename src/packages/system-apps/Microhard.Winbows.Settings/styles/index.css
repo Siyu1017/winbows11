@@ -100,3 +100,27 @@
 [data-theme="dark"] .personalization-choice:hover {
     background: rgb(255 255 255 / 12%);
 }
+
+.setting-button {
+    background: var(--winbows-primary-color);
+    border: none;
+    border-radius: .5rem;
+    color: #fff;
+    cursor: pointer;
+    overflow: hidden;
+    padding: .375rem;
+    text-align: left;
+}
+
+[data-theme="dark"] .setting-button {
+    color: #000;
+}
+
+.setting-button:hover {
+    background: hsl(from var(--winbows-primary-color) h s calc(l + 10));
+}
+
+.setting-button:disabled {
+    cursor: wait;
+    opacity: .65;
+}

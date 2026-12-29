@@ -1,4 +1,4 @@
-import { Driver, RawData, DriverOptions, DriverState } from "./driver";
+import { Driver, RawData, DriverOptions, DriverState, StorageTransactionMode, StorageTransaction, type TransactionTimings } from "./driver";
 import { WinbowsDebugLog } from "../../runtime/debugLog.js";
 
 const dbName = "winbows_fs";
@@ -52,7 +52,7 @@ function request<T>(operation: IDBRequest<T>): Promise<T> {
 function transactionDone(transaction: IDBTransaction): Promise<void> {
     return new Promise((resolve, reject) => {
         transaction.oncomplete = () => resolve();
-        transaction.onabort = transaction.onerror = () => reject(transaction.error ?? new Error("IndexedDB transaction failed"));
+        transaction.onabort = () => reject(transaction.error ?? new Error("IndexedDB transaction aborted"));
     });
 }
 
@@ -60,7 +60,6 @@ const _label = Symbol("IDBDriver.label");
 const _state = Symbol("IDBDriver.state");
 const _db = Symbol("IDBDriver.db");
 const _storeName = Symbol("IDBDriver.storeName");
-const _capacity = Symbol("IDBDriver.capacity");
 const _opening = Symbol("IDBDriver.opening");
 
 export class IndexedDBDriver extends Driver {
@@ -69,7 +68,7 @@ export class IndexedDBDriver extends Driver {
     private [_db]: IDBDatabase | null = null;
     private [_storeName]: string = "files";
     private [_opening]: Promise<IDBDatabase> | null = null;
-    private [_capacity]: { used: number; total?: number } = { used: 0, total: undefined };
+    private initialization: Promise<void> | null = null;
 
     readonly capabilities = {
         writable: true,
@@ -79,8 +78,7 @@ export class IndexedDBDriver extends Driver {
 
     get volume() {
         return {
-            label: this[_label],
-            capacity: this[_capacity]
+            label: this[_label]
         };
     }
 
@@ -111,7 +109,15 @@ export class IndexedDBDriver extends Driver {
 
     private async open(): Promise<IDBDatabase> {
         let db = await openDB(dbName);
-        db = await ensureStore(dbName, db, this[_storeName]);
+        // Another connection may upgrade to the same version for a different store.
+        while (!db.objectStoreNames.contains(this[_storeName])) {
+            try {
+                db = await ensureStore(dbName, db, this[_storeName]);
+            } catch (error) {
+                if (!(error instanceof DOMException) || error.name !== 'VersionError') throw error;
+                db = await openDB(dbName);
+            }
+        }
         this.bindDB(db);
         return db;
     }
@@ -148,21 +154,20 @@ export class IndexedDBDriver extends Driver {
 
     async init() {
         if (this[_state] === DriverState.Operational) return;
-        if (this[_state] === DriverState.Initializing && this[_opening]) {
-            await this[_opening];
-            return;
-        }
+        if (this.initialization) return this.initialization;
 
         this[_state] = DriverState.Initializing;
-
-        try {
-            this[_db] = await this.getDB();
-            this[_state] = DriverState.Operational;
-        } catch (err) {
-            this[_state] = DriverState.Error;
-            console.error("Failed to initialize IndexedDBDriver: ", err);
-            throw err;
-        }
+        this.initialization = (async () => {
+            try {
+                this[_db] = await this.getDB();
+                this[_state] = DriverState.Operational;
+            } catch (err) {
+                this[_state] = DriverState.Error;
+                console.error("Failed to initialize IndexedDBDriver: ", err);
+                throw err;
+            }
+        })();
+        try { await this.initialization; } finally { this.initialization = null; }
     }
 
     async dispose() {
@@ -172,56 +177,77 @@ export class IndexedDBDriver extends Driver {
         this[_state] = DriverState.Closed;
     }
 
-    private async withStore<T>(mode: IDBTransactionMode, operation: (store: IDBObjectStore) => T | Promise<T>): Promise<T> {
-        const tx = await this.transaction(mode);
-        const done = transactionDone(tx);
+    async transact<T>(mode: StorageTransactionMode, operation: (storage: StorageTransaction) => Promise<T>,
+        timings?: TransactionTimings): Promise<T> {
+        const transaction = await this.transaction(mode);
+        const started = timings ? performance.now() : 0;
+        const done = transactionDone(transaction);
+        // Observe aborts even while the callback is awaiting an individual request.
+        void done.catch(() => {});
+        const store = transaction.objectStore(this[_storeName]);
+        function track<T>(kind: keyof TransactionTimings['requests'], operation: IDBRequest<T>): Promise<T> {
+            if (!timings) return request(operation);
+            const start = performance.now();
+            const stats = timings.requests[kind];
+            stats.count++;
+            return request(operation).then(result => {
+                const end = performance.now();
+                timings.firstResponseMs ??= end - started;
+                stats.waitMs += end - start;
+                return result;
+            });
+        }
+        const storage: StorageTransaction = {
+            async read(key) {
+                const entry = await track('read', store.get(key));
+                return entry?.v ? new Uint8Array(entry.v) : null;
+            },
+            async write(key, data) { await track('write', store.put({ k: key, v: data.slice() })); },
+            async delete(key) { await track('delete', store.delete(key)); },
+            async exists(key) { return await track('exists', store.getKey(key)) !== undefined; },
+            async isEmpty() { return await request(store.count()) === 0; },
+            async clear() { await request(store.clear()); }
+        };
         try {
-            const result = await operation(tx.objectStore(this[_storeName]));
+            const result = await operation(storage);
+            const commitStart = timings ? performance.now() : 0;
             await done;
+            if (timings) timings.commitWaitMs = performance.now() - commitStart;
             return result;
         } catch (error) {
-            try { tx.abort(); } catch { /* already finished */ }
+            // Aborting rolls back all successful requests in this operation.
+            try { transaction.abort(); } catch { /* Already aborted or completed. */ }
             await done.catch(() => {});
             throw error;
         }
     }
 
     async read(key: string) {
-        const entry = await this.withStore("readonly", store => request(store.get(key)));
-        return entry?.v ? new Uint8Array(entry.v) : null;
+        return this.transact('readonly', storage => storage.read(key));
     }
 
     async write(key: string, data: RawData) {
-        await this.withStore("readwrite", store => { store.put({ k: key, v: data.slice() }); });
+        return this.transact('readwrite', storage => storage.write(key, data));
     }
 
     async delete(key: string) {
-        await this.withStore("readwrite", store => { store.delete(key); });
+        return this.transact('readwrite', storage => storage.delete(key));
     }
 
     async exists(key: string) {
-        const keyValue = await this.withStore("readonly", store => request(store.getKey(key)));
-        return keyValue !== undefined;
+        return this.transact('readonly', storage => storage.exists(key));
     }
 
     async clear() {
-        await this.withStore("readwrite", store => { store.clear(); });
+        return this.transact('readwrite', storage => storage.clear());
     }
 
-    async getCapacity() {
-        const transaction = await this.transaction("readonly");
-        const done = transactionDone(transaction);
-        const entries = await request(transaction.objectStore(this[_storeName]).getAll()) as Array<{ v?: ArrayBuffer | Uint8Array }>;
-        await done;
-
-        this[_capacity].used = entries.reduce((total, entry) => total + (entry.v?.byteLength ?? 0), 0);
-        let estimate;
+    async getQuota() {
         try {
-            estimate = await globalThis.navigator?.storage?.estimate?.();
+            return (await globalThis.navigator?.storage?.estimate?.())?.quota;
         } catch (error) {
             console.warn('Storage estimate failed:', error);
+            return undefined;
         }
-        this[_capacity].total = estimate?.quota;
-        return { ...this[_capacity] };
     }
 }

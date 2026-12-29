@@ -1,3 +1,5 @@
+import { formatByteCount, formatBytes } from '../shared/explorer/file-system.js';
+
 let theme = System.theme.get();
 browserWindow.setTheme(theme);
 if (theme == 'dark') {
@@ -15,58 +17,32 @@ System.theme.onChange(theme => {
     }
 })
 
-function safeEscape(html) {
-    return html.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+function formatDate(date) {
+    return date.toLocaleString(Localization.locale, { dateStyle: 'short', timeStyle: 'medium' });
 }
 
-function numberWithCommas(x) {
-    return x.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-}
-
-function formatDate(date, fmt = 'yyyy-MM-dd hh:mm:ss') {
-    const o = {
-        'M+': date.getMonth() + 1,
-        'd+': date.getDate(),
-        'h+': date.getHours(),
-        'm+': date.getMinutes(),
-        's+': date.getSeconds(),
-        'q+': Math.floor((date.getMonth() + 3) / 3),
-        S: date.getMilliseconds()
-    };
-    if (/(y+)/.test(fmt)) fmt = fmt.replace(RegExp.$1, String(date.getFullYear()).slice(4 - RegExp.$1.length));
-    for (const k in o) {
-        if (new RegExp(`(${k})`).test(fmt)) {
-            fmt = fmt.replace(RegExp.$1, RegExp.$1.length === 1 ? o[k] : `00${o[k]}`.slice(String(o[k]).length));
-        }
-    }
-    return fmt;
-}
-
-function formatBytes(bytes, decimals = 2) {
-    if (bytes === 0) return '0Bytes';
-    const k = 1024;
-    const dm = decimals < 0 ? 0 : decimals;
-    const sizes = ['Bytes', 'KB', 'MB', 'GB', 'TB', 'PB', 'EB', 'ZB', 'YB'];
-
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return parseFloat((bytes / Math.pow(k, i)).toFixed(dm)) + ' ' + sizes[i];
+function formatSize(size) {
+    return Localization.t('properties.bytes', {
+        size: formatBytes(size),
+        bytes: formatByteCount(size, size.toLocaleString(Localization.locale))
+    });
 }
 
 function getFileSlots(entry, stat) {
     return [
         {
-            title: 'General',
+            title: Localization.t('properties.general'),
             items: [
-                { type: 'row', name: 'Name', value: path.basename(entry) },
-                { type: 'row', name: 'Type of file', value: path.extname(entry) || 'Unknown' },
+                { type: 'row', name: 'properties.name', value: path.basename(entry) },
+                { type: 'row', name: 'properties.fileType', value: path.extname(entry) || Localization.t('transfer.unknown') },
                 { type: 'separator' },
-                { type: 'row', name: 'Location', value: path.dirname(entry) },
-                { type: 'row', name: 'Size', value: `${formatBytes(stat.size)} (${numberWithCommas(stat.size)} Bytes)` },
-                { type: 'row', name: 'Size on disk', value: `${formatBytes(stat.size)} (${numberWithCommas(stat.size)} Bytes)` },
+                { type: 'row', name: 'properties.location', value: path.dirname(entry) },
+                { type: 'row', id: 'size', name: 'properties.size', value: formatSize(stat.size) },
+                { type: 'row', id: 'size-on-disk', name: 'properties.diskSize', value: formatSize(stat.size) },
                 { type: 'separator' },
-                { type: 'row', name: 'Created', value: formatDate(stat.birthtime, 'yyyy/MM/dd, hh:mm:ss') },
-                { type: 'row', name: 'Modified', value: formatDate(stat.mtime, 'yyyy/MM/dd, hh:mm:ss') },
-                { type: 'row', name: 'Accessed', value: formatDate(stat.atime, 'yyyy/MM/dd, hh:mm:ss') },
+                { type: 'row', name: 'properties.created', value: formatDate(stat.birthtime) },
+                { type: 'row', name: 'properties.modified', value: formatDate(stat.mtime) },
+                { type: 'row', name: 'properties.accessed', value: formatDate(stat.atime) },
             ]
         }
     ]
@@ -75,16 +51,16 @@ function getFileSlots(entry, stat) {
 function getFolderSlots(entry, stat) {
     return [
         {
-            title: 'General',
+            title: Localization.t('properties.general'),
             items: [
-                { type: 'row', name: 'Name', value: path.basename(entry) },
-                { type: 'row', name: 'Type', value: 'File folder' },
-                { type: 'row', name: 'Location', value: path.dirname(entry) },
-                { type: 'row', id: 'size', name: 'Size', value: 'Calculating...' },
-                { type: 'row', id: 'size-on-disk', name: 'Size on disk', value: 'Calculating...' },
-                { type: 'row', id: 'contains', name: 'Contains', value: 'Calculating...' },
+                { type: 'row', name: 'properties.name', value: path.basename(entry) },
+                { type: 'row', name: 'properties.type', value: Localization.t('properties.folder') },
+                { type: 'row', name: 'properties.location', value: path.dirname(entry) },
+                { type: 'row', id: 'size', name: 'properties.size', value: Localization.t('properties.calculating') },
+                { type: 'row', id: 'size-on-disk', name: 'properties.diskSize', value: Localization.t('properties.calculating') },
+                { type: 'row', id: 'contains', name: 'properties.contains', value: Localization.t('properties.calculating') },
                 { type: 'separator' },
-                { type: 'row', name: 'Created', value: formatDate(stat.birthtime, 'yyyy/MM/dd, hh:mm:ss') },
+                { type: 'row', name: 'properties.created', value: formatDate(stat.birthtime) },
             ]
         }
     ]
@@ -109,7 +85,7 @@ function renderSlots(slots) {
 
                 const name = document.createElement('div');
                 name.className = 'row-cell';
-                name.textContent = `${item.name}:`;
+                name.textContent = Localization.t('properties.label', { name: Localization.t(item.name) });
 
                 const value = document.createElement('div');
                 value.className = 'row-cell';
@@ -168,7 +144,7 @@ async function getFolderInfo(entry, onUpdate) {
 const entry = process.args?.entry || process.env?.entry || '';
 if (!entry) throw new Error('No entry specified');
 
-process.title = `${safeEscape(path.basename(entry))} Properties`;
+process.title = Localization.t('properties.title', { name: path.basename(entry) });
 
 const stat = await fs.stat(entry);
 const isDirectory = stat.isDirectory();
@@ -222,19 +198,30 @@ document.head.append(style);
 document.body.innerHTML = '';
 document.body.append(container);
 
-if (isDirectory) {
-    const contains = container.querySelector('[data-id="contains"] .row-cell:last-child');
+let currentSize = isDirectory ? null : stat.size;
+function updateSize(size) {
+    currentSize = size;
     const sizeEl = container.querySelector('[data-id="size"] .row-cell:last-child');
     const sizeOnDisk = container.querySelector('[data-id="size-on-disk"] .row-cell:last-child');
+    sizeEl.textContent = sizeOnDisk.textContent = formatSize(size);
+}
+
+Localization.onChange(() => {
+    if (currentSize !== null) updateSize(currentSize);
+});
+
+if (isDirectory) {
+    const contains = container.querySelector('[data-id="contains"] .row-cell:last-child');
 
     getFolderInfo(entry, ({ files, folders, size }) => {
-        if (contains) contains.textContent = `${files} Files, ${folders} Folders`;
-        if (sizeEl) sizeEl.textContent = `${formatBytes(size)} (${numberWithCommas(size)} Bytes)`;
-        if (sizeOnDisk) sizeOnDisk.textContent = `${formatBytes(size)} (${numberWithCommas(size)} Bytes)`;
+        if (contains) contains.textContent = Localization.t('properties.itemCount', { files, folders });
+        updateSize(size);
     }).catch(error => {
-        if (contains) contains.textContent = 'Unable to calculate';
-        if (sizeEl) sizeEl.textContent = 'Unable to calculate';
-        if (sizeOnDisk) sizeOnDisk.textContent = 'Unable to calculate';
+        if (contains) contains.textContent = Localization.t('properties.calculationFailed');
+        currentSize = null;
+        for (const value of container.querySelectorAll('[data-id^="size"] .row-cell:last-child')) {
+            value.textContent = Localization.t('properties.calculationFailed');
+        }
         console.error(error);
     });
 }

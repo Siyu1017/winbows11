@@ -1,0 +1,19 @@
+{
+    "app.title": "記事本",
+    "tab.untitled": "未命名",
+    "menu.file": "檔案",
+    "menu.new": "新增檔案",
+    "menu.open": "開啟檔案…",
+    "menu.save": "儲存",
+    "menu.saveAs": "另存新檔…",
+    "menu.exit": "結束",
+    "menu.edit": "編輯",
+    "menu.undo": "復原",
+    "menu.redo": "重做",
+    "menu.cut": "剪下",
+    "menu.copy": "複製",
+    "menu.paste": "貼上",
+    "menu.selectAll": "全選",
+    "menu.view": "檢視",
+    "menu.font": "字型"
+}

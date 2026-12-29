@@ -81,9 +81,9 @@ export function isUsingMemorySystemVFS(): boolean {
 
 /** Return public volume metadata without exposing the mounted driver. */
 export async function enumerateSystemVolumes(): Promise<VolumeInfo[]> {
-    await initializeSystemVFS();
+    const vfs = await initializeSystemVFS();
     if (!systemDriver) return [];
-    const capacity = await systemDriver.getCapacity?.();
+    const capacity = await vfs.getCapacity();
     return [{
         id: systemDriver.id,
         mountPath: `${systemDriver.id}:/`,

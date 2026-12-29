@@ -15,6 +15,18 @@ interface CommandConfig {
 }
 
 declare namespace System {
+    /** The signed-in account and its configured profile directories. */
+    const user: WRTUserAccount;
+    const knownFolders: WRTKnownFolders;
+
+    namespace language {
+        const locale: string;
+        const preference: string | null;
+        const supportedLocales: readonly string[];
+        /** Use null to follow the browser's language preferences. */
+        function setLocale(locale: string | null): void;
+    }
+
     namespace pins {
         type Target = 'taskbar' | 'start';
         function isPinned(packageName: string, target: Target): boolean;
@@ -58,6 +70,8 @@ declare namespace System {
             persistent: boolean; writable: boolean; capacity?: { used: number; total?: number };
         };
         function enumerateVolumes(): Promise<VolumeInfo[]>;
+        /** Check file presence and type for the running build's bundled system resources. */
+        function checkSystemResources(): Promise<{ expected: number; present: number; missing: number }>;
     }
 
     namespace commandRegistry {

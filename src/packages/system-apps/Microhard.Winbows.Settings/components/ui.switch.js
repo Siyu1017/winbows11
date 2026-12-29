@@ -1,3 +1,5 @@
+const { localize } = await requireAsync('../localize.js');
+
 function Switch(config = {}, handler = function () { }) {
     const switchElement = document.createElement('label');
     const switchCheckbox = document.createElement('input');
@@ -13,13 +15,12 @@ function Switch(config = {}, handler = function () { }) {
         switchElement.classList.add('disabled');
     }
     if (config.checked == true) {
-        switchLabel.innerHTML = 'On';
         switchCheckbox.checked = true;
-    } else {
-        switchLabel.innerHTML = 'Off';
     }
+    const renderLabel = () => localize(switchLabel, switchCheckbox.checked ? 'control.on' : 'control.off');
+    renderLabel();
     switchCheckbox.addEventListener('change', () => {
-        switchLabel.innerHTML = switchCheckbox.checked ? 'On' : 'Off';
+        renderLabel();
         handler({
             target: switchCheckbox,
             value: switchCheckbox.checked,

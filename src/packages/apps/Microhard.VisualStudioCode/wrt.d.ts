@@ -110,11 +110,31 @@ declare class PipeServer {
     disconnect(clientId: string): void;
     close(): void;
 }
+interface WRTUserAccount {
+    readonly id: string;
+    readonly username: string;
+    readonly displayName: string;
+    readonly profilePath: string;
+}
+
+interface WRTKnownFolders {
+    readonly UserProfile: string;
+    readonly Desktop: string;
+    readonly Documents: string;
+    readonly Downloads: string;
+    readonly Pictures: string;
+    readonly Music: string;
+    readonly Videos: string;
+    readonly AppData: string;
+    readonly LocalAppData: string;
+    readonly Temp: string;
+}
+
 declare class Process extends EventEmitter {
     constructor(options?: {
         cwd?: string; name?: string; ppid?: number; type?: 'cli' | 'gui';
         isTTY?: boolean | Partial<Record<'stdin' | 'stdout' | 'stderr', boolean>>;
-        user?: { username: string; profile: string };
+        user?: WRTUserAccount;
         env?: { [key: string]: string | undefined };
         stdin?: stdio.InputStream; stdout?: stdio.OutputStream; stderr?: stdio.OutputStream;
     });
@@ -127,7 +147,12 @@ declare class Process extends EventEmitter {
 
     env: { [key: string]: string | undefined; };
     readonly type: 'cli' | 'gui';
-    readonly user: { username: string; profile: string };
+    readonly user: WRTUserAccount & {
+        /** @deprecated Use profilePath instead. */
+        readonly profile: string;
+    };
+    /** Configured profile directories for this process's account. */
+    readonly knownFolders: WRTKnownFolders;
     exitCode: number | null | undefined;
     arch: string;
     version: string;
@@ -220,7 +245,7 @@ declare class ShellInstance extends EventEmitter {
     root: string;
 
     /**
-     * Current working directory ( without disk letter, e.g. /User/Documents/ )
+     * Current working directory (without disk letter)
      */
     pwd: string;
     env: { [key: string]: string; };
@@ -259,6 +284,18 @@ interface CommandConfig {
 }
 
 declare namespace System {
+    /** The signed-in account and its configured profile directories. */
+    const user: WRTUserAccount;
+    const knownFolders: WRTKnownFolders;
+
+    namespace language {
+        const locale: string;
+        const preference: string | null;
+        const supportedLocales: readonly string[];
+        /** Use null to follow the browser's language preferences. */
+        function setLocale(locale: string | null): void;
+    }
+
     namespace pins {
         type Target = 'taskbar' | 'start';
         function isPinned(packageName: string, target: Target): boolean;
@@ -302,6 +339,8 @@ declare namespace System {
             persistent: boolean; writable: boolean; capacity?: { used: number; total?: number };
         };
         function enumerateVolumes(): Promise<VolumeInfo[]>;
+        /** Check file presence and type for the running build's bundled system resources. */
+        function checkSystemResources(): Promise<{ expected: number; present: number; missing: number }>;
     }
 
     namespace commandRegistry {
@@ -474,7 +513,7 @@ declare namespace fs {
   function readdir(path: PathLike, options?: { recursive?: boolean }): Promise<string[]>;
   function readdir(path: PathLike, options: { withFileTypes: true; recursive?: boolean }): Promise<Dirent[]>;
   function realpath(path: PathLike): Promise<string>;
-  function rename(source: PathLike, destination: PathLike): Promise<void>;
+  function rename(source: PathLike, destination: PathLike, options?: { overwrite?: boolean }): Promise<void>;
   function rm(path: PathLike, options?: { recursive?: boolean; force?: boolean }): Promise<void>;
   function rmdir(path: PathLike, options?: { recursive?: boolean }): Promise<void>;
   function stat(path: PathLike): Promise<Stats>;
@@ -565,4 +604,15 @@ declare const process: Process;
      * Browser window APIs for GUI applications.
      */
     const browserWindow: InternalBrowserWindow;
+
+    /**
+     * Translations scoped to the verified package that owns this runtime.
+     * Standalone scripts can use the current locale and an explicit text fallback.
+     */
+    const Localization: {
+        readonly locale: string;
+        t(key: string, params?: Record<string, string | number | boolean | null | undefined>, fallback?: string): string;
+        /** Returns an unsubscribe function. Subscriptions end automatically when the runtime exits. */
+        onChange(listener: (locale: string) => void): () => void;
+    };
 

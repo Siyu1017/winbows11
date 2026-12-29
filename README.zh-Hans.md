@@ -249,23 +249,47 @@ Winbows11 仍在持续开发中，目前主要规划包括：
 
 ## 开发
 
-安装项目依赖：
+### 更新本地软件包
+
+如果 `public/packages/` 已有验证通过的软件包，且密钥匹配，修改 Settings 后可以保留桌面并执行以下命令。官方维护者可以使用现有密钥。使用独立密钥的新工作目录请先按照下方步骤执行 Bootstrap。
 
 ```bash
-npm install
+npm run packages:build-app -- Microhard.Winbows.Settings --local
 ```
 
-创建开发版本：
+执行 `npm run packages:build-app -- --local` 可一次构建并更新全部本地软件包。使用 `--watch` 时仍须指定一个软件包名称。
+
+在 Store 依次选择“检查更新”、“更新”和“打开”。重新加载可能会自动安装系统软件包。本地签名沿用当前的 Catalog Sequence，发布历史和快照保持原样。首次初始化正式历史时，请先确认使用的是已验证的正式发布基准，再进行本地更新。
+
+### 独立开发密钥
+
+请在独立的开发工作目录使用 Node.js 24。Git 会忽略生成的 HTML 页面、软件包、构建信息、Scripts 和 Styles。先安装依赖并生成两组独立的 Ed25519 密钥。
+
+生成前可在 `.env.local` 中指定 `WINBOWS_SYSTEM_PRIVATE_KEY_PATH` 和 `WINBOWS_CATALOG_PRIVATE_KEY_PATH`。默认使用 `.env` 中的路径，公钥会写入对应私钥的目录。以下为默认路径。
+
+```dotenv
+WINBOWS_SYSTEM_PRIVATE_KEY_PATH=keys/winbows-system-private.pem
+WINBOWS_CATALOG_PRIVATE_KEY_PATH=keys/winbows-catalog-private.pem
+```
 
 ```bash
+npm ci
+npm run keys:generate
+```
+
+替换现有密钥时，请完整输入生成器显示的确认句。其他输入会取消整个操作。官方密钥受到保护。
+
+将 `keys/winbows-system-public.pem` 的公钥填入 `src/shared/packages/system-key.js` 的 `SYSTEM_PACKAGE_PUBLIC_KEY`，并将 `keys/winbows-catalog-public.pem` 的公钥填入 `src/shared/packages/catalog-key.js` 的 `SYSTEM_CATALOG_PUBLIC_KEY`。保留两个 `OFFICIAL_*` 常量。
+
+```bash
+npm run packages:bootstrap
 npm run build:dev
-```
-
-启动开发服务器：
-
-```bash
 npm run start:dev
 ```
+
+如果旧工作目录已有官方签名软件包，首次请改用 `npm run packages:bootstrap -- --replace-published-baseline`。密钥与发布历史保留在 Git 忽略的 `keys/` 目录。
+
+修改系统软件包后，根据需要执行该 App 原有的构建、停止本地服务器，再执行 `npm run packages:bootstrap -- Microhard.Winbows.FileExplorer`（替换为对应软件包名称）来启用新的签名快照。签名密钥或记录的 Catalog Identity 发生变化时，重新构建内核并启动服务器。浏览器会使用构建时嵌入的公钥验证自定义软件包。
 
 监视源代码变更并自动重新构建：
 
@@ -285,9 +309,7 @@ npm run type-check
 npm run build
 ```
 
-生成的网站与 Winbows11 系统文件会输出到 `public/`。
-
-如需同时发布软件包与内核的正式版本，请运行 `npm run release`。已验证的发布快照及 GitHub Release ZIP 将保存至 `dev/releases/ready/`。详见 [本地发布与仅部署指南](RELEASE.md)。
+官方发布命令会核对两组官方公钥。详见[本地发布指南](RELEASE.md)。
 
 使用 GUI、CLI 或 Rollup 模板创建应用程序包骨架：
 
@@ -296,6 +318,8 @@ npm run packages:create-app
 ```
 
 应用程序源代码位于 `src/packages/apps/`，系统应用程序源代码位于 `src/packages/system-apps/`。WRT TypeScript 类型声明维护于 `types/wrt/`，可运行的 SDK 示例位于 `public/User/Documents/sdk-v1/examples/`。
+
+如需添加软件包翻译或贡献 Winbows11 显示语言，请参阅 [WRT 软件包本地化指南](src/os/kernel/wrt/README.md#localizing-a-wrt-package)。
 
 ## 项目结构
 
