@@ -260,6 +260,12 @@ export function createDirectoryItemRenderer({ navigate, getSelected, setSelected
                 System.shell.execCommand(shortcut.command);
             } else if (extension === '.wrt') {
                 System.shell.execCommand(`"${filePath}"`);
+            } else if (extension === '.wbsf') {
+                fs.readFile(filePath, 'utf-8').then(script => {
+                    script.split('\n').filter(line => line.trim().length > 0).forEach(line => {
+                        System.shell.execCommand(line.trim());
+                    })
+                })
             } else {
                 openFile(filePath);
             }
