@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+## v1.2.0-rc.1 (2026-12-29)
+
 ### Improved
 
 - Increased window resize hit areas for easier resizing, especially on touch devices
