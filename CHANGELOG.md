@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+### Improved
+
+- Added browser and environment information to kernel error reports to help diagnose browser-specific issues
+
 ## v1.1.2 (2026-12-22)
 
 ### Fixed
