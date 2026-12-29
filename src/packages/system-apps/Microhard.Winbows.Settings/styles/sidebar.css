@@ -1,14 +1,12 @@
 .sidebar-container {
     width: 18rem;
     height: 100%;
-    overflow: hidden;
 }
 
 .sidebar {
     display: flex;
     flex-direction: column;
     gap: 1rem;
-    overflow: hidden;
     height: 100%;
 }
 
@@ -124,8 +122,9 @@
 }
 
 .page-list-container {
-    height: -webkit-fill-available;
     overflow: hidden;
+    max-height: -webkit-fill-available;
+    height: 100%;
 }
 
 .page-list {

@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+### Fixed
+
+- Fixed an issue where the Settings sidebar could not scroll in Safari
+
 ## v1.2.0-beta.5 (2026-12-29)
 
 ### Added

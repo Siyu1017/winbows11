@@ -101,7 +101,11 @@
     background: rgb(255 255 255 / 5%);
 }
 
-.app-sidebar {}
+.app-sidebar {
+    height: 100%;
+    overflow-y: hidden;
+    min-width: 18rem;
+}
 
 .app-page {
     width: -webkit-fill-available;
