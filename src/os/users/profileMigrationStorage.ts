@@ -1,6 +1,7 @@
 import type { NodeFS, Stats } from '../fs/nodeFs';
 import type { FileVersionGuard } from '../fs/core/types';
 import path from '../fs/path';
+import { randomUUID } from '../../shared/crypto/random';
 import type { UserAccount } from './userProfile';
 
 export const PROFILE_MIGRATION_ROOT = 'C:/ProgramData/Winbows/UserProfileMigrations';
@@ -59,7 +60,7 @@ export async function readLegacyImportReceipt(fs: NodeFS) {
 export async function beginLegacyImport(fs: NodeFS) {
     await fs.mkdir(PROFILE_MIGRATION_ROOT, { recursive: true });
     const { guard } = await readLegacyImportReceipt(fs);
-    const receipt: ImportReceipt = { schemaVersion: 1, id: crypto.randomUUID(), status: 'pending' };
+    const receipt: ImportReceipt = { schemaVersion: 1, id: randomUUID(), status: 'pending' };
     await fs.writeFile(IMPORT_RECEIPT, JSON.stringify(receipt), { expectedVersions: [guard] });
     const written = await readLegacyImportReceipt(fs);
     if (written.receipt?.id !== receipt.id || written.receipt.status !== 'pending') throw new Error('Legacy import receipt changed before import.');

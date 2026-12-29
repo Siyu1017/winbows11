@@ -28,6 +28,8 @@ All notable changes to this project will be documented in this file.
 - Prevented copying files or folders onto themselves, including through aliases, and copying folders into their own subtrees
 - Fixed signing v1 to v2 migration so a missing release or a download or verification failure for an optional package no longer blocks other packages from migrating
 - Prevented users from deferring migration when an interrupted installation left a package partially replaced, even if its old receipt was still present
+- Fixed startup, profile migration, temporary file creation, and File Explorer operations on HTTP connections where `crypto.randomUUID()` is unavailable
+- Fixed desktop drops of URLs without a suggested filename on HTTP connections where `crypto.subtle` is unavailable
 
 ## v1.2.0-beta.4 (2026-12-27)
 

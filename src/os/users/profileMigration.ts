@@ -1,6 +1,7 @@
 import type { NodeFS } from '../fs/nodeFs';
 import type { InodeTimestamps, FileVersionGuard } from '../fs/core/types';
 import path from '../fs/path';
+import { randomUUID } from '../../shared/crypto/random';
 import { defaultUser, getCurrentUser, getKnownFolders, type UserAccount } from './userProfile';
 import { migrateLegacyProfile, verifyLegacyProfile, LEGACY_PROFILE_ROOT, candidateIndex } from './legacyProfileMigration';
 import { PROFILE_MIGRATION_ROOT, getProfileMigrationDirectory, readMigrationJSON, readVersionedMigrationJSON, readLegacyImportReceipt } from './profileMigrationStorage';
@@ -191,7 +192,7 @@ async function executeMigrations(fs: NodeFS, user: Readonly<UserAccount>, onStat
                 continue;
             }
             await fs.mkdir(directory, { recursive: true });
-            const runId = crypto.randomUUID();
+            const runId = randomUUID();
             await fs.writeFile(filename, JSON.stringify({ ...identity, legacyImportId, status: 'running', startedAt, runId }),
                 { expectedVersions: [previous.guard, importState.guard] });
             const running = await readVersionedMigrationJSON(fs, filename);

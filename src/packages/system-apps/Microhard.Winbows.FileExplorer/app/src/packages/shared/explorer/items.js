@@ -1,4 +1,5 @@
 import { appPath, folderIcon, getImageURL, iconRoot, removePath } from './file-system.js';
+import { randomUUID } from '../../../../../../../../shared/crypto/random.ts';
 
 function createItemElements(filePath) {
     const item = document.createElement('div');
@@ -78,7 +79,7 @@ async function runAsApplication(filePath) {
     if (path.extname(filePath) === '.wrt') {
         return System.shell.execCommand(`"${filePath}"`);
     }
-    const tmp = path.join(process.knownFolders.Temp, `${crypto.randomUUID()}.wrt`);
+    const tmp = path.join(process.knownFolders.Temp, `${randomUUID()}.wrt`);
     const file = await fs.readFile(filePath, 'utf-8');
     await fs.mkdir(process.knownFolders.Temp, { recursive: true });
     await fs.writeFile(tmp, file);

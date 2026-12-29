@@ -1,4 +1,5 @@
 import { FS, VFSError } from './core/vfs';
+import { randomUUID } from '../../shared/crypto/random';
 import type { InodeTimestamps, FileVersionGuard, MigrationCreation } from './core/types';
 
 type PathLike = string;
@@ -323,7 +324,7 @@ export class NodeFS {
 
     async mkdtemp(prefix: string): Promise<string> {
         for (let attempt = 0; attempt < 16; attempt++) {
-            const path = `${prefix}${crypto.randomUUID().replaceAll('-', '').slice(0, 6)}`;
+            const path = `${prefix}${randomUUID().replaceAll('-', '').slice(0, 6)}`;
 
             try {
                 await this.view.mkdir(path);

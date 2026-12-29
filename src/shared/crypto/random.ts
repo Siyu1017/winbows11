@@ -1,4 +1,5 @@
-export function randomUUID(): string {
+// Keep this helper valid JavaScript for the File Explorer Rollup build.
+export function randomUUID() {
     if (typeof crypto.randomUUID === "function") {
         return crypto.randomUUID();
     }

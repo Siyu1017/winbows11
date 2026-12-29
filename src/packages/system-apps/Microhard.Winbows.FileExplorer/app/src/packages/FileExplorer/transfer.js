@@ -1,4 +1,5 @@
 import { appPath } from '../shared/explorer/file-system.js';
+import { randomUUID } from '../../../../../../../shared/crypto/random.ts';
 
 async function copyName(directory, source, isFile) {
     const extension = isFile ? path.extname(source) : '';
@@ -99,7 +100,7 @@ export async function transferFiles(clipboard, directory) {
     const moving = clipboard.operation === 'cut';
     const paths = clipboard.paths;
     const changed = new Set();
-    const pipe = 'system://explorer-file-transfer/' + crypto.randomUUID();
+    const pipe = 'system://explorer-file-transfer/' + randomUUID();
     const channel = IPC.listen(pipe);
     const win = new WApplication.BrowserWindow({
         x: 0, y: 0, width: 480, height: 250, type: 'popup', theme: 'system',

@@ -1,3 +1,4 @@
+import { sha256 } from "@noble/hashes/sha2.js";
 import i18n from "../../i18n/i18n";
 import { randomID } from "../../../shared/utils";
 import fsUtils from "../../fs/path";
@@ -77,9 +78,8 @@ export default function DropHandler(ctx: DropContext, parameters: { dropZone: HT
         allowed = false;
 
         async function hashURL(url: string) {
-            return crypto.subtle.digest('SHA-256', new TextEncoder().encode(url)).then(buf =>
-                Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('')
-            );
+            const digest = sha256(new TextEncoder().encode(url));
+            return Array.from(digest, b => b.toString(16).padStart(2, '0')).join('');
         }
 
         const items = e.dataTransfer.items;
