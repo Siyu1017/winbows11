@@ -43,7 +43,8 @@ try {
     async function compile(metadata) {
         const generated = path.join(root, metadata.build_id);
         const configs = webpackConfig({
-            BUILD_ID: metadata.build_id, PUBLIC_DIR: generated, CATALOG_IDENTITY: identity, FILE_TABLE: () => metadata.table
+            BUILD_ID: metadata.build_id, PUBLIC_DIR: generated, CATALOG_IDENTITY: identity,
+            RESOURCES: () => ({ fileTable: metadata.table, totalSize: metadata.size })
         }, { mode });
         const [kernel] = configs;
         useTestPublicKeys(kernel, root, publicKeys);

@@ -219,7 +219,7 @@ async function prompt(origin, choice = 'Install') {
     await cdp('Page.navigate', { url });
     await waitFor('installation prompt', () => evaluate(`location.href === '${url}' &&
         document.querySelector('.confirm-button:not(.outline)')?.textContent === 'Install'`).catch(() => false));
-    assert.equal(await evaluate('window.needsUpdate'), true);
+    await waitFor('kernel download', () => evaluate('window.needsUpdate'));
     await evaluate(`(() => {
         window.initialDocument = document;
         const buttons = [...document.querySelectorAll('.confirm-button')];

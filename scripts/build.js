@@ -125,7 +125,7 @@ async function main() {
     const config = typeof webpackConfig === "function"
         ? webpackConfig({
             BUILD_ID: buildId, PRIVATE_SOURCE_MAPS: mapDirectory, PUBLIC_DIR: publicDir,
-            CATALOG_IDENTITY: catalogIdentity, FILE_TABLE: () => resources.fileTable
+            CATALOG_IDENTITY: catalogIdentity, RESOURCES: () => resources
         }, { mode })
         : webpackConfig;
 
@@ -133,7 +133,7 @@ async function main() {
     for (const item of configs) item.mode ??= mode;
 
     const compiler = webpack(configs);
-    // Share a single snapshot with the kernel and build.json, including on watch rebuilds.
+    // Share a single snapshot with the kernel, pages and build metadata, including on watch rebuilds.
     compiler.compilers[0].hooks.beforeCompile.tap("ResourceTable", () => {
         resources = generateFileTable(publicDir);
         if (!STARTUP_SYSTEM_RESOURCES.every(file => resources.fileTable.includes(file))) {

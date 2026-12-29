@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+### Improved
+
+- The installation prompt now appears while the kernel downloads, improving the startup experience on slow connections
+- Added a startup loading message to provide feedback while the kernel downloads
+
 ## v1.2.0-rc.1 (2026-12-29)
 
 ### Improved

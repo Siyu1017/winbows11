@@ -201,7 +201,6 @@ Object.defineProperty(window.modes, 'dev', {
     window.needsUpdate = false;
     const localBuildId = localStorage.getItem('WINBOWS_BUILD_ID');
     const scriptEl = document.createElement('script');
-    let latestBuildData = null;
     let usingROM = false;
 
     let showed = false;
@@ -252,45 +251,9 @@ Object.defineProperty(window.modes, 'dev', {
             console.error('Failed to read KERNEL.js from ROM.');
         }
     } else {
-        try {
-            const req = await fetch(`/assets/scripts/kernel.js?timestamp=${new Date().getTime()}`);
-            if (!req.ok) throw new Error(`Kernel download failed: HTTP ${req.status}`);
-            const kernelContent = await req.text();
-            scriptEl.textContent = kernelContent + '\n//# sourceURL=kernel.js';
-
-            rom.write('KERNEL.js', kernelContent);
-        } catch (e) {
-            showErrorWindow(e);
-
-            if (rom.exists('KERNEL.js')) {
-                scriptEl.textContent = rom.read('KERNEL.js');
-                usingROM = true;
-            } else {
-                console.error('Failed to read KERNEL.js from ROM.');
-            }
-        }
-
-        console.log(__BUILD_ID__)
-        if (localBuildId != __BUILD_ID__) {
-            // needs to update
-            window.needsUpdate = true;
-
-            if (getJsonFromURL()['bypass-installation']) {
-                localStorage.setItem('WINBOWS_BUILD_ID', __BUILD_ID__);
-                location.reload();
-                return;
-            }
-        }
-
-        if (!reinstall && !usingROM && localBuildId != __BUILD_ID__ && !getJsonFromURL()['skip-installation']) {
+        function showInstallConfirmation() {
             document.body.style.backgroundImage = 'linear-gradient(transparent, transparent)'
             document.body.style.transition = 'background-image .2s ease-in-out';
-
-            try {
-                const req = await fetch(`/build-fetch.json?timestamp=${new Date().getTime()}`);
-                const data = await req.json();
-                latestBuildData = data;
-            } catch (e) { console.log(e); }
 
             function formatBytes(bytes, decimals = 2) {
                 if (bytes === 0) return '0Bytes';
@@ -302,10 +265,10 @@ Object.defineProperty(window.modes, 'dev', {
                 return parseFloat((bytes / Math.pow(k, i)).toFixed(dm)) + sizes[i];
             }
 
-            var buildSize = latestBuildData != null ? formatBytes(latestBuildData.size, 0) : i18n.t('install.unknownSize');
-            var predictedInstallationTime = latestBuildData != null
-                ? i18n.t('install.minutes', { count: Math.ceil((latestBuildData.size / 1024 / 1024) / ((navigator.connection?.downlink || 2) / 4) / 60) })
-                : i18n.t('install.unknownTime');
+            var buildSize = formatBytes(__BUILD_SIZE__, 0);
+            var predictedInstallationTime = i18n.t('install.minutes', {
+                count: Math.ceil((__BUILD_SIZE__ / 1024 / 1024) / ((navigator.connection?.downlink || 2) / 4) / 60)
+            });
 
             var confirm = document.createElement('div');
             var confirmWindow = document.createElement('div');
@@ -371,32 +334,81 @@ Object.defineProperty(window.modes, 'dev', {
             document.body.style.backgroundPosition = 'center';
             document.body.style.backgroundSize = 'cover';
             document.body.style.backgroundRepeat = 'no-repeat';
-            document.body.style.backgroundImage = 'url(./Winbows/Web/Wallpaper/img-low-quality.jpg)';
+            document.body.style.backgroundImage = 'url(data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEAAAAAAAD/4gHYSUNDX1BST0ZJTEUAAQEAAAHIAAAAAAQwAABtbnRyUkdCIFhZWiAH4AABAAEAAAAAAABhY3NwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAA9tYAAQAAAADTLQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAlkZXNjAAAA8AAAACRyWFlaAAABFAAAABRnWFlaAAABKAAAABRiWFlaAAABPAAAABR3dHB0AAABUAAAABRyVFJDAAABZAAAAChnVFJDAAABZAAAAChiVFJDAAABZAAAAChjcHJ0AAABjAAAADxtbHVjAAAAAAAAAAEAAAAMZW5VUwAAAAgAAAAcAHMAUgBHAEJYWVogAAAAAAAAb6IAADj1AAADkFhZWiAAAAAAAABimQAAt4UAABjaWFlaIAAAAAAAACSgAAAPhAAAts9YWVogAAAAAAAA9tYAAQAAAADTLXBhcmEAAAAAAAQAAAACZmYAAPKnAAANWQAAE9AAAApbAAAAAAAAAABtbHVjAAAAAAAAAAEAAAAMZW5VUwAAACAAAAAcAEcAbwBvAGcAbABlACAASQBuAGMALgAgADIAMAAxADb/2wBDACgcHiMeGSgjISMtKygwPGRBPDc3PHtYXUlkkYCZlo+AjIqgtObDoKrarYqMyP/L2u71////m8H////6/+b9//j/2wBDASstLTw1PHZBQXb4pYyl+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj/wAARCABDAGwDASIAAhEBAxEB/8QAGgAAAgMBAQAAAAAAAAAAAAAAAAECAwQFBv/EACYQAAICAgEDBQADAQAAAAAAAAABAhEDIQQSMVETMkFhcQUiM5H/xAAYAQADAQEAAAAAAAAAAAAAAAAAAgMBBP/EAB0RAQEBAQEBAQADAAAAAAAAAAABAhExIUEDEjL/2gAMAwEAAhEDEQA/ALxgMdMDBIkkAKh0NIdAEaCiGTMlqO2USlOQ8xaS7kaRGRTyQdqRoxZFlj4a7oNYs+tmpTAkyIhiBDBADGkA0ANIekrYm1GNsyZMspSWhs5uma1xdk5UYe1WReWUo3JpIp9C9yevCFlaS9jaXxZaZz+JXVolnjHUdkPWUnT0Q9eK7Qj/AMIyrI4uCq3TKckH9TnOmvN0y3DPpzqvl0Z8rSlrsnZPiXk5EF99TE1flhpP11GhMkxM5lERDBAEhoRJGNVZ8nTFxStlKlHptot5EdKSr7MmTLGK8nRiTiO+9PLyPhdjK5dTbi2pLdBLLGTqUEl5QoxrkdK2U7J42TizLDqmunV9xTmoR6Y9l8kck3FPy3RT1WLdcbM99OUr/C/i8mPH6modU3832MrdukTUJV4+2Tv0/jqY+fCbqcen7s06atbRwkmn3TX0dHgZG04PstoW5nOxnWsBgIYxiGjAw55ym99jHPbOlyMD3OCvyjnZV8o6s2WfEeWX6syceDxWpJS8WKlGUZLxTK5zb6Wm15LHvGNB9V543dfGzOk2rekaZS1Flcpxbuotk9yenzaUFS0tvsWrDq8kq/SEG+/Ul+EcslLSb+2w+SC9tKUenJ/V2vKOj/HwdPI1rsirh8T1oqc7UF2Xk6SSikkqSJ3X5DcIAARpjQAYEkcznRUc0klVqwAp/H6zXjG/Yv0uX+YAXynpVL2tfpXi332ACX/R/wASy+wrW5JfFgAm/W58eiilGCSVJIGAEmkAAaH/2Q==)';
 
-            let clicked = false;
-            function startKernel(install) {
-                if (clicked) return;
-                clicked = true;
-                confirmCancel.disabled = confirmInstall.disabled = true;
-                if (install) {
-                    window.installSystemResources = true;
-                    confirm.remove();
-                    document.body.style.background = '#000';
-                    document.body.style.transition = '';
-                } else {
-                    confirmCancel.classList.add('loading');
-                    confirmCancel.innerHTML = '<svg class="winbows-loading-spinner" width="48" height="48" viewBox="0 0 16 16"><circle cx="8px" cy="8px" r="7px"></circle></svg>';
+            const choice = new Promise(resolve => {
+                let clicked = false;
+                function choose(install) {
+                    if (clicked) return;
+                    clicked = true;
+                    confirmCancel.disabled = confirmInstall.disabled = true;
+                    if (!install || !scriptEl.textContent) {
+                        const button = install ? confirmInstall : confirmCancel;
+                        button.classList.add('loading');
+                        button.innerHTML = '<svg class="winbows-loading-spinner" width="48" height="48" viewBox="0 0 16 16"><circle cx="8px" cy="8px" r="7px"></circle></svg>';
+                    }
+                    resolve(install);
                 }
-                try {
-                    document.head.appendChild(scriptEl);
-                } catch (e) {
-                    showErrorWindow(e);
-                }
+                confirmCancel.addEventListener('click', () => choose(false));
+                confirmInstall.addEventListener('click', () => choose(true));
+            });
+            return { confirm, choice };
+        }
+
+        const flags = getJsonFromURL();
+        const confirmation = !reinstall && localBuildId != __BUILD_ID__ &&
+            !flags['skip-installation'] && !flags['bypass-installation']
+            ? showInstallConfirmation() : null;
+
+        const downloading = confirmation ? null : document.createElement('div');
+        if (downloading) {
+            downloading.style = 'position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#000;color:#fff;font-size:16px;';
+            downloading.textContent = i18n.t('browser.starting');
+            document.body.appendChild(downloading);
+        }
+
+        try {
+            const req = await fetch(`/assets/scripts/kernel.js?timestamp=${new Date().getTime()}`);
+            if (!req.ok) throw new Error(`Kernel download failed: HTTP ${req.status}`);
+            const kernelContent = await req.text();
+            downloading?.remove();
+            rom.write('KERNEL.js', kernelContent);
+            scriptEl.textContent = kernelContent + '\n//# sourceURL=kernel.js';
+        } catch (e) {
+            downloading?.remove();
+            showErrorWindow(e);
+            if (confirmation) {
+                confirmation.confirm.remove();
+                document.body.style.background = '';
+                document.body.style.transition = '';
             }
-            confirmCancel.addEventListener('click', () => startKernel(false));
-            confirmInstall.addEventListener('click', () => startKernel(true));
 
-            return;
+            if (rom.exists('KERNEL.js')) {
+                scriptEl.textContent = rom.read('KERNEL.js');
+                usingROM = true;
+            } else {
+                console.error('Failed to read KERNEL.js from ROM.');
+            }
+        }
+
+        console.log(__BUILD_ID__)
+        if (localBuildId != __BUILD_ID__) {
+            // needs to update
+            window.needsUpdate = true;
+
+            if (getJsonFromURL()['bypass-installation']) {
+                localStorage.setItem('WINBOWS_BUILD_ID', __BUILD_ID__);
+                location.reload();
+                return;
+            }
+        }
+
+        if (!scriptEl.textContent) return;
+        if (confirmation && !usingROM && await confirmation.choice) {
+            window.installSystemResources = true;
+            confirmation.confirm.remove();
+            document.body.style.background = '#000';
+            document.body.style.transition = '';
         }
 
         try {

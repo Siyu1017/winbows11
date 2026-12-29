@@ -50,7 +50,9 @@ export default (env = {}, argv = {}) => {
         ? "assets/styles/[name].[contenthash:8].css"
         : "assets/styles/[name].css";
     if (!BUILD_ID) throw new Error("BUILD_ID is required");
-    const fileTable = env.FILE_TABLE ?? (() => generateFileTable(path.resolve("public")).fileTable);
+    const defaultResources = env.RESOURCES ? null : generateFileTable(path.resolve("public"));
+    const resources = env.RESOURCES ?? (() => defaultResources);
+    const contextDependencies = [path.join(publicDir, "Winbows"), path.join(publicDir, "User")];
     const definitions = {
         __BUILD_ID__: JSON.stringify(BUILD_ID),
         __CATALOG_RELEASE_SEQUENCE__: JSON.stringify(catalogIdentity.catalog_release_sequence ?? null),
@@ -121,8 +123,8 @@ export default (env = {}, argv = {}) => {
             new webpack.DefinePlugin({
                 ...definitions,
                 __ADDITIONAL_SYSTEM_RESOURCES__: webpack.DefinePlugin.runtimeValue(
-                    () => JSON.stringify(additionalSystemResources(fileTable())),
-                    { contextDependencies: [path.join(publicDir, "Winbows"), path.join(publicDir, "User")] }
+                    () => JSON.stringify(additionalSystemResources(resources().fileTable)),
+                    { contextDependencies }
                 )
             }),
             new webpack.BannerPlugin({
@@ -140,6 +142,7 @@ export default (env = {}, argv = {}) => {
         ]
     }, {
         name: "pages",
+        dependencies: ["kernel"],
         entry: {
             index: [
                 "./src/pages/index.css",
@@ -185,7 +188,13 @@ export default (env = {}, argv = {}) => {
             new MiniCssExtractPlugin({
                 filename: styleFilename
             }),
-            new webpack.DefinePlugin(definitions),
+            new webpack.DefinePlugin({
+                ...definitions,
+                __BUILD_SIZE__: webpack.DefinePlugin.runtimeValue(
+                    () => JSON.stringify(resources().totalSize),
+                    { contextDependencies }
+                )
+            }),
             new HtmlWebpackPlugin({
                 template: "./src/pages/index.html",
                 filename: "index.html",

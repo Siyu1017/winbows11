@@ -84,6 +84,7 @@
     "browser.apple.description": "Winbows11 在 iPhone、iPad 和 Mac 上有一些已知的顯示問題。在問題修正前，建議使用其他裝置瀏覽本站。",
     "browser.apple.continue": "繼續瀏覽 Winbows11",
     "browser.loadError": "載入 Winbows11 時發生錯誤",
+    "browser.starting": "啟動中...",
     "install.title": "要在瀏覽器中安裝 Winbows11 嗎？",
     "install.description": "將 Winbows11 安裝至瀏覽器可讓執行更流暢。安裝大小約為 {{size}}，預計需要 {{duration}}。",
     "install.onlineOption": "您也可以直接在線上體驗 Winbows11！",

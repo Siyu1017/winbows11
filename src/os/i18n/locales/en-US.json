@@ -84,6 +84,7 @@
     "browser.apple.description": "There are a number of known styling issues with Winbows11 on iPhone/iPad/Mac. Until this issue is resolved, we recommend that you use another device to browse this site.",
     "browser.apple.continue": "Continue to visit Winbows11",
     "browser.loadError": "An error occurred while loading Winbows11",
+    "browser.starting": "Starting...",
     "install.title": "Install Winbows11 in your browser?",
     "install.description": "Installing Winbows11 in the browser can make it run more smoothly than using the internet. Its size is about {{size}}, and the installation is expected to take around {{duration}}.",
     "install.onlineOption": "If you don't want to install it, you can also just use the Internet to experience Winbows11!",
