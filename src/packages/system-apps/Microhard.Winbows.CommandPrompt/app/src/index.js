@@ -16,7 +16,11 @@ const container = document.createElement('div');
 container.style = `height: 100%;`;
 document.body.appendChild(container);
 
-process.title = 'Command Prompt';
+function updateTitle() {
+    process.title = Localization.t('app.title');
+}
+updateTitle();
+Localization.onChange(updateTitle);
 
 function applyHexColor(term, hex) {
     if (!hex) {
@@ -419,7 +423,7 @@ shell.on('input', (e) => {
     promptType = e.type;
 })
 
-term.write(`Winbows11 [Version ${System.information.version}]\n(c) Microhard Corporation. All rights reserved.\n\nType \"help\" for available commands.\n`);
+term.write(Localization.t('console.welcome', { version: System.information.version }));
 if (process.env.command) {
     if (process.env.CMD_ECHO !== '0') term.write(`${process.env.command}\r\n`);
     try {

@@ -262,18 +262,11 @@ function register(ctx) {
                 },
                 type: 'gui',
                 argv: ctx.process.argv.slice(2) || [],
+                parentProcess: ctx.process,
+                processOptions: { env: this[_OPTIONS]?.env },
                 caller: ctx.runtimeId,
                 fileSource: sourceInfo
             });
-
-            try {
-                if (Object.keys(this[_OPTIONS]?.env || {}).length > 0) {
-                    this.wrt.process.env = {
-                        ...this[_OPTIONS].env,
-                        ...this.wrt.process.env
-                    }
-                }
-            } catch (e) { }
 
             this.wrt.process.env[IS_BROWSER_WINDOW] = 'true';
 

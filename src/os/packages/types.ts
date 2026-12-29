@@ -22,6 +22,7 @@ export interface PackageManifest {
     commands?: string[];
     protocols?: string[];
     fileAssociations?: PackageFileAssociation[];
+    locales?: Record<string, string>;
 }
 
 export interface PackageArchiveMetadata {

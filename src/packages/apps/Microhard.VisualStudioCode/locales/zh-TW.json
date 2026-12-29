@@ -1,0 +1,14 @@
+{
+    "menu.file": "檔案",
+    "menu.edit": "編輯",
+    "menu.selection": "選取範圍",
+    "menu.view": "檢視",
+    "menu.go": "移至",
+    "menu.run": "執行",
+    "menu.terminal": "終端機",
+    "menu.help": "說明",
+    "file.newWindow": "新增視窗",
+    "file.openFolder": "開啟資料夾",
+    "view.explorer": "檔案總管",
+    "tab.untitled": "未命名"
+}

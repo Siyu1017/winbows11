@@ -1,9 +1,10 @@
+import i18n from "../i18n/i18n";
 import { WinbowsDebugLog } from "../runtime/debugLog.js";
 
 export interface MigrationTask {
     key: string;
     label: string;
-    failure: string;
+    failure: string | ((detail: string) => string);
 }
 
 export interface MigrationTaskUpdate {
@@ -11,6 +12,7 @@ export interface MigrationTaskUpdate {
     text?: string;
     progress?: number;
     complete?: boolean;
+    failed?: boolean;
 }
 
 interface MigrationDialogOptions {
@@ -22,6 +24,7 @@ interface MigrationDialogOptions {
     reloadOnContinue?: boolean;
     wrapTaskText?: boolean;
     retryInPlace?: boolean;
+    isPartialFailure?: (error: unknown) => boolean;
     onFailure?: (key: string, error: unknown) => void;
     onDefer?: (key: string) => void;
     deferMigration?: (update: (event: MigrationTaskUpdate) => void) => Promise<void>;
@@ -55,7 +58,7 @@ export async function showMigrationDialog(options: MigrationDialogOptions,
         if (index) line.style.marginTop = '1rem';
         content.append(line);
     }
-    const startButton = primaryButton('Continue', '1.5rem');
+    const startButton = primaryButton(i18n.t('dialog.continue'), '1.5rem');
     startButton.style.marginBottom = '0.5rem';
     dialog.append(title, content, startButton);
     overlay.append(dialog);
@@ -102,6 +105,12 @@ export async function showMigrationDialog(options: MigrationDialogOptions,
             item.progress = Math.max(item.progress, Math.min(1, event.progress));
             item.bar.style.setProperty('--migrate-progress-offset', `${-50 + item.progress * 50}%`);
         }
+        if (event.failed) {
+            for (const element of [item.bar, item.row]) {
+                element.classList.remove('fulfilled');
+                element.classList.add('rejected');
+            }
+        }
         if (event.complete) {
             for (const element of [item.bar, item.row]) {
                 element.classList.remove('rejected');
@@ -120,8 +129,10 @@ export async function showMigrationDialog(options: MigrationDialogOptions,
                 return;
             }
             await runMigration(update);
-            for (const task of options.tasks) update({ key: task.key, complete: true });
-            const continueButton = primaryButton('Continue', '1rem');
+            for (const task of options.tasks) {
+                if (!rows.get(task.key)!.row.classList.contains('rejected')) update({ key: task.key, complete: true });
+            }
+            const continueButton = primaryButton(i18n.t('dialog.continue'), '1rem');
             dialog.append(continueButton);
             await new Promise<void>(resolve => continueButton.addEventListener('click', () => {
                 if (options.reloadOnContinue) void reload();
@@ -130,34 +141,36 @@ export async function showMigrationDialog(options: MigrationDialogOptions,
             overlay.remove();
             return;
         } catch (error) {
-            options.onFailure?.(active, error);
-            const item = rows.get(active)!;
-            for (const element of [item.bar, item.row]) {
-                element.classList.remove('fulfilled');
-                element.classList.add('rejected');
+            if (!options.isPartialFailure?.(error)) {
+                options.onFailure?.(active, error);
+                const item = rows.get(active)!;
+                const detail = error instanceof Error ? error.message : String(error);
+                const text = typeof item.task.failure === 'function' ? item.task.failure(detail) : `${item.task.failure}: ${detail}`;
+                update({ key: active, text, failed: true });
             }
-            item.text.textContent = `${item.task.failure}: ${error instanceof Error ? error.message : String(error)}`;
-            item.text.title = item.text.textContent;
+            const footer = document.createElement('div');
             const buttons = document.createElement('div');
             const retryBtn = document.createElement('button');
             const downloadBtn = document.createElement('button');
+            footer.className = 'migrate-footer';
             buttons.className = 'migrate-buttons';
             retryBtn.className = 'migrate-button';
-            retryBtn.textContent = 'Retry';
-            downloadBtn.className = 'migrate-button outline';
-            downloadBtn.textContent = 'Download debug log';
+            retryBtn.textContent = i18n.t('migration.retry');
+            downloadBtn.className = 'migrate-debug-link';
+            downloadBtn.textContent = i18n.t('error.crash.download');
             downloadBtn.addEventListener('click', () => WinbowsDebugLog.export(`winbows-debug-${Date.now()}.log`));
-            dialog.append(buttons);
+            footer.append(buttons, downloadBtn);
+            dialog.append(footer);
 
             const action = await new Promise<'retry' | 'defer'>(resolve => {
                 if (!deferRequested && (typeof options.allowDefer === 'function' ? options.allowDefer(active, error) : options.allowDefer)) {
                     const laterBtn = document.createElement('button');
                     laterBtn.className = 'migrate-button outline';
-                    laterBtn.textContent = options.deferLabel ?? 'Migrate later';
+                    laterBtn.textContent = options.deferLabel ?? i18n.t('migration.later');
                     laterBtn.addEventListener('click', () => resolve('defer'), { once: true });
                     buttons.append(laterBtn);
                 }
-                buttons.append(retryBtn, downloadBtn);
+                buttons.append(retryBtn);
                 retryBtn.addEventListener('click', () => {
                     if (options.retryInPlace) resolve('retry');
                     else void reload();
@@ -172,7 +185,8 @@ export async function showMigrationDialog(options: MigrationDialogOptions,
                 }
             }
             else deferRequested = false;
-            buttons.remove();
+            footer.remove();
+            if (deferRequested && options.deferMigration) continue;
             for (const row of rows.values()) {
                 row.bar.classList.remove('fulfilled', 'rejected');
                 row.row.classList.remove('fulfilled', 'rejected');

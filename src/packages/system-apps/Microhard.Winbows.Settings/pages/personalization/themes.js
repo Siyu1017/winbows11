@@ -1,6 +1,7 @@
+const { localize } = await requireAsync('../../localize.js');
 const themes = [
-    ['light', 'Light', 'Use a light appearance across Winbows.'],
-    ['dark', 'Dark', 'Use a dark appearance across Winbows.']
+    ['light', 'theme.light', 'theme.lightDescription'],
+    ['dark', 'theme.dark', 'theme.darkDescription']
 ];
 
 module.exports = function main() {
@@ -12,8 +13,8 @@ module.exports = function main() {
     title.className = 'personalization-section-title';
     description.className = 'personalization-section-description';
     choices.className = 'personalization-choice-grid';
-    title.innerText = 'Choose your mode';
-    description.innerText = 'This changes the appearance of the desktop, taskbar, and supported apps.';
+    localize(title, 'theme.choose');
+    localize(description, 'theme.description');
 
     themes.forEach(([value, label, detail]) => {
         const button = document.createElement('button');
@@ -23,8 +24,8 @@ module.exports = function main() {
         button.className = 'personalization-choice';
         preview.className = `personalization-choice-preview personalization-theme-preview ${value === 'dark' ? 'dark' : ''}`;
         text.className = 'personalization-choice-label';
-        text.innerText = label;
-        button.title = detail;
+        localize(text, label);
+        localize(button, detail, undefined, 'title');
         if (System.theme.get() === value) button.classList.add('selected');
         button.addEventListener('click', () => {
             System.theme.set(value);

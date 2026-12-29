@@ -70,6 +70,7 @@ export class PackageReader {
         if (reader.metadata.signature) Object.freeze(reader.metadata.signature);
         if (reader.metadata.commands) Object.freeze(reader.metadata.commands);
         if (reader.metadata.protocols) Object.freeze(reader.metadata.protocols);
+        if (reader.metadata.locales) Object.freeze(reader.metadata.locales);
         Object.freeze(reader.metadata);
         Object.freeze(reader);
         verifiedReaders.add(reader);

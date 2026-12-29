@@ -8,6 +8,8 @@ import HtmlWebpackPlugin from "html-webpack-plugin";
 import MiniCssExtractPlugin from "mini-css-extract-plugin";
 import CssMinimizerPlugin from "css-minimizer-webpack-plugin";
 import RemoveEmptyScriptsPlugin from "webpack-remove-empty-scripts";
+import { readPublicKeys, trustFingerprints } from "./scripts/packages/signing-keys.js";
+import { generateFileTable, additionalSystemResources } from "./scripts/resource-table.js";
 
 function privateKernelSourceMaps(directory) {
     return {
@@ -37,6 +39,8 @@ export default (env = {}, argv = {}) => {
     const BUILD_ID = env.BUILD_ID;
     const publicDir = env.PUBLIC_DIR ?? path.resolve("public");
     const catalogIdentity = env.CATALOG_IDENTITY ?? {};
+    const publicKeys = readPublicKeys();
+    const fingerprints = trustFingerprints(publicKeys);
     const sourceMapDir = production && env.PRIVATE_SOURCE_MAPS;
     const SITE_URL = "https://winbows11-beta.vercel.app";
     const scriptFilename = production
@@ -46,6 +50,19 @@ export default (env = {}, argv = {}) => {
         ? "assets/styles/[name].[contenthash:8].css"
         : "assets/styles/[name].css";
     if (!BUILD_ID) throw new Error("BUILD_ID is required");
+    const defaultResources = env.RESOURCES ? null : generateFileTable(path.resolve("public"));
+    const resources = env.RESOURCES ?? (() => defaultResources);
+    const contextDependencies = [path.join(publicDir, "Winbows"), path.join(publicDir, "User")];
+    const definitions = {
+        __BUILD_ID__: JSON.stringify(BUILD_ID),
+        __CATALOG_RELEASE_SEQUENCE__: JSON.stringify(catalogIdentity.catalog_release_sequence ?? null),
+        __CATALOG_FINGERPRINT__: JSON.stringify(catalogIdentity.catalog_fingerprint ?? null),
+        __CATALOG_SHA256__: JSON.stringify(catalogIdentity.catalog_sha256 ?? null),
+        __WINBOWS_SYSTEM_KEY_FINGERPRINT__: JSON.stringify(fingerprints.systemKeyFingerprint),
+        __WINBOWS_CATALOG_KEY_FINGERPRINT__: JSON.stringify(fingerprints.catalogKeyFingerprint),
+        __VERSION__: JSON.stringify(pkg.version),
+        __MODE__: JSON.stringify(mode)
+    };
 
     return [{
         name: "kernel",
@@ -104,12 +121,11 @@ export default (env = {}, argv = {}) => {
         plugins: [
             new ForkTsCheckerWebpackPlugin(),
             new webpack.DefinePlugin({
-                __BUILD_ID__: JSON.stringify(BUILD_ID),
-                __CATALOG_RELEASE_SEQUENCE__: JSON.stringify(catalogIdentity.catalog_release_sequence ?? null),
-                __CATALOG_FINGERPRINT__: JSON.stringify(catalogIdentity.catalog_fingerprint ?? null),
-                __CATALOG_SHA256__: JSON.stringify(catalogIdentity.catalog_sha256 ?? null),
-                __VERSION__: JSON.stringify(pkg.version),
-                __MODE__: JSON.stringify(mode)
+                ...definitions,
+                __ADDITIONAL_SYSTEM_RESOURCES__: webpack.DefinePlugin.runtimeValue(
+                    () => JSON.stringify(additionalSystemResources(resources().fileTable)),
+                    { contextDependencies }
+                )
             }),
             new webpack.BannerPlugin({
                 banner: `/*!
@@ -126,14 +142,11 @@ export default (env = {}, argv = {}) => {
         ]
     }, {
         name: "pages",
+        dependencies: ["kernel"],
         entry: {
             index: [
                 "./src/pages/index.css",
                 "./src/pages/index.js"
-            ],
-            install: [
-                "./src/pages/install.js",
-                "./src/pages/install.css"
             ]
         },
         output: {
@@ -176,9 +189,11 @@ export default (env = {}, argv = {}) => {
                 filename: styleFilename
             }),
             new webpack.DefinePlugin({
-                __BUILD_ID__: JSON.stringify(BUILD_ID),
-                __VERSION__: JSON.stringify(pkg.version),
-                __MODE__: JSON.stringify(mode)
+                ...definitions,
+                __BUILD_SIZE__: webpack.DefinePlugin.runtimeValue(
+                    () => JSON.stringify(resources().totalSize),
+                    { contextDependencies }
+                )
             }),
             new HtmlWebpackPlugin({
                 template: "./src/pages/index.html",
@@ -191,30 +206,6 @@ export default (env = {}, argv = {}) => {
                         description: "Winbows11 is a Windows 11-inspired web desktop with apps, a virtual filesystem, terminal, process management, and a browser-based application runtime.",
                         image: `${SITE_URL}/assets/images/banner.png`,
                         url: SITE_URL
-                    }
-                },
-                minify: {
-                    collapseWhitespace: true,
-                    removeComments: true,
-                    removeRedundantAttributes: true,
-                    removeScriptTypeAttributes: true,
-                    removeStyleLinkTypeAttributes: true,
-                    useShortDoctype: true,
-                    minifyCSS: true,
-                    minifyJS: true
-                }
-            }),
-            new HtmlWebpackPlugin({
-                template: "./src/pages/install.html",
-                filename: "install.html",
-                chunks: ["install"],
-                inject: "head",
-                templateParameters: {
-                    site: {
-                        title: "Install Winbows11",
-                        description: "Install Winbows11.",
-                        image: `${SITE_URL}/assets/images/banner.png`,
-                        url: `${SITE_URL}/install.html`
                     }
                 },
                 minify: {

@@ -6,7 +6,9 @@ import { bundleVSCodeWrtTypes } from "./generate-vscode-types.js";
 import { releasePackages } from "./release-packages.js";
 import { archiveRelease, createReleaseManifest, verifyReleaseManifest, hashTree } from "./release-artifacts.js";
 import { hashBytes } from "./packages/catalog-signing.js";
-import { projectRoot, releaseRoot, withReleaseLock, atomicWriteJson } from "./release-state.js";
+import { projectRoot, withReleaseLock, atomicWriteJson, renameReleaseArtifact } from "./release-state.js";
+import { loadProjectConfig } from "./project-config.js";
+import { requireOfficialPins, readPrivateKey } from "./packages/signing-keys.js";
 
 async function runKernelBuild(publicDir) {
     await new Promise((resolve, reject) => {
@@ -30,8 +32,9 @@ async function stagePublicFiles(destination, source) {
 }
 
 /** Phase boundaries are persisted outside the deployable public tree. */
-export async function runRelease({ outputRoot = releaseRoot, publicSource = path.join(projectRoot, "public"), ownership,
-    generateDeclarations = bundleVSCodeWrtTypes, buildPackages = () => releasePackages(ownership), buildKernel = runKernelBuild } = {}) {
+export async function runRelease({ config = loadProjectConfig(), outputRoot = config.releaseRoot, publicSource = path.join(projectRoot, "public"), ownership,
+    generateDeclarations = bundleVSCodeWrtTypes, buildPackages = () => releasePackages(ownership, { config }), buildKernel = runKernelBuild } = {}) {
+    const publicKeys = requireOfficialPins();
     await fs.mkdir(outputRoot, { recursive: true });
     const working = await fs.mkdtemp(path.join(outputRoot, "incomplete-"));
     let statusFile = path.join(working, "status.json");
@@ -56,8 +59,8 @@ export async function runRelease({ outputRoot = releaseRoot, publicSource = path
         if (packages.artifact !== `${packages.catalog.releaseSequence}-${packageFingerprint}`) {
             throw new Error("Final build did not preserve the exact official Package Release");
         }
-        const manifest = await createReleaseManifest(publicDir);
-        await verifyReleaseManifest(publicDir);
+        const manifest = await createReleaseManifest(publicDir, publicKeys);
+        await verifyReleaseManifest(publicDir, publicKeys);
 
         const routes = JSON.parse(await fs.readFile(path.join(projectRoot, "vercel.json"), "utf8")).routes;
         if (!Array.isArray(routes)) throw new Error("Invalid Vercel routing configuration");
@@ -66,10 +69,10 @@ export async function runRelease({ outputRoot = releaseRoot, publicSource = path
         const vercelConfigSha256 = hashBytes(await fs.readFile(configPath));
         await archiveRelease(publicDir, path.join(working, `winbows11-${manifest.buildId}.zip`));
 
-        await phase("verified", { buildId: manifest.buildId, vercelConfigSha256 });
+        await phase("verified", { buildId: manifest.buildId, vercelConfigSha256, ...(manifest.trustRoot && { trustRoot: manifest.trustRoot }) });
         const ready = path.join(outputRoot, "ready", manifest.buildId);
         await fs.mkdir(path.dirname(ready), { recursive: true });
-        await fs.rename(working, ready);
+        await renameReleaseArtifact(working, ready);
         statusFile = path.join(ready, "status.json");
         await phase("ready", { state: "ready", buildId: manifest.buildId });
         await atomicWriteJson(path.join(outputRoot, "latest.json"), { buildId: manifest.buildId });
@@ -84,6 +87,14 @@ export async function runRelease({ outputRoot = releaseRoot, publicSource = path
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
-    try { await withReleaseLock(ownership => runRelease({ ownership })); }
+    try {
+        const args = process.argv.slice(2);
+        if (args.length) throw new Error("Usage: npm run release");
+        const config = loadProjectConfig();
+        const publicKeys = requireOfficialPins();
+        readPrivateKey(config.systemPrivateKey, publicKeys.packagePublicKey);
+        readPrivateKey(config.catalogPrivateKey, publicKeys.catalogPublicKey);
+        await withReleaseLock(ownership => runRelease({ ownership, config }), config.lockFile);
+    }
     catch (error) { console.error(error); process.exitCode = 1; }
 }

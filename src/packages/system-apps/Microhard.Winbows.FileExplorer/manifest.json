@@ -9,5 +9,9 @@
   "entry": "app/bin/FileExplorer.wrt",
   "icon": "./favicon.ico",
   "commands": ["explorer"],
-  "protocol": ["explorer"]
+  "protocol": ["explorer"],
+  "locales": {
+    "en-US": "locales/en-US.json",
+    "zh-TW": "locales/zh-TW.json"
+  }
 }

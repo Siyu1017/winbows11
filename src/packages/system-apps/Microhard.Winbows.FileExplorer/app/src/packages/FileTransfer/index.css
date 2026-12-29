@@ -16,6 +16,136 @@ body {
     overflow: hidden;
 }
 
+.window[data-theme="dark"] {
+    background: #202020;
+    color: #f5f5f5;
+}
+
+[data-theme="dark"] .info {
+    color: #ddd;
+}
+
+[data-theme="dark"] .progress {
+    background: #404040;
+}
+
+.window:has(.conflict) .window-toolbar-title {
+    font-weight: 400;
+}
+
+.window-content:has(.conflict) {
+    position: relative;
+    flex: 1;
+}
+
+.conflict {
+    --conflict-link: #006bbc;
+    --conflict-action: #153761;
+    --conflict-hover: #cce8ff;
+    --conflict-border: #78b5e7;
+    --conflict-active: #b5dcfa;
+    --conflict-check: #2c9e44;
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    padding: .875rem 1.625rem 1rem;
+    background: #fff;
+    outline: none;
+    font-size: 1rem;
+    line-height: 1.375;
+}
+
+.conflict-heading,
+.conflict-name {
+    display: flex;
+    align-items: baseline;
+    white-space: pre;
+}
+
+.conflict-heading {
+    font-size: .875rem;
+    line-height: 1.25rem;
+}
+
+.conflict-heading span {
+    color: var(--conflict-link);
+}
+
+.conflict-heading span,
+.conflict-name span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.conflict-name {
+    margin: .625rem 0 .875rem;
+}
+
+.conflict-actions {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    user-select: none;
+    gap: .25rem;
+}
+
+.conflict-actions button {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: .5rem;
+    padding: .25rem .5rem;
+    font: inherit;
+    text-align: left;
+    color: var(--conflict-action);
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: .1875rem;
+    padding-left: .625rem;
+}
+
+.conflict-actions button .system-icon {
+    color: var(--conflict-link);
+}
+
+.conflict-actions button:first-child .system-icon {
+    color: var(--conflict-check);
+}
+
+.conflict-actions button:enabled:hover {
+    background: var(--conflict-hover);
+    border-color: var(--conflict-border);
+}
+
+.conflict-actions button:enabled:active {
+    background: var(--conflict-active);
+}
+
+.conflict-actions button:focus-visible {
+    outline: 1.5px solid currentColor;
+}
+
+.conflict-actions button:disabled {
+    opacity: .45;
+}
+
+.window[data-theme="dark"]:has(.conflict) .window-toolbar-title {
+    color: #f5f5f5;
+}
+
+[data-theme="dark"] .conflict {
+    --conflict-link: #79c2ff;
+    --conflict-action: #e1efff;
+    --conflict-hover: #234664;
+    --conflict-border: #609bd0;
+    --conflict-active: #2a567c;
+    --conflict-check: #61d579;
+    background: #202020;
+}
+
 .title {
     overflow: hidden;
     text-overflow: ellipsis;

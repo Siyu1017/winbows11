@@ -4,10 +4,12 @@ import appRegistry from "./appRegistry.js";
 import { commandRegistry } from "./shell/commandRegistry.js";
 import { ShellInstance } from "./shell/shell.js";
 import { enumerateVolumes, getSystemFS } from "../fs/systemFs.ts";
+import { checkSystemResources } from "../startup/systemResourceIntegrity.ts";
 import ThemeManager from "./themeManager.js";
+import i18n, { languageSettings } from "../i18n/i18n.ts";
 import rom from "../storage/rom.js";
 // import { tasklist } from "../kernel/wrt/wrt.ts";
-import initializeExplorer from "../explorer/explorer.wrt";
+import initializeExplorer from "../explorer/explorer.ts";
 import SystemInformation from "../runtime/systemInformation.ts";
 import Logger from "../runtime/logger.js";
 import timer, { getDuration, marks } from "../runtime/timer.js";
@@ -20,6 +22,7 @@ import { createAppPins } from "../explorer/appPins.ts";
 import { STORE_PACKAGE_NAME } from "../../shared/packages/constants.js";
 import path from "../fs/path.ts"
 import { Link } from "./link/index.ts";
+import { getCurrentUser, getKnownFolders } from "../users/userProfile.ts";
 
 async function init() {
     try {
@@ -33,7 +36,7 @@ async function init() {
         })();
     }
 
-    loading.textWithProgress('Initializing System...', 60);
+    loading.textWithProgress(i18n.t('boot.system'), 60);
 
     const logger = new Logger({
         module: 'System'
@@ -68,13 +71,18 @@ async function init() {
     System.WinUI = WinUI;
     System.WApplication = '';
     System.theme = ThemeManager;
+    Object.defineProperty(System, 'language', { value: languageSettings, enumerable: true });
     System.rom = rom;
     System.tasklist = tasklist;
     System.ShellInstance = ShellInstance;
     System.information = SystemInformation;
     System.fileViewers = fileViewers;
     System.fileIcons = fileIcons;
-    System.storage = Object.freeze({ enumerateVolumes });
+    System.storage = Object.freeze({ enumerateVolumes, checkSystemResources: () => checkSystemResources(fs) });
+    Object.defineProperties(System, {
+        user: { get: getCurrentUser, enumerable: true },
+        knownFolders: { get: () => getKnownFolders(), enumerable: true }
+    });
     System.Link = Link;
 
     const _WRT = ModuleManager.get('WRT');
@@ -136,15 +144,6 @@ async function init() {
 
     ModuleManager.register('System', System, 'original');
 
-    try {
-        for (const path of ['C:/User', 'C:/User/Desktop', 'C:/User/Documents', 'C:/User/Downloads', 'C:/User/Music', 'C:/User/Pictures', 'C:/User/Videos', 'C:/User/AppData', 'C:/User/AppData/Local', 'C:/User/AppData/Local/Temp']) {
-            await fs.mkdir(path, { recursive: true }).catch(error => { if (error?.code !== 'EEXIST') throw error; });
-        }
-    } catch (e) {
-        logger.error(e);
-    }
-
-    timer.mark('Setting up directory');
     logger.info('System initialized');
     await initializeExplorer();
     clearInterval(loading.updateProgressId);

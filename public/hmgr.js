@@ -99,7 +99,7 @@ self.addEventListener('fetch', event => {
 
         event.waitUntil(broadcast('NIC:REQUEST:RECEIVED', {
             ...details,
-            status: 0,
+            statusCode: 0,
             statusText: 'NIC is disabled',
             ok: false,
             responseHeaders: [],

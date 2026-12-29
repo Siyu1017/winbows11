@@ -27,6 +27,9 @@ export interface AuthenticatedSystemCatalog {
     packages: SystemPackageIndexEntry[];
 }
 
+/** A catalog response that cannot be used. Never authorizes a release. */
+export class SystemCatalogError extends Error {}
+
 // Only releases created after catalog authentication may authorize an official load.
 const authenticatedReleases = new WeakSet<SystemPackageIndexEntry>();
 
@@ -34,15 +37,15 @@ const authenticatedReleases = new WeakSet<SystemPackageIndexEntry>();
 export async function verifySystemPackageCatalog(document: unknown, sourceUrl = new URL("/packages/system-packages.json", location.href).href): Promise<AuthenticatedSystemCatalog> {
     const catalog = document as SignedSystemCatalog;
     const payload = createSystemCatalogPayloadBytes(catalog);
-    if (catalog.releaseSequence < MIN_SYSTEM_CATALOG_SEQUENCE) throw new Error("Official system catalog is older than the client release floor");
+    if (catalog.releaseSequence < MIN_SYSTEM_CATALOG_SEQUENCE) throw new SystemCatalogError("Official system catalog is older than the client release floor");
     let signature: Uint8Array;
     try { signature = decodePackageSignature(catalog.signature); }
-    catch { throw new Error("Invalid official system catalog signature encoding"); }
+    catch { throw new SystemCatalogError("Invalid official system catalog signature encoding"); }
     if (signature.length !== 64 || !await verifyEd25519(SYSTEM_CATALOG_PUBLIC_KEY, signature, payload)) {
-        throw new Error("Official system catalog signature verification failed");
+        throw new SystemCatalogError("Official system catalog signature verification failed");
     }
     for (const name of REQUIRED_SYSTEM_PACKAGE_NAMES) {
-        if (!catalog.packages.some(pkg => pkg.name === name)) throw new Error(`Authenticated catalog is missing essential package ${name}`);
+        if (!catalog.packages.some(pkg => pkg.name === name)) throw new SystemCatalogError(`Authenticated catalog is missing essential package ${name}`);
     }
     const packages = catalog.packages.map(pkg => Object.freeze({
         name: pkg.name, version: pkg.version, archiveSha256: pkg.archiveSha256, packageType: "system" as const,
@@ -60,9 +63,12 @@ export function isAuthenticatedSystemRelease(release: PackageRelease | undefined
 export async function fetchAuthenticatedSystemCatalog(diagnostic?: PackageOperation): Promise<AuthenticatedSystemCatalog> {
     diagnostic?.step("fetch-system-index");
     const url = new URL("/packages/system-packages.json", location.href);
-    const response = await fetch(url, { cache: "no-store" });
+    const response = await fetch(url, { cache: "no-store" }).catch(error => {
+        if (!(error instanceof TypeError)) throw error;
+        throw new SystemCatalogError(error.message, { cause: error });
+    });
     diagnostic?.record("response", { httpStatus: response.status });
-    if (!response.ok) throw new Error(`Failed to load system package index: ${response.status}`);
+    if (!response.ok) throw new SystemCatalogError(`Failed to load system package index: ${response.status}`);
     diagnostic?.step("validate-system-index");
     return verifySystemPackageCatalog(await response.json(), response.url || url.href);
 }

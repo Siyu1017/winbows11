@@ -208,7 +208,15 @@ async function setupTab(browserWindow, tab, page) {
     homePageContentEl.append(homePageTitleEl, homePageSearchEl, homePageBookmarksEl);
 
     homePageTitleEl.textContent = 'Microhard Edge';
-    homePageSearchEl.placeholder = 'Search...';
+    const localizedBookmarks = new Map();
+    function updateLabels() {
+        homePageSearchEl.placeholder = Localization.t('navigation.search');
+        for (const [button, key] of [[pathStripActionBack, 'back'], [pathStripActionNext, 'next'], [pathStripActionRefresh, 'refresh']]) {
+            button.title = Localization.t(`navigation.${key}`);
+            button.setAttribute('aria-label', button.title);
+        }
+        for (const [key, element] of localizedBookmarks) element.textContent = Localization.t(key);
+    }
 
     homePageSearchEl.addEventListener('keydown', (e) => {
         if (e.key == 'Enter' && !e.ctrlKey && !e.shiftKey && !e.altKey) {
@@ -218,10 +226,10 @@ async function setupTab(browserWindow, tab, page) {
 
     const bookmarks = [
         { name: 'C:/', href: 'C:/' },
-        { name: 'Winbows11 Author', href: 'siyu1017.github.io' },
+        { key: 'bookmark.author', href: 'siyu1017.github.io' },
         { name: 'Winbows11', href: 'https://winbows11.vercel.app' },
         { name: 'Winbows11 Beta', href: 'https://winbows11-beta.vercel.app' },
-        { name: 'Volume shader', href: 'https://cznull.github.io/vsbm' }
+        { key: 'bookmark.shader', href: 'https://cznull.github.io/vsbm' }
     ];
     const colors = ['#48b2e4', '#4765eb', '#e048b2', '#eb4765', '#b2e048', '#65eb47', '#e0b248', '#eb6547'];
 
@@ -233,13 +241,17 @@ async function setupTab(browserWindow, tab, page) {
         bookmarkIconEl.className = 'edge-homepage-bookmark-icon';
         bookmarkNameEl.className = 'edge-homepage-bookmark-name';
         bookmarkIconEl.style.backgroundImage = `linear-gradient(45deg, ${colors[~~(Math.random() * colors.length)]}, ${colors[~~(Math.random() * colors.length)]})`;
-        bookmarkNameEl.textContent = bookmark.name;
+        if (bookmark.key) localizedBookmarks.set(bookmark.key, bookmarkNameEl);
+        else bookmarkNameEl.textContent = bookmark.name;
         bookmarkEl.addEventListener('click', () => {
             router.push(bookmark.href);
         });
         homePageBookmarksEl.appendChild(bookmarkEl);
         bookmarkEl.append(bookmarkIconEl, bookmarkNameEl);
     }
+
+    updateLabels();
+    tab.on('close', Localization.onChange(updateLabels));
 
     async function handleLocalURL(page) {
         viewerTitle.innerHTML = '';
@@ -248,7 +260,7 @@ async function setupTab(browserWindow, tab, page) {
         try {
             const stat = await fs.stat(page);
             if (stat.isDirectory()) {
-                viewerTitle.innerHTML = `Index of ${page}`;
+                viewerTitle.textContent = Localization.t('viewer.index', { path: page });
                 const items = await fs.readdir(page);
                 const dirs = [];
                 const files = [];
@@ -299,7 +311,10 @@ async function setupTab(browserWindow, tab, page) {
                 })
 
                 if (items.length == 0) {
-                    viewerList.innerHTML = '<span style="color:var(--label-color);">This folder is empty.</span>';
+                    const emptyMessage = document.createElement('span');
+                    emptyMessage.style.color = 'var(--label-color)';
+                    emptyMessage.textContent = Localization.t('viewer.empty');
+                    viewerList.replaceChildren(emptyMessage);
                 }
 
                 showViewer();
@@ -313,7 +328,7 @@ async function setupTab(browserWindow, tab, page) {
                 iframe.src = url;
             }
         } catch (e) {
-            viewerList.innerHTML = 'File not found.';
+            viewerList.textContent = Localization.t('viewer.notFound');
             showViewer();
             throw e;
 

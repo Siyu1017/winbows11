@@ -1,0 +1,14 @@
+{
+    "menu.file": "File",
+    "menu.edit": "Edit",
+    "menu.selection": "Selection",
+    "menu.view": "View",
+    "menu.go": "Go",
+    "menu.run": "Run",
+    "menu.terminal": "Terminal",
+    "menu.help": "Help",
+    "file.newWindow": "New Window",
+    "file.openFolder": "Open Folder",
+    "view.explorer": "Explorer",
+    "tab.untitled": "Untitled"
+}

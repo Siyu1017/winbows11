@@ -11,7 +11,7 @@ export type { WRTFileSource } from "./wrtFileSource";
 
 export interface WRTLaunchOptions {
     argv?: string[];
-    env?: Record<string, string>;
+    env?: Record<string, string | undefined>;
     cwd?: string;
     shellCwd?: string;
     shellEnv?: Record<string, string>;

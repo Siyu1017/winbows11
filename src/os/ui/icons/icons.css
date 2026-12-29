@@ -5,7 +5,6 @@
     background-color: currentColor;
     flex-shrink: 0;
 
-    mask-image: var(--system-icon-sprite);
     mask-repeat: no-repeat;
     mask-size: calc(var(--size, 16px) * var(--columns)) calc(var(--size, 16px) * var(--rows));
     mask-position: calc(var(--x) * var(--size, 16px) * -1) calc(var(--y) * var(--size, 16px) * -1);

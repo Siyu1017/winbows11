@@ -1,23 +1,9 @@
+import i18n from "../i18n/i18n";
 import type { NodeFS } from "../fs/nodeFs";
-import { detectSystemPackageMigration, migrateSystemPackages, OptionalPackageMigrationError, type PackageMigrationPhase } from "../packages/systemPackageMigration";
+import { detectSystemPackageMigration, migrateSystemPackages, OptionalPackageMigrationError } from "../packages/systemPackageMigration";
 import { showMigrationDialog, type MigrationTaskUpdate } from "../ui/migrationUI";
 import { WinbowsDebugLog } from "../runtime/debugLog.js";
 import { recoverPackageInstallation } from "../packages/installer";
-
-const labels: Record<PackageMigrationPhase, string> = {
-    check: "Checking installed package",
-    catalog: "Checking official package catalog",
-    download: "Downloading",
-    signature: "Verifying signature",
-    verify: "Verifying archive and files",
-    extract: "Extracting archive",
-    stage: "Replacement verified and staged",
-    backup: "Preserving previous installation",
-    install: "Installing",
-    receipt: "Updating receipt",
-    complete: "Completed",
-    failed: "Failed"
-};
 
 /** Usually recovery completes invisibly; a failed attempt offers an in-page retry. */
 export async function recoverInterruptedInstallation(fs: NodeFS): Promise<void> {
@@ -25,9 +11,9 @@ export async function recoverInterruptedInstallation(fs: NodeFS): Promise<void> 
     catch (error) {
         WinbowsDebugLog.append({ module: "PackageMigration", level: "warn", args: ["Interrupted package recovery needs retry", error] });
         await showMigrationDialog({
-            title: "Package recovery required",
-            paragraphs: ["An interrupted package operation must be recovered before Winbows can start. Recovery data is retained."],
-            tasks: [{ key: "installation", label: "Recover previous installation", failure: "Package recovery failed" }],
+            title: i18n.t("migration.packageRecovery.title"),
+            paragraphs: [i18n.t("migration.packageRecovery.description")],
+            tasks: [{ key: "installation", label: i18n.t("migration.packageRecovery.label"), failure: i18n.t("migration.packageRecovery.error") }],
             resume: true,
             retryInPlace: true
         }, async update => {
@@ -43,30 +29,37 @@ export async function showSystemPackageMigration(fs: NodeFS, persistent: boolean
     if (!migration) return;
 
     const paragraphs = [
-        "Winbows detected official system packages installed using a previous signing format. Required packages must be replaced with independently verified version 2 packages before Winbows can start. Optional legacy packages remain unavailable until migrated.",
-        "Migration may take some time depending on your network speed. Your user data will be preserved.",
-        "Keep this page open until migration is complete. Winbows supports one browser tab at a time."
+        i18n.t("migration.packageSigning.description"),
+        i18n.t("migration.packageSigning.duration"),
+        i18n.t("migration.packageSigning.keepOpen")
     ];
-    if (!persistent) paragraphs.push("This session is using temporary storage. Closing or refreshing the page will lose session data and migration progress.");
+    if (!persistent) paragraphs.push(i18n.t("migration.packageSigning.temporaryStorage"));
 
     const run = async (update: (event: MigrationTaskUpdate) => void, essentialOnly = false) => {
-        await migrateSystemPackages(fs, migration, event => update({
-            key: event.packageName,
-            text: `${event.packageName} — ${labels[event.phase]}`,
-            progress: event.progress,
-            complete: event.phase === "complete"
-        }), persistent, essentialOnly);
+        await migrateSystemPackages(fs, migration, event => {
+            const detail = event.missingRelease ? i18n.t("migration.packageSigning.missingRelease") : event.error;
+            update({
+                key: event.packageName,
+                text: detail
+                    ? `${i18n.t("migration.packageSigning.error", { name: event.packageName })}: ${detail}`
+                    : `${event.packageName} — ${i18n.t("migration.packageSigning." + event.phase)}`,
+                failed: event.phase === "failed",
+                progress: event.progress,
+                complete: event.phase === "complete"
+            });
+        }, persistent, essentialOnly);
     };
 
     await showMigrationDialog({
-        title: "Package migration required",
+        title: i18n.t("migration.packageSigning.title"),
         paragraphs,
-        tasks: migration.packages.map(name => ({ key: name, label: name, failure: `Failed to migrate ${name}` })),
+        tasks: migration.packages.map(name => ({ key: name, label: name, failure: i18n.t("migration.packageSigning.error", { name }) })),
         resume: Boolean(migration.plan),
         wrapTaskText: true,
         retryInPlace: !persistent,
+        isPartialFailure: error => error instanceof OptionalPackageMigrationError,
         allowDefer: (_name, error) => error instanceof OptionalPackageMigrationError,
-        deferLabel: "Migrate optional packages later",
+        deferLabel: i18n.t("migration.packageSigning.defer"),
         deferMigration: update => run(update, true),
         onFailure(name, error) {
             WinbowsDebugLog.append({ module: "PackageMigration", level: "error", args: [{ event: "package-migration-ui-failed", packageName: name }, error] });

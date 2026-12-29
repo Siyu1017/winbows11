@@ -1,0 +1,11 @@
+{
+    "navigation.search": "Search...",
+    "navigation.back": "Back",
+    "navigation.next": "Forward",
+    "navigation.refresh": "Refresh",
+    "viewer.index": "Index of {{path}}",
+    "viewer.empty": "This folder is empty.",
+    "viewer.notFound": "File not found.",
+    "bookmark.author": "Winbows11 Author",
+    "bookmark.shader": "Volume shader"
+}

@@ -4,6 +4,8 @@ import crypto from "node:crypto";
 import os from "node:os";
 import { fileURLToPath } from "node:url";
 import { verifySystemCatalog } from "./packages/catalog-signing.js";
+import { isDeepStrictEqual } from "node:util";
+import { setTimeout as delay } from "node:timers/promises";
 
 export const projectRoot = fileURLToPath(new URL("../", import.meta.url));
 export const releaseRoot = path.join(projectRoot, "dev", "releases");
@@ -11,8 +13,19 @@ export const historyFile = path.join(projectRoot, "keys", "catalog-release-histo
 export const lockFile = path.join(projectRoot, "keys", "official-release.lock");
 const activeLocks = new WeakSet();
 
-export function requireOfficialReleaseLock(ownership) {
-    if (!ownership || !activeLocks.has(ownership) || ownership.file !== lockFile) throw new Error("Official release lock is required");
+export async function renameReleaseArtifact(source, destination) {
+    for (let attempt = 0; ; attempt++) {
+        try { await fs.rename(source, destination); return; }
+        catch (error) {
+            // Windows may briefly deny a rename while a reader or scanner holds the file.
+            if (process.platform !== "win32" || !["EPERM", "EBUSY", "EACCES"].includes(error.code) || attempt >= 10) throw error;
+            await delay(100 * (attempt + 1));
+        }
+    }
+}
+
+export function requireOfficialReleaseLock(ownership, file = lockFile) {
+    if (!ownership || !activeLocks.has(ownership) || ownership.file !== file) throw new Error("Release lock is required for this checkout");
 }
 
 export async function atomicWriteJson(file, value) {
@@ -25,7 +38,7 @@ export async function atomicWriteJson(file, value) {
         await handle.sync();
         await handle.close();
         handle = undefined;
-        await fs.rename(temporary, file);
+        await renameReleaseArtifact(temporary, file);
     } finally {
         await handle?.close();
         await fs.rm(temporary, { force: true });
@@ -74,7 +87,7 @@ export async function recoverReleaseLock(file = lockFile) {
     }
 }
 
-export async function readReleaseHistory(file = historyFile, publicKey) {
+export async function readReleaseHistory(file = historyFile, publicKey, trustRoot) {
     let history;
     try { history = JSON.parse(await fs.readFile(file, "utf8")); }
     catch (error) { throw new Error("Authoritative catalog release history is missing or unreadable. Restore it before releasing.", { cause: error }); }
@@ -82,6 +95,8 @@ export async function readReleaseHistory(file = historyFile, publicKey) {
         (history.latestPackageArtifact !== null && (typeof history.latestPackageArtifact !== "string" || !/^\d+-[a-f0-9]{64}$/.test(history.latestPackageArtifact)))) {
         throw new Error("Invalid authoritative catalog release history");
     }
+    if (trustRoot !== undefined && !isDeepStrictEqual(history.trustRoot, trustRoot)) throw new Error("Release history belongs to a different signing trust root");
+    if (trustRoot === undefined && history.trustRoot !== undefined) throw new Error("Release history requires its original signing trust root");
     let previous;
     for (const catalog of history.catalogs) {
         verifySystemCatalog(catalog, publicKey);

@@ -60,8 +60,8 @@ icon.className = "icon";
 
 icon.src = "./favicon.ico";
 icon.alt = "";
-title.textContent = "Command Prompt";
-description.textContent = "Your Winbows application is ready.";
+title.textContent = Localization.t('app.title');
+description.textContent = Localization.t('console.ready');
 
 content.append(
     icon,

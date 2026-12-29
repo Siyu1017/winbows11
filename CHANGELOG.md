@@ -4,6 +4,140 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+## v1.2.0-rc.2 (2026-12-29)
+
+### Improved
+
+- The installation prompt now appears while the kernel downloads, improving the startup experience on slow connections
+- Added a startup loading message to provide feedback while the kernel downloads
+
+## v1.2.0-rc.1 (2026-12-29)
+
+### Improved
+
+- Increased window resize hit areas for easier resizing, especially on touch devices
+
+### Fixed
+
+- Fixed an issue where the Settings sidebar could not scroll in Safari
+
+## v1.2.0-beta.5 (2026-12-29)
+
+### Added
+
+- Added a File Explorer command bar that moves actions into More when space is limited. Users can create folders and text files, rename items inline, and cut, copy, paste, or delete selections ([#18](https://github.com/Siyu1017/winbows11/issues/18))
+- Added a shared file clipboard across File Explorer tabs and windows, with transfer progress and conflict choices for copies and moves ([#18](https://github.com/Siyu1017/winbows11/issues/18))
+- Added per-tab sorting, file type filters, four views, and a resizable Details pane in File Explorer ([#18](https://github.com/Siyu1017/winbows11/issues/18))
+- File Explorer can now replace files when moving them and recursively merge non-empty folders when copying or moving. Merges keep destination-only items and continue past conflicts between files and folders ([#18](https://github.com/Siyu1017/winbows11/issues/18))
+
+### Improved
+
+- Unified selection in File Explorer and File Picker, including single-click selection, double-click opening, and multi-selection when allowed. File sizes now use localized byte units and adaptive precision ([#18](https://github.com/Siyu1017/winbows11/issues/18))
+- File Explorer now refreshes the active folder when files change, preserves valid selections and scroll position, and waits for inline renaming to finish ([#18](https://github.com/Siyu1017/winbows11/issues/18))
+- Sped up This PC by calculating volume usage from file metadata without loading file contents from IndexedDB. Each reachable file counts once, even with multiple hard links
+- Reduced style calculation during window startup by applying the shared system icon atlas directly as a CSS mask
+- Renaming or moving items on the same volume now updates directory entries in one transaction, preserving inodes without copying file contents. Inline rename and moves without replacement reject conflicting names at the time of the operation
+- Updated the File Explorer conflict dialog to show the source, destination, and conflicting item, with separate actions for files and folders ([#18](https://github.com/Siyu1017/winbows11/issues/18))
+
+### Fixed
+
+- Fixed a freeze during `shutdown` with DevTool open. The Terminal now skips automatic restarts during shutdown, and WRT rejects new processes once shutdown begins, including launches still loading files or packages ([#26](https://github.com/Siyu1017/winbows11/issues/26))
+- Fixed hard link counts and recursive deletion so removing a folder preserves files still linked elsewhere. New directory hard links are now rejected
+- Reduced `fs.copyFile()` from three transactions to one. The destination check, source read, and destination write now commit together or roll back on failure
+- Prevented copying files or folders onto themselves, including through aliases, and copying folders into their own subtrees
+- Fixed signing v1 to v2 migration so a missing release or a download or verification failure for an optional package no longer blocks other packages from migrating
+- Prevented users from deferring migration when an interrupted installation left a package partially replaced, even if its old receipt was still present
+- Fixed startup, profile migration, temporary file creation, and File Explorer operations on HTTP connections where `crypto.randomUUID()` is unavailable
+- Fixed desktop drops of URLs without a suggested filename on HTTP connections where `crypto.subtle` is unavailable
+
+## v1.2.0-beta.4 (2026-12-27)
+
+### Added
+
+- Added `packages:build-app -- --local` to update all local packages in one verified batch for Store testing. Specify a package name to update just that package or use watch mode. Local catalog signing keeps the existing sequence
+- Added Winbows Update to Settings with runtime update checks, an offline system resource presence check, and full resource reinstallation
+- Added a filesystem mount summary to the Debug Log with directory and inode counts, repair results, metadata processing time, and IndexedDB request counts and timings
+
+### Changed
+
+- Official package releases now verify their recorded snapshot and use release history independently of local changes in `public/packages/`
+- Moved full resource installation into startup. Winbows11 now writes resources directly to the mounted system filesystem and continues to the desktop without reloading
+- Added Retry and Continue after installation errors. Only a successful full installation records the new Build ID
+
+### Improved
+
+- Sped up filesystem checks at startup by reading sibling inodes in batches of up to 32 and avoiding redundant directory table lookups. The VFS still validates the full reachable directory tree and commits repairs in a single transaction
+
+## v1.2.0-beta.3 (2026-12-26)
+
+### Added
+
+- Added `npm run keys:generate` to create separate Ed25519 key pairs for system packages and the catalog, with explicit confirmation before replacing existing keys
+- Added `npm run packages:bootstrap` so forks can build, sign, and verify local packages with their own keys. Developers can rebuild a single package using the last verified snapshot
+
+### Changed
+
+- Simplified signing configuration to use one trust root per checkout. Signing, build verification, and the runtime use the same source-defined public keys, and official releases check both keys against the official pins
+- Removed generated scripts, styles, HTML pages, build metadata, and package artifacts from Git tracking
+- Removed the GitHub Pages deployment workflow
+
+### Improved
+
+- Strengthened release history checks against retained package snapshots and the latest ready release, and added recovery for interrupted local package activation
+- Kept virtualized rows in data order and preserved text selection in the Developer Tools Network timeline by updating only changed cells. Alternating row colors now follow the full request list
+- Virtualized the Developer Tools Tasks table and prevented delayed icon loads from updating recycled rows. Unused object URLs are now released
+
+## v1.2.0-beta.2 (2026-12-20)
+
+### Added
+
+- Added centralized user account and Known Folder APIs for the system and WRT processes, with stable account IDs, configurable profile directories, and separate login and display names
+- Added versioned startup migration from `C:/User` to the configured profile, with resumable checkpoints, persistent conflict mappings, metadata preservation where possible, and verified completion records. Original legacy data is retained
+- Added a 1% Low FPS metric to the Developer Tools Performance Monitor based on a rolling five-second frame-time window
+- Added persistent IndexedDB and User Profile regression coverage for multi-instance concurrency, interrupted operations, conflict recovery, schema compatibility, and migration consistency
+
+### Changed
+
+- Replaced the external Developer Tools submodule with a local TypeScript component library containing Winbows Console and Object Inspector. Developer Tools, WRT console windows, and the Debug Log Parser now share the bundled Console component
+- Migrated the Developer Tools entry point and panels to TypeScript and added type declarations for WRT tasks and hardware manager events
+- Enabled WRT console output by default in both development and production builds
+- Standardized the taskbar style Beta badge across display languages
+- Migrated the Explorer shell, desktop, and taskbar to TypeScript with shared types
+- Changed the default Admin profile directory to `C:/Users/Admin` and resolved user-specific paths through Known Folders across the desktop, File Explorer, bundled apps, installer, and SDK examples
+- Updated the lock screen, Start menu, and Settings to display account information from the current user profile
+- Moved system localization dictionaries into the source tree for bundled kernel and installer localization
+- Consolidated automated verification scripts under `tests/scripts/` and documented the repository test placement convention
+
+### Improved
+
+- Updated Winbows Console to 1.5.0 with virtualized log and object rendering, lazy object inspection, and reduced DOM and layout work when displaying large logs and object graphs
+- Localized Network panel column headings, pending duration labels, and duration units in English and Traditional Chinese
+- Preloaded desktop item icons before displaying them and added debug log warnings for invalid icons. Kernel build and version information is now logged at the info level
+- Made VFS operations transactional across IndexedDB connections, with atomic inode allocation, directory updates, file content and metadata persistence, and rollback of interrupted mutations
+- Hardened user profile migration with source and destination revision checks at completion, durable destination ownership, safe timestamp recovery, and legacy import receipts that reopen migrations when additional source data arrives
+- Updated legacy filesystem conversion to verify and preserve conflicting files throughout the volume, archive the source store after verification, and invalidate legacy caches after confirmed archival
+
+### Fixed
+
+- Fixed Console rendering when it becomes visible or is resized, preserved scroll position and nested log groups during updates, and corrected error stack traces and object format specifiers
+- Fixed the Network panel failing to update the first recorded request when its response arrives
+- Fixed exclusive file creation, exclusive open, and no-overwrite copy operations allowing concurrent writers to replace existing data
+- Fixed migration recovery handling of unsupported schemas, invalid completion records, unsafe paths, and backward clock adjustments
+- Fixed WRT child processes, Shell programs, and application windows losing their parent account or environment context
+- Fixed bundled profile resource installation targeting the legacy directory and replacing existing profile files
+
+## v1.2.0-beta.1 (2026-12-18)
+
+### Added
+
+- Added English and Traditional Chinese display languages for the Winbows desktop, installer, and bundled apps
+- Added a display language picker in Settings > Time & Language. Winbows follows the browser language by default, saves manual selections, and updates supported interfaces live
+- Added a package-scoped WRT localization API and an optional `locales` manifest field. Packages can ship translation dictionaries with English fallback and react to language changes
+
+### Changed
+
+- Standardized the lock screen clock on a 12-hour `h:mm` format across display languages
+
 ## v1.1.3 (2026-12-29)
 
 ### Improved

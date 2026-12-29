@@ -61,14 +61,14 @@ function getCommandInvocation() {
     return { mode: null, command: '', options };
 }
 
-process.title = 'Command Prompt'
+process.title = Localization.t('app.title');
 
 app.on('ready', async () => {
     const invocation = getCommandInvocation();
     const windowConf = {
         width: 800,
         height: 600,
-        title: 'Command Prompt'
+        title: process.title
     }
 
     const useContainer = process.env.pipe || invocation?.mode === 'c';

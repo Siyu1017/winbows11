@@ -60,4 +60,15 @@ declare global {
      * Browser window APIs for GUI applications.
      */
     const browserWindow: InternalBrowserWindow;
+
+    /**
+     * Translations scoped to the verified package that owns this runtime.
+     * Standalone scripts can use the current locale and an explicit text fallback.
+     */
+    const Localization: {
+        readonly locale: string;
+        t(key: string, params?: Record<string, string | number | boolean | null | undefined>, fallback?: string): string;
+        /** Returns an unsubscribe function. Subscriptions end automatically when the runtime exits. */
+        onChange(listener: (locale: string) => void): () => void;
+    };
 }

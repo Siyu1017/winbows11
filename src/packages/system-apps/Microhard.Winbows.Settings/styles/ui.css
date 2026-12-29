@@ -93,6 +93,12 @@ input.setting-switch-input:checked~.setting-switch-slider:before {
     display: block;
 }
 
+select.setting-language-select {
+    font: inherit;
+    color: inherit;
+    field-sizing: content;
+}
+
 .new {
     scale: .8;
     transform-origin: center;

@@ -3,7 +3,7 @@ async function main() {
 
     let mainWindow;
 
-    process.title = 'Open with...';
+    process.title = Localization.t('menu.openWith');
 
     app.on('ready', () => {
         mainWindow = new BrowserWindow({
@@ -15,7 +15,7 @@ async function main() {
             resizable: false,
             closable: false,
             minimizable: false,
-            title: 'Open with...',
+            title: Localization.t('menu.openWith'),
             mica: true,
             theme: 'system'
         });

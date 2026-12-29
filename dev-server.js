@@ -3,11 +3,12 @@ import { fileURLToPath } from "url";
 import path from "path";
 import fs from "node:fs/promises";
 import { PACKAGE_NAME_RE, isSystemPackage } from "./src/shared/packages/constants.js";
+import { loadProjectConfig } from "./scripts/project-config.js";
 
-const app = express();
+export const app = express();
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const candidatePackages = path.join(__dirname, 'dev', 'packages');
+const candidatePackages = loadProjectConfig().candidateRoot;
 const candidateStatic = express.static(candidatePackages, { fallthrough: false });
 
 app.use(express.json());
@@ -37,9 +38,11 @@ app.use(express.static(path.join(__dirname, 'public')), (req, res, next) => {
     res.status(404).sendFile(path.join(__dirname, "public", "404.html"));
 })
 
-app.listen(3000, function () {
-    setTimeout(() => {
-        console.log("Server is running at http://localhost:3000");
-        console.log("Dev mode: http://localhost:3000/?dev&skip-installation");
-    }, 1000);
-})
+if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
+    app.listen(3000, function () {
+        setTimeout(() => {
+            console.log("Server is running at http://localhost:3000");
+            console.log("Dev mode: http://localhost:3000/?dev&skip-installation");
+        }, 1000);
+    })
+}
