@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+## v1.2.1 (2026-12-31)
+
 ### Fixed
 
 - Fixed an issue where WRT CLI scripts launched from File Explorer incorrectly used the kernel's working directory instead of the script's directory.
