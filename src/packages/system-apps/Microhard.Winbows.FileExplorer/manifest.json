@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "name": "Microhard.Winbows.FileExplorer",
   "displayName": "File Explorer",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "",
   "author": "Microhard Corporation",
   "type": "gui-app",

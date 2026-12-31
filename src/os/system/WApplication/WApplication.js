@@ -127,6 +127,8 @@ function register(ctx) {
             if (this[_TYPE_SELECTED] !== false) return;
             this[_TYPE_SELECTED] = true;
 
+            const parentEnv = { ...ctx.process.env };
+            const env = { ...parentEnv, ...this[_OPTIONS]?.env };
             const fs = await getFs();
             const filePath = resolveWRTPath(path, ctx.__dirname);
             const isHTML = /\.html?$/i.test(filePath);
@@ -225,7 +227,7 @@ function register(ctx) {
             if (this[_WINDOW_CONFIG].type === 'popup') {
                 this[_WINDOW_CONFIG].modal ??= true;
                 this[_WINDOW_CONFIG].parentWindow ??= mainWindow;
-            } else if (mainWindow !== null || ctx.process.env[IS_BROWSER_WINDOW] === 'true') {
+            } else if (mainWindow !== null || parentEnv[IS_BROWSER_WINDOW] === 'true') {
                 this[_WINDOW_CONFIG].type = 'sub-window';
             } else {
                 this[_WINDOW_CONFIG].type = 'main-window';
@@ -263,7 +265,7 @@ function register(ctx) {
                 type: 'gui',
                 argv: ctx.process.argv.slice(2) || [],
                 parentProcess: ctx.process,
-                processOptions: { env: this[_OPTIONS]?.env },
+                processOptions: { user: ctx.process.user, env },
                 caller: ctx.runtimeId,
                 fileSource: sourceInfo
             });

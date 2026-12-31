@@ -260,6 +260,8 @@ declare class ShellInstance extends EventEmitter {
     write(data: string): void;
     input(promptText: string, type?: string, streams?: { stdin: stdio.InputStream; stdout: stdio.OutputStream }): Promise<string>;
     execCommand(command: string, options?: { waitForExit?: boolean }): Promise<any>;
+    /** Open a file with its containing directory as the default working directory. */
+    launchFile(filename: string, options?: { cwd?: string; waitForExit?: boolean }): Promise<any>;
     getPwd(): string;
     setCwd(directory: string): void;
     setEnv(key: string, value: string): void;

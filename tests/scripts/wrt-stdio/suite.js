@@ -2,6 +2,7 @@ import { startWinbows } from "../../../src/os/startup/boot.js";
 import ModuleManager from "../../../src/os/moduleManager.js";
 import { processes } from "../../../src/os/kernel/wrt/ProcessManager.ts";
 import { testShell } from "./shell-suite.js";
+import { testCwd } from "./cwd-suite.js";
 import { stat } from "../../../src/os/runtime/systemState.js";
 
 const CMD = 'Microhard.Winbows.CommandPrompt';
@@ -221,6 +222,8 @@ async function test() {
             'Explicit inheritance did not route or clean up channels correctly');
         await parent.process.exit();
 
+        await testEnvironment({ launcher, fs, check, until });
+
         const ttyParent = launcher.createSource({ code: '', terminal: { stdin: true } });
         const ttyChild = (await ttyParent.requireAsync('child_process')).spawn(childFile, { stdio: 'inherit' });
         const ttyChildClosed = new Promise(resolve => ttyChild.once('close', resolve));
@@ -274,6 +277,7 @@ async function test() {
         await keepOpen.data;
 
         await testShell({ system, launcher, fs, check });
+        await testCwd({ system, launcher, fs, check, until, submit, openCMD, terminalText });
     } finally {
         system.WinUI.Terminal = Terminal;
         for (const application of applications) application.kill();
@@ -285,4 +289,78 @@ try {
     window.wrtStdioResult = { passed: true, ...summary };
 } catch (error) {
     window.wrtStdioResult = { passed: false, error: error.stack || String(error) };
+}
+
+async function testEnvironment({ launcher, fs, check, until }) {
+    const WRT = ModuleManager.get('WRT');
+    const file = 'C:/environment-snapshot.wrt';
+    const code = `
+        const env = process.env;
+        process.stdout.write(JSON.stringify({
+            added: 'WRT_ADDED' in env,
+            changed: env.WRT_CHANGED,
+            removed: env.WRT_REMOVED,
+            override: env.WRT_OVERRIDE,
+            masked: env.WRT_MASKED === undefined,
+            ppid: process.ppid,
+            profile: process.user.profile
+        }));
+        env.WRT_CHANGED = 'child';
+        delete env.WRT_SHARED;
+        env.WRT_CHILD = 'child';
+    `;
+    await fs.writeFile(file, code);
+    const parent = launcher.createSource({ code: '' });
+    try {
+        const { spawn } = await parent.requireAsync('child_process');
+        for (const mode of ['direct', 'spawn', 'window']) {
+            const env = parent.process.env;
+            delete env.WRT_ADDED;
+            Object.assign(env, {
+                WRT_CHANGED: 'before', WRT_REMOVED: 'before', WRT_SHARED: 'parent',
+                WRT_OVERRIDE: 'parent', WRT_MASKED: 'parent'
+            });
+            const overrides = { WRT_OVERRIDE: 'override', WRT_MASKED: undefined };
+            let child;
+            let finished;
+            if (mode === 'direct') {
+                child = new WRT({ code, parentProcess: parent.process, processOptions: { env: overrides } });
+                finished = child.main().then(result => result.exitCode);
+            } else if (mode === 'spawn') {
+                child = spawn(file, { env: overrides });
+                finished = new Promise((resolve, reject) => {
+                    child.once('error', reject);
+                    child.once('close', resolve);
+                });
+            } else {
+                child = new parent.apis.WApplication.BrowserWindow({}, { env: overrides });
+                finished = child.load(file);
+            }
+
+            // The file-backed runtime has not finished loading at this point.
+            env.WRT_ADDED = 'late';
+            env.WRT_CHANGED = 'late';
+            delete env.WRT_REMOVED;
+            overrides.WRT_OVERRIDE = 'late';
+
+            const exitCode = await finished;
+            if (mode === 'window') {
+                await until(() => child.wrt.process.env.WRT_CHILD === 'child', 'Window environment script did not finish');
+                child.close();
+            } else {
+                check(exitCode === 0, mode + ' environment child failed');
+            }
+            const output = mode === 'spawn' ? child.stdout : (child.wrt ?? child).process.stdout;
+            const result = JSON.parse(output.toString());
+            check(result.ppid === parent.process.pid && result.profile === parent.process.user.profile,
+                mode + ' lost its parent identity or user context');
+            check(!result.added && result.changed === 'before' && result.removed === 'before' &&
+                result.override === 'override' && result.masked, mode + ' environment leaked: ' + JSON.stringify(result));
+            check(env.WRT_CHANGED === 'late' && env.WRT_SHARED === 'parent' && !('WRT_CHILD' in env),
+                mode + ' child modified its parent environment');
+        }
+    } finally {
+        await parent.process.exit();
+        await fs.rm(file);
+    }
 }

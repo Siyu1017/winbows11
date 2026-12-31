@@ -77,7 +77,7 @@ function openFile(filePath) {
 
 async function runAsApplication(filePath) {
     if (path.extname(filePath) === '.wrt') {
-        return System.shell.execCommand(`"${filePath}"`);
+        return System.shell.launchFile(filePath);
     }
     const tmp = path.join(process.knownFolders.Temp, `${randomUUID()}.wrt`);
     const file = await fs.readFile(filePath, 'utf-8');
@@ -260,7 +260,7 @@ export function createDirectoryItemRenderer({ navigate, getSelected, setSelected
             if (shortcut) {
                 System.shell.execCommand(shortcut.command);
             } else if (extension === '.wrt') {
-                System.shell.execCommand(`"${filePath}"`);
+                System.shell.launchFile(filePath);
             } else if (extension === '.wbsf') {
                 fs.readFile(filePath, 'utf-8').then(script => {
                     script.split('\n').filter(line => line.trim().length > 0).forEach(line => {
