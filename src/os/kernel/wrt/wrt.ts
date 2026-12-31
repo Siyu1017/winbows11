@@ -85,9 +85,6 @@ const logger = new Logger({
 });
 
 const EventEmitter = utils.EventEmitter as new (...args: any[]) => any;
-const getProcessFS = async (cwd = "C:/"): Promise<NodeFS> => {
-    return (await initializeSystemFS()).fork(cwd);
-};
 
 class WRTTaskList extends EventEmitter {
     private readonly tasks = new Map<string, WRT>();
@@ -289,6 +286,7 @@ class WRT extends EventEmitter {
     private readonly debugConsole = new Console();
     private readonly proxyConsole: any;
     private readonly processFSPromise: Promise<NodeFS>;
+    private processFS?: NodeFS;
     private readonly localization: ReturnType<typeof createRuntimeLocalization>;
 
     constructor({
@@ -312,8 +310,12 @@ class WRT extends EventEmitter {
             throw new TypeError(`WRT code must be a string, got ${Object.prototype.toString.call(code)}`);
         }
 
+        const parentCwd = parentProcess?.cwd();
+        const explicitCwd = processOptions.cwd && parentCwd
+            ? resolveWRTPath(processOptions.cwd, parentCwd)
+            : processOptions.cwd;
         const filename = __filename ?? fileSource?.filename;
-        const resolvedFilename = filename && resolveWRTPath(filename, __dirname ?? processOptions.cwd ?? processOptions.shellCwd ?? "C:/");
+        const resolvedFilename = filename && resolveWRTPath(filename, __dirname ?? explicitCwd ?? processOptions.shellCwd ?? parentCwd ?? "C:/");
         const managed = resolvedFilename && getManagedPackageFile(resolvedFilename);
         if (fileSource && (!resolvedFilename || !isVerifiedWRTFileSource(fileSource, resolvedFilename, code))) {
             throw new Error(`WRT file source does not match verified source: ${filename}`);
@@ -361,12 +363,13 @@ class WRT extends EventEmitter {
         }
 
         const process = new Process({
-            cwd: processOptions.cwd ?? (this.type === 'cli' ? processOptions.shellCwd : undefined) ?? this.__dirname,
+            cwd: explicitCwd ?? (this.type === 'cli' ? processOptions.shellCwd : undefined) ?? parentCwd ?? this.__dirname,
             name: processOptions.name ?? path.basename(this.__filename),
             type: processOptions.type ?? this.type,
             ppid: processOptions.ppid ?? (parentProcess as any)?.pid ?? 0,
             user: processOptions.user ?? parentProcess?.user,
             env: {
+                // An explicit user starts with that user's defaults and the supplied environment.
                 ...(processOptions.user ? undefined : parentProcess?.env),
                 ...(this.type === 'cli' ? processOptions.shellEnv : undefined),
                 ...processOptions.env
@@ -424,10 +427,14 @@ class WRT extends EventEmitter {
 
         this.title = this.process.title;
 
-        this.processFSPromise = getProcessFS(this.process.cwd());
-        this.process.on("change:cwd", async (event: any) => {
-            const fs = await this.processFSPromise;
-            fs.setCwd(event.value);
+        // Use the latest cwd when the view becomes available, then update it
+        // synchronously so the next relative FS operation observes chdir().
+        this.processFSPromise = initializeSystemFS().then(fs => {
+            this.processFS = fs.fork(this.process.cwd());
+            return this.processFS;
+        });
+        this.process.on("change:cwd", (event: { value: string }) => {
+            this.processFS?.setCwd(event.value);
         });
 
         this.defaultModuleLoader = createDefaultWRTModuleLoader(async () => {
@@ -535,7 +542,7 @@ class WRT extends EventEmitter {
         }
 
         const resolveContext: WRTModuleResolveContext = {
-            dirname: context.dirname ?? this.process.cwd(),
+            dirname: context.dirname ?? this.__dirname,
             cwd: this.process.cwd(),
             parentURL: context.parentURL ?? this.__filename
         };
@@ -611,7 +618,7 @@ class WRT extends EventEmitter {
                 stdout,
                 stderr
             }) => {
-                const childFS = await getProcessFS(cwd);
+                const childFS = (await initializeSystemFS()).fork(cwd);
                 const source = await readWRTFileSource(childFS, file, cwd);
 
                 return new WRT({
@@ -623,6 +630,8 @@ class WRT extends EventEmitter {
                     parentProcess: parent,
                     processOptions: {
                         cwd,
+                        // spawn captured the environment before loading the entry file.
+                        user: parent.user,
                         env,
                         stdin,
                         stdout,
@@ -782,7 +791,7 @@ class WRT extends EventEmitter {
                 __filename: file,
                 fileSource: source,
                 parentProcess: this.process,
-                processOptions: { user: this.process.user },
+                processOptions: { user: this.process.user, cwd: source.dirname },
                 options: {
                     withConsoleWindow: false
                 }

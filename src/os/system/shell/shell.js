@@ -5,6 +5,7 @@ import { commandRegistry } from "./commandRegistry.js";
 import stdio, { connectInput, connectOutput } from "../../lib/stdio.ts";
 import { EventEmitter, randomID } from "../../../shared/utils.ts";
 import { generateEnv } from "../../kernel/wrt/process.ts";
+import { resolveWRTPath } from "../../kernel/wrt/wrtFileSource.ts";
 import ModuleManager from "../../moduleManager.js";
 import { COMMAND_PROMPT_PACKAGE_NAME } from "../../packages/requiredSystemPackages.ts";
 import { CommandParseError, expandEnvironmentVariables, parseCommandLine } from './commandParser.js';
@@ -252,6 +253,18 @@ export class ShellInstance extends EventEmitter {
             _queue.get(this).push({ command, resolve, reject, waitForExit });
             this.processQueue();
         });
+    }
+
+    /** Open a selected file literally, without command expansion or changing the session. */
+    async launchFile(filename, { cwd, waitForExit = false } = {}) {
+        if (!this.active) throw new Error('Shell is not active');
+        const wrtLauncher = ModuleManager.get('WRTLauncher');
+        const options = this.#launchOptions(this, [], true);
+        const file = resolveWRTPath(filename, options.shellCwd);
+        options.cwd = cwd === undefined ? fsUtils.dirname(file) : resolveWRTPath(cwd, options.shellCwd);
+        options.shellEnv.pwd = options.cwd;
+        const wrt = await wrtLauncher.createFile(file, options);
+        return this.#launchRuntime(wrt, this, wrtLauncher, { allowTerminal: true, waitForExit });
     }
 
     async launchPackage(name, argv = []) {
