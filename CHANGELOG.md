@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+### Fixed
+
+- Fixed an issue where WRT CLI scripts launched from File Explorer incorrectly used the kernel's working directory instead of the script's directory.
+- Fixed relative filesystem paths resolving against the previous working directory immediately after calling `process.chdir()`.
+- Fixed inconsistent environment variable inheritance during asynchronous WRT process initialization.
+- Ensured environment variables are captured at launch time when creating WRT processes, spawning child processes, or loading applications through `BrowserWindow.load()`.
+
 ## v1.2.0 (2026-12-29)
 
 This release brings together the changes from [v1.2.0-beta.1](#v120-beta1-2026-12-18) through [v1.2.0-rc.2](#v120-rc2-2026-12-29).
